@@ -32,7 +32,7 @@ import { resolveFood } from './quick-foods';
 import { searchNames } from './search-text';
 
 // Mahlzeitenfavoriten (Spezifikation 2, Abschnitt 7; #159): wiederkehrende Mahlzeiten mit einem Griff erfassen.
-// „Als Mahlzeitenfavorit speichern“ macht ausgewählte Einträge einer erfassten Mahlzeit zur Vorlage, „Favorit
+// „Als Mahlzeitenfavorit speichern“ speichert ausgewählte Einträge einer erfassten Mahlzeit als Favoriten, „Favorit
 // aktualisieren“ ersetzt Bestandteile und Mengen aus einer erfassten Mahlzeit. Übernehmen erzeugt aus der
 // geprüften Liste unabhängige Einträge; Mengen und Abwahl dort ändern den Favoriten nicht. Name und Bestandteile
 // reisen immer gemeinsam als `saveMealFavorite`, Löschen ist ein Tombstone. Befehle laufen in der Transaktion

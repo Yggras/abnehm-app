@@ -297,7 +297,7 @@ export const nutritionTexts = {
     saveAction: (meal: MealKey) => `${mealNames[meal]} als Mahlzeitenfavorit speichern`,
     saveTitle: 'Als Mahlzeitenfavorit speichern',
     saveEntries: 'Einträge',
-    saveHint: 'Wähle die Einträge, die zur Vorlage gehören. KI-Schätzungen werden dabei zu eigenen Lebensmitteln.',
+    saveHint: 'Wähle die Einträge, die zum Favoriten gehören. KI-Schätzungen werden dabei zu eigenen Lebensmitteln.',
     saveNew: 'Als neuen Favoriten speichern',
     updateTitle: 'Oder einen Favoriten aktualisieren',
     updateHint: 'Ersetzt Bestandteile und Mengen; der Name bleibt.',
