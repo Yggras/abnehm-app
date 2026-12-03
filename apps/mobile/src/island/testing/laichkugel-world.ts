@@ -3,12 +3,13 @@ import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 
 import type { Clock } from '@abnehm/clock';
-import { EntityId, Instant, LocalDate, ServerVersion, TimeZone } from '@abnehm/contracts/base';
-import { dailyGoalKey } from '@abnehm/contracts/daily-goals';
+import { EntityId, Instant, LocalDate, ServerVersion, TimeZone, type BausteinKey } from '@abnehm/contracts/base';
+import { dailyGoalKey, DailyGoalSnapshot } from '@abnehm/contracts/daily-goals';
 import { energyBookingId } from '@abnehm/contracts/energy';
-import { IslandProgress, type IslandRole } from '@abnehm/contracts/island';
+import { IslandProgress, type CommonStage, type IslandRole } from '@abnehm/contracts/island';
 import type { PlanReader } from '@abnehm/contracts/ports';
 import {
+  challengeRequirementId,
   eventRewardId,
   IslandEventRecord,
   islandContentId,
@@ -34,6 +35,7 @@ import {
   areaUnlock,
   blueprintUnlock,
   challenge,
+  challengeRequirement,
   communityProject,
   coupling,
   couplingMember,
@@ -92,6 +94,15 @@ export type LaichkugelWorld = Readonly<{
    * vorgeschlagen, Verfall 48 Stunden später. Setzt `couple()` voraus.
    */
   challengeOnServer(by: 'philipp' | 'anna', templateKey: string): EntityId;
+  /**
+   * Eine laufende Challenge, wie der Pull sie nach der Annahme ablegt (#211): heute um 12:00 Uhr UTC gestartet,
+   * Ende sieben mal 24 Stunden später, mit der gemeinsamen Stufe und Philipps Anteil (`null`: noch nicht da).
+   */
+  runningChallengeOnServer(running: Readonly<{ by: 'philipp' | 'anna'; templateKey: string; required: number | null; stage?: CommonStage }>): EntityId;
+  /** Eine beendete Challenge mit Ergebnis und Stufe, wie der Pull sie nach dem Ende ablegt (#211). */
+  endedChallengeOnServer(ended: Readonly<{ templateKey: string; outcome: 'geschafft' | 'abgelaufen' | 'beendet'; stage: CommonStage; startedAt: string; endedAt: string }>): EntityId;
+  /** Philipp erfüllt auf dem Gerät ein Tagesziel des Bausteins, wie der Persistenzdienst es ablegt (#211). */
+  completeOnDevice(baustein: BausteinKey, localDate: string, firstCompletedAt: string): void;
   /** Gutschriften für erfüllte Tagesziele, wie sie der Pull ablegt. */
   credit(amount: number): void;
   /** ID des materialisierten Inselfelds zum Feldschlüssel (#194). */
@@ -226,6 +237,53 @@ export async function createLaichkugelWorld(
           .run(),
       );
       return id;
+    },
+    runningChallengeOnServer({ by, templateKey, required, stage = 'gestartet' }) {
+      const id = newId();
+      database.transaction((tx) => {
+        sqliteOf(tx)
+          .insert(challenge)
+          .values({
+            id, couplingId, templateKey, proposerPersonId: by === 'philipp' ? philipp : anna, status: 'aktiv', proposedAt: '2026-10-14T08:00:00.000Z',
+            proposalExpiresAt: '2026-10-16T08:00:00.000Z', startedAt: at, endsAt: '2026-10-21T12:00:00.000Z', commonStage: stage, ...synced,
+          })
+          .run();
+        if (required !== null) {
+          sqliteOf(tx).insert(challengeRequirement).values({ id: challengeRequirementId(id, philipp), challengeId: id, couplingId, personId: philipp, requiredCount: required, ...synced }).run();
+        }
+      });
+      return id;
+    },
+    endedChallengeOnServer({ templateKey, outcome, stage, startedAt, endedAt }) {
+      const id = newId();
+      const ends = new Date(Date.parse(startedAt) + 7 * 24 * 3_600_000).toISOString();
+      const deko = outcome === 'geschafft' ? gameCatalog.challengeTemplates.find((template) => template.key === templateKey)!.deko : null;
+      database.transaction((tx) => {
+        sqliteOf(tx)
+          .insert(challenge)
+          .values({
+            id, couplingId, templateKey, proposerPersonId: anna, status: outcome, proposedAt: startedAt, proposalExpiresAt: startedAt, startedAt, endsAt: ends,
+            endedAt, commonStage: stage, challengeDecoKey: deko, createdAt: startedAt, updatedAt: endedAt, serverVersion: '1',
+          })
+          .run();
+      });
+      return id;
+    },
+    completeOnDevice(baustein, localDate, firstCompletedAt) {
+      const base = { personId: philipp, localDate: LocalDate.parse(localDate), slot: 1, timeZone: TimeZone.parse('Europe/Berlin'), dayEndsAt: Instant.parse(at) } as const;
+      const thresholds = {
+        ernaehrung_erfasst: { minimumMealCategories: 2 },
+        im_kalorienbudget: { budgetKcal: 1_800, lowerBoundKcal: 1_200 },
+        wasserziel: { targetMl: 1_500 },
+        sporteinheit: { minimumSingleSessionMinutes: 20 },
+        gewogen: {},
+      } as const;
+      const snapshot = DailyGoalSnapshot.parse({ type: baustein, ...base, ...thresholds[baustein] });
+      database.transaction((tx) => {
+        const goal = newId();
+        insertDailyGoalForTest(tx, goal, snapshot);
+        insertCompletionForTest(tx, newId(), goal, snapshot, firstCompletedAt);
+      });
     },
     credit(amount) {
       database.transaction((tx) => {

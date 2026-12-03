@@ -47,8 +47,18 @@ export type StoredObject = ObjectFacts & Readonly<{ id: EntityId; art: ArtKey; g
 /** Ein materialisiertes Inselfeld; über seine ID baut der Spieldienst darauf. */
 export type IslandField = IslandFieldOwner & Readonly<{ id: EntityId }>;
 
-/** Ein gemeinsames Ereignis für „Neu bei euch“, etwa „Momo ist geschlüpft“. */
-export type SharedIslandEvent = Readonly<{ eventId: EntityId; type: SharedEventType; occurredAt: Instant }>;
+/**
+ * Ein gemeinsames Ereignis für „Neu bei euch“, etwa „Momo ist geschlüpft“. Challenge-Ereignisse nennen ihre
+ * Challenge (#211); sie steht im Anlassschlüssel `challenge:‹id›:‹übergang›`.
+ */
+export type SharedIslandEvent = Readonly<{ eventId: EntityId; type: SharedEventType; occurredAt: Instant; challengeId: EntityId | null }>;
+
+/** Die Challenge eines Challenge-Ereignisses aus seinem Anlassschlüssel; sonst `null`. */
+function challengeOfOccasion(occasionKey: string): EntityId | null {
+  const match = /^challenge:([^:]+):/.exec(occasionKey);
+  const parsed = match === null ? null : EntityId.safeParse(match[1]);
+  return parsed?.success === true ? parsed.data : null;
+}
 
 export type HatchedIsland = Readonly<{
   islandId: EntityId;
@@ -161,7 +171,7 @@ export function readHatchedIsland(tx: ReadContext, { couplingId, personId, energ
     wardrobe,
     // Die Entdeckung eines Gebiets ist zugleich das gemeinsame Ereignis „neues Gebiet“ (#204).
     sharedEvents: db
-      .select({ eventId: islandEvent.id, type: islandEvent.type, occurredAt: islandEvent.occurredAt })
+      .select({ eventId: islandEvent.id, type: islandEvent.type, occasionKey: islandEvent.occasionKey, occurredAt: islandEvent.occurredAt })
       .from(islandEvent)
       .where(and(eq(islandEvent.islandId, islandId), inArray(islandEvent.type, [...SharedEventType.options, 'entdeckung'])))
       .orderBy(asc(islandEvent.occurredAt))
@@ -170,6 +180,7 @@ export function readHatchedIsland(tx: ReadContext, { couplingId, personId, energ
         eventId: EntityId.parse(row.eventId),
         type: row.type === 'entdeckung' ? 'gebiet' : SharedEventType.parse(row.type),
         occurredAt: Instant.parse(row.occurredAt),
+        challengeId: row.type.startsWith('challenge_') ? challengeOfOccasion(row.occasionKey) : null,
       })),
     events: readIslandEvents(tx, { islandId, personId }),
     ...projects,

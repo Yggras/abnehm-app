@@ -341,7 +341,8 @@ export function wirContributionsOf(stage: IslandStage): ContributionState<WirCon
         type: 'shared_event',
         id: event.eventId,
         dataAsOf: event.occurredAt,
-        action: openIslandAction,
+        // Challenge-Ereignisse führen zu Ergebnis und Verlauf (#211), die übrigen auf die Insel.
+        action: event.challengeId === null ? openIslandAction : { actionId: 'wir.open_challenge', target: { type: 'challenge.detail', challengeId: event.challengeId } },
         eventId: event.eventId,
         eventType: event.type,
         occurredAt: event.occurredAt,
