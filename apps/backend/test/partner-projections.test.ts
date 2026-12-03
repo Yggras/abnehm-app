@@ -14,8 +14,7 @@ import { trackerPartnerSummaryProjectors } from '../src/trackers/partner-summari
 import { securityLogEntries } from './support/auth-client.ts';
 import { coupledWorld, otherCouple, sharingId, worldStart, worldToday, type CoupledWorld, type WorldPerson } from './support/coupled-world.ts';
 import { completeOp, insertDailyGoals } from './support/daily-goals.ts';
-import { partnerProjectorConformanceCases } from './support/partner-projector-conformance.ts';
-import { testNutritionProjector, testPlans, testRecorders } from './support/partner-projectors.ts';
+import { testPlans, testRecorders } from './support/partner-projectors.ts';
 import { pullAll, push, upsertOp } from './support/sync.ts';
 
 // Projektionsmechanismus (Spezifikation 0, Abschnitt 5; #106) über die echte Hono-App: Vor dem Pull
@@ -470,9 +469,4 @@ describe('Nebenläufigkeit', () => {
     const rows = await w.backend.database.db.select().from(partnerSummary);
     expect(rows.map((row) => row.area).sort()).toEqual(['sport', 'wasser']);
   });
-});
-
-// Wasser, Sport und Gewicht laufen mit ihren echten Projectors in `tracker-partner-summaries.test.ts` durchs Kit.
-describe('Konformitäts-Testkit mit dem Test-Projector für Ernährung', () => {
-  for (const { name, run } of partnerProjectorConformanceCases('ernaehrung', { projector: () => testNutritionProjector(), record: testRecorders.ernaehrung })) it(name, run);
 });
