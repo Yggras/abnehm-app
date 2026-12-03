@@ -7,7 +7,8 @@ import { Easing, useDerivedValue, useSharedValue, withDelay, withSpring, withTim
 
 import { color, size, useMotion, type ColorToken } from '../design';
 import { MomoRig, momoVisual } from '../momo';
-import { artOf, landmarkDrawing, shadow, type ArtPrimitive } from './art';
+import { artOf, landmarkDrawing } from './art';
+import { shadow, type ArtPrimitive } from './art-shapes';
 import type { Point, Polygon } from './scene-model';
 import { transformationMotion } from './transformation-motion';
 
