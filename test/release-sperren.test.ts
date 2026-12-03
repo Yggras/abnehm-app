@@ -173,7 +173,7 @@ describe('Registry der Testfähigkeiten', () => {
   it('jeder registrierte Deep Link wird ausschließlich im Deep-Link-Modul der Testfähigkeiten angenommen', () => {
     const handler = read(deepLinkHandler);
     const paths = testCapabilities.flatMap(({ entries }) => entries.deepLinks ?? []);
-    expect(paths.sort()).toEqual(['fehler', 'foto', 'geraetetest', 'health', 'mitteilungen', 'momo-galerie', 'produkt', 'profil', 'seed', 'uhr']);
+    expect(paths.sort()).toEqual(['fehler', 'foto', 'geraetetest', 'health', 'logbox', 'mitteilungen', 'momo-galerie', 'produkt', 'profil', 'seed', 'uhr']);
     for (const path of paths) expect(handler, path).toContain(`'${path}'`);
     expect(testCapabilities.some(({ modules }) => belongsTo(deepLinkHandler, modules))).toBe(true);
   });
@@ -544,6 +544,24 @@ describe('Testfoto der KI-Fotoerfassung (#163)', () => {
   });
 });
 
+// LogBox-Schalter (#354) --------------------------------------------------------------------------------
+//
+// Der Marker steht im Modul der Fähigkeit und ist zugleich der Status, den der Eingang meldet; so greift die
+// allgemeine Markerprüfung unten am Modul selbst.
+
+describe('LogBox-Schalter (#354)', () => {
+  it('ist zentral registriert, mit Modul, Link und Marker aus dem Modul', () => {
+    const marker = 'logbox_aus';
+    expect(read('apps/mobile/src/test-capabilities/logbox.ts')).toContain(`logBoxMarker = '${marker}'`);
+    expect(read('apps/mobile/src/test-capabilities/inbox.ts')).toContain('setStatus({ type: logBoxMarker })');
+    expect(testCapabilities.find(({ key }) => key === 'logbox')).toMatchObject({
+      modules: ['apps/mobile/src/test-capabilities/logbox.ts'],
+      entries: { deepLinks: ['logbox'] },
+      markers: [marker],
+    });
+  });
+});
+
 describe('Produktions-Bundle der App', () => {
   describe.each(testCapabilities.map((capability) => [capability.key, capability] as const))('%s', (_, capability: TestCapability) => {
     it('enthält kein Modul der Fähigkeit', () => {
@@ -574,7 +592,7 @@ describe('Produktions-Bundle der App', () => {
   it.each(['development', 'e2e'] as const)('Gegenprobe: das %s-Bundle enthält jede Fähigkeit der App samt Markern', (artifact) => {
     const appCapabilities = testCapabilities.filter(({ modules }) => modules.some((module) => module.startsWith('apps/mobile/')));
     expect(appCapabilities.map(({ key }) => key).sort()).toEqual([
-      'fake-produktquelle', 'fehler-adapter', 'geraetetest', 'health-attrappe', 'laufzeitprofile', 'mitteilungen', 'momo-galerie', 'seed', 'serveruhr', 'testfoto', 'testgeruest', 'testuhr', 'transport-fehlermodus',
+      'fake-produktquelle', 'fehler-adapter', 'geraetetest', 'health-attrappe', 'laufzeitprofile', 'logbox', 'mitteilungen', 'momo-galerie', 'seed', 'serveruhr', 'testfoto', 'testgeruest', 'testuhr', 'transport-fehlermodus',
     ]);
     for (const bundle of bundles[artifact]) {
       for (const capability of appCapabilities) {

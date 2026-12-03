@@ -1,6 +1,6 @@
 // Zentrale Registry der Testfähigkeiten (Spezifikation 0, Abschnitt 12; #112, #114). Sie führt jede
 // Fähigkeit, die es nur in Test- und Development-Artefakten geben darf: Seed, Testuhr, Serveruhr,
-// Fehler-Adapter, Transport-Fehlermodus, On-Device-Suite, Health-Attrappe, Fake der Produktquelle, Testfoto und ihr gemeinsames Gerüst. Test-Artefakte der App sind der
+// Fehler-Adapter, Transport-Fehlermodus, On-Device-Suite, Health-Attrappe, Fake der Produktquelle, Testfoto, LogBox-Schalter und ihr gemeinsames Gerüst. Test-Artefakte der App sind der
 // Development Build und der E2E-Build (`APP_VARIANT=e2e`, ein Release-Binary für Maestro).
 // `test/release-sperren.test.ts` prüft für jede registrierte Fähigkeit, dass weder das
 // Produktions-Image des Backends noch das Produktions-Bundle der App sie enthält (Gegenprobe: die
@@ -175,6 +175,15 @@ export const testCapabilities: readonly TestCapability[] = [
     markers: ['testfoto_aufnahme'],
   },
   {
+    // #354: blendet im Development Build die LogBox aus, damit ihre Meldungen Maestro-Abläufe im Dev-Modus
+    // (`scripts/e2e-run --dev`) nicht verdecken. Im Release-Build gibt es keine LogBox.
+    key: 'logbox',
+    description: 'LogBox-Meldungen bis zum Neustart ausblenden, per Link `logbox?anzeige=aus`',
+    modules: ['apps/mobile/src/test-capabilities/logbox.ts'],
+    entries: { deepLinks: ['logbox'] },
+    markers: ['logbox_aus'],
+  },
+  {
     // #125: speicherbasierter Fake des Mitteilungs-Ports (Spezifikation 5, Abschnitt 8). In Test-Artefakten
     // schaltet der Link `mitteilungen` bzw. ein Seed mit `notificationPermission` die App auf ihn um.
     key: 'mitteilungen',
@@ -202,6 +211,8 @@ export const testCapabilities: readonly TestCapability[] = [
       'apps/mobile/src/test-capabilities/inbox.ts',
       'apps/mobile/src/test-capabilities/links.ts',
       'apps/mobile/src/test-capabilities/TestCapabilityHost.tsx',
+      // Nur für Tests: Eingang mit neutralen Adaptern (#354); keine App-Datei importiert ihn.
+      'apps/mobile/src/test-capabilities/testing/test-inbox.ts',
     ],
     entries: {},
     markers: ['Seed fehlgeschlagen'],

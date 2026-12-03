@@ -14,6 +14,7 @@ import { runDeviceSuite } from './device-suite/suite';
 import { createFaultController, faultyFetch, faultySessionStore } from './faults';
 import { createTestFoodProducts } from './food-products';
 import { createTestPhotos } from './test-photo';
+import { testLogBox } from './logbox';
 import { createTestHealth } from './health';
 import { createTestInbox } from './inbox';
 import { parseTestLink } from './links';
@@ -75,6 +76,7 @@ const inbox = createTestInbox({
   health,
   foodProducts,
   photos,
+  logBox: testLogBox,
 });
 
 function Host({ session, gate }: { session: () => AppSession; gate: SessionGate | null }) {
