@@ -1,0 +1,123 @@
+# Gerätelauf Momos Wunsch und Schrank (Spezifikation 4, Abschnitte 6 und 9; #206): Seed „momo-schrank“ →
+# „Ereignisse“ zeigt Momos Wunsch → einen Holzweg in Philipps Ecke bauen → die Muschelkette abholen → Momo
+# antippen → im Schrank anlegen und wieder ablegen. Die Bildschirmfotos sind die Vorlage der Impeccable-Kritik
+# (Hauptaufgabe „Momo ein Accessoire anlegen oder ablegen“).
+#
+# Im Seed `momo-schrank` hat Philipp (Bauen, Seite a) Level 3 und 23 Energie; seine zehn Laternen stehen in der
+# eigenen Ecke auf den Feldern (0..3, 0..1) und (0..1, 2) (`packages/contracts/seeds/spielverlauf.ts`). Feld (3, 4)
+# seiner Ecke ist frei; seine Mitte liegt 48 dp links und 120 dp über der Mitte der Lichtung (Rechnung wie in
+# `bau-modus`). Das sind 37 % / 32 % auf dem iPhone SE (3. Generation, 375 × 667 pt) und 38 % / 37 % auf
+# `medium_phone` (412 × 915 dp). Momo steht auf der Lichtung in der Mitte des Bildschirms. Nicht im
+# Standardumfang von `scripts/e2e-run`; Aufruf mit `--ablauf schrank`.
+appId: ${APP_ID}
+name: Momos Wunsch und Schrank
+---
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - setAirplaneMode: disabled
+- launchApp:
+    clearState: true
+    clearKeychain: true
+- runFlow:
+    file: teilablaeufe/link.yaml
+    env:
+      LINK: seed?szenario=momo-schrank&ziel=/momo
+# „So wächst Momo“ erscheint beim ersten Öffnen nach dem Schlüpfen (siehe `bau-modus`).
+- extendedWaitUntil:
+    visible: "Verstanden|Momos Insel, Level 3.*"
+    timeout: 30000
+- runFlow:
+    when:
+      visible: "Verstanden"
+    commands:
+      - tapOn: "Verstanden"
+- assertVisible: "Momos Insel, Level 3, 10 eigene Objekte"
+
+# Momos Wunsch: noch nicht erfüllt ------------------------------------------------------------------------
+- tapOn: "Ereignisse"
+- extendedWaitUntil:
+    visible: "Stell etwas Neues in deine Ecke."
+    timeout: 10000
+- assertVisible: "Bringt Muschelkette für Momos Schrank"
+- assertNotVisible: "Belohnung von Momo abholen"
+- takeScreenshot: schrank-1-wunsch
+- runFlow:
+    file: teilablaeufe/sheet-schliessen.yaml
+- extendedWaitUntil:
+    notVisible: "Stell etwas Neues in deine Ecke."
+    timeout: 10000
+
+# Den Wunsch erfüllen: ein Holzweg auf Feld (3, 4) der eigenen Ecke -------------------------------------------
+- tapOn: "Bauen"
+- extendedWaitUntil:
+    visible: "Holzweg, 1 Energie"
+    timeout: 10000
+- tapOn: "Holzweg, 1 Energie"
+- extendedWaitUntil:
+    visible: "Holzweg bauen.*"
+    timeout: 10000
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn:
+          point: "37%,32%"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn:
+          point: "38%,37%"
+- extendedWaitUntil:
+    visible: "Momos Insel, Level 3, 11 eigene Objekte"
+    timeout: 10000
+
+# Abholen: die Muschelkette kommt in Momos Schrank -------------------------------------------------------------
+- tapOn: "Ereignisse"
+- extendedWaitUntil:
+    visible: "Belohnung von Momo abholen"
+    timeout: 10000
+- takeScreenshot: schrank-2-erfuellbar
+- tapOn: "Belohnung von Momo abholen"
+- extendedWaitUntil:
+    visible: "Muschelkette liegt jetzt in Momos Schrank"
+    timeout: 10000
+- takeScreenshot: schrank-3-abgeholt
+- runFlow:
+    file: teilablaeufe/sheet-schliessen.yaml
+- extendedWaitUntil:
+    notVisible: "Muschelkette liegt jetzt in Momos Schrank"
+    timeout: 10000
+
+# Schrank im Momo-Sheet: anlegen und ablegen ------------------------------------------------------------------
+- tapOn:
+    point: "50%,50%"
+- extendedWaitUntil:
+    visible: "Schrank"
+    timeout: 10000
+- assertVisible: "Muschelkette anlegen"
+- takeScreenshot: schrank-4-schrank
+- tapOn: "Muschelkette anlegen"
+- extendedWaitUntil:
+    visible: "Hals · Trägt Momo"
+    timeout: 10000
+- assertVisible: "Momo, .*, trägt Muschelkette"
+- takeScreenshot: schrank-5-angelegt
+- tapOn: "Muschelkette ablegen"
+- extendedWaitUntil:
+    visible: "Muschelkette anlegen"
+    timeout: 10000
+- takeScreenshot: schrank-6-abgelegt
+# Wieder anlegen und schließen: Momo trägt die Kette auf der Insel.
+- tapOn: "Muschelkette anlegen"
+- extendedWaitUntil:
+    visible: "Hals · Trägt Momo"
+    timeout: 10000
+- runFlow:
+    file: teilablaeufe/sheet-schliessen.yaml
+- extendedWaitUntil:
+    notVisible: "Hals · Trägt Momo"
+    timeout: 10000
+- takeScreenshot: schrank-7-insel
