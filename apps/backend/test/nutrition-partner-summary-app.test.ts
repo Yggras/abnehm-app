@@ -3,14 +3,14 @@ import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 
-import { Instant, type MealKey, type SyncCursor } from '@abnehm/contracts/base';
-import type { NutritionSnapshot } from '@abnehm/contracts/nutrition';
+import { Instant, LocalDate, localDateAfter, type MealKey, type SyncCursor } from '@abnehm/contracts/base';
 import { PartnerSummaryEnvelope } from '@abnehm/contracts/partner';
 import type { CanonicalChange, OutboxOperation } from '@abnehm/contracts/sync';
 
 import { partnerSummary, projectionInvalidation } from '../src/db/schema/index.ts';
 import { coupledWorld, sharingId, worldToday, type CoupledWorld } from './support/coupled-world.ts';
 import { analyzedDraft, confirmation, confirmOp } from './support/meal-photos.ts';
+import { oats } from './support/nutrition.ts';
 import { timeZoneOp } from './support/person-time-zone.ts';
 import { deleteOp, pullAll, push, upsertOp } from './support/sync.ts';
 
@@ -69,21 +69,7 @@ async function world(): Promise<World> {
   };
 }
 
-/** Hafer Flocken aus dem BLS 4.0 (C133000), Werte je 100 g wie im Asset. */
-const oats: NutritionSnapshot = {
-  name: 'Hafer Flocken',
-  baseUnit: 'g',
-  referenceAmount: 100_000,
-  milliKcal: 348_000,
-  proteinMg: 13_220,
-  carbsMg: 53_300,
-  fatMg: 6_650,
-  portions: [],
-  source: 'bls',
-  attribution: 'Max Rubner-Institut (2025): Bundeslebensmittelschlüssel (BLS), Version 4.0',
-};
-
-const day = (offset: number) => new Date(Date.parse(`${worldToday}T00:00:00.000Z`) + offset * 86_400_000).toISOString().slice(0, 10);
+const day = (offset: number) => localDateAfter(LocalDate.parse(worldToday), offset);
 
 /**
  * 100 g Hafer Flocken in Berlin (bis zum 24.10.2026 UTC+2) als generisches Upsert; ohne `consumedAt` um
