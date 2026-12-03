@@ -44,6 +44,8 @@ import { runtimeProfileKeySchema, type RuntimeProfileKey } from './profiles';
 //   abnehmapp-dev://produkt?ergebnis=katalog|nicht_gefunden|unvollstaendig|http_429|http_503|zeitueberschreitung|offline|echt[&scan=4000000000013]
 //     stellt den Fake der Produktquelle (#160) und hinterlegt optional einen Barcode, den der nächste Scanner
 //     wie einen Kameratreffer übernimmt; `ergebnis=echt` fragt wieder Open Food Facts.
+//   abnehmapp-dev://foto?aufnahme=testbild
+//     hinterlegt das Testfoto (#163), das die nächste Kamera der KI-Fotoerfassung wie eine Aufnahme übernimmt.
 //
 // Geparst wird von Hand: Die URL-Implementierung von React Native ist unvollständig.
 
@@ -58,11 +60,12 @@ export type TestLink =
   | Readonly<{ type: 'mitteilungen'; permission: NotificationPermission | null; answer: NotificationAnswer }>
   | Readonly<{ type: 'momo-galerie'; view: MomoGalleryView }>
   | Readonly<{ type: 'produkt'; mode?: TestFoodProductMode; scan?: string }>
+  | Readonly<{ type: 'foto' }>
   /** Ein Link einer Testfähigkeit mit ungültigen Parametern. */
   | Readonly<{ type: 'ungueltig'; capability: TestLinkPath }>;
 
 /** Pfade der Deep Links; der Release-Test gleicht sie mit der Registry ab (`test/test-capabilities.ts`). */
-export const testLinkPaths = { seed: 'seed', fehler: 'fehler', uhr: 'uhr', profil: 'profil', geraetetest: 'geraetetest', health: 'health', mitteilungen: 'mitteilungen', 'momo-galerie': 'momo-galerie', produkt: 'produkt' } as const;
+export const testLinkPaths = { seed: 'seed', fehler: 'fehler', uhr: 'uhr', profil: 'profil', geraetetest: 'geraetetest', health: 'health', mitteilungen: 'mitteilungen', 'momo-galerie': 'momo-galerie', produkt: 'produkt', foto: 'foto' } as const;
 export type TestLinkPath = keyof typeof testLinkPaths;
 
 const clockParams = z
@@ -75,6 +78,8 @@ const profileParams = z.strictObject({ name: runtimeProfileKeySchema });
 
 const healthParams = z.strictObject({ szenario: z.enum(testHealthScenarios) });
 const galleryParams = z.strictObject({ ansicht: z.enum(momoGalleryViews).default('heute') });
+const photoParams = z.strictObject({ aufnahme: z.literal('testbild') });
+
 const productParams = z
   .strictObject({
     ergebnis: z.enum([...fakeProductModes, 'echt']).optional(),
@@ -141,6 +146,9 @@ export function parseTestLink(link: string): TestLink | null {
     if (!product.success) return { type: 'ungueltig', capability: 'produkt' };
     const { ergebnis, scan } = product.data;
     return { type: 'produkt', ...(ergebnis === undefined ? {} : { mode: ergebnis }), ...(scan === undefined ? {} : { scan }) };
+  }
+  if (path === testLinkPaths.foto) {
+    return photoParams.safeParse(Object.fromEntries(params)).success ? { type: 'foto' } : { type: 'ungueltig', capability: 'foto' };
   }
   return null;
 }

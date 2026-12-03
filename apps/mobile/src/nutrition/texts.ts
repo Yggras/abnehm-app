@@ -345,6 +345,70 @@ export const nutritionTexts = {
     invalidHint: 'Die Werte dieses Produkts passen nicht zusammen. Prüf sie am Etikett; ab dann gilt deine Fassung für diesen Barcode.',
     manualHint: 'Trag die Werte vom Etikett ein; ab dann gilt deine Fassung für diesen Barcode.',
   },
+  /** KI-Fotoerfassung: Kamera, Analyse und Fotoentwurf (Spezifikation 2, Abschnitt 8; #163). */
+  photoCapture: {
+    /** Grund und Weg, wenn „Foto aufnehmen“ ohne Netz deaktiviert ist (#35). */
+    needsInternet: 'Braucht Internet. Such das Essen oder leg es selbst an.',
+    camera: 'Kamerabild für das Foto',
+    hint: 'Fotografier den Teller von oben, mit allem darauf.',
+    shutter: 'Auslösen',
+    cancel: 'Abbrechen',
+    permissionHint: 'Für das Foto braucht die App die Kamera. Das Foto wird nur für die Analyse hochgeladen.',
+    denied: 'Die Kamera ist für die App ausgeschaltet. Erlaube sie in den Einstellungen oder such das Essen.',
+    cameraFailed: 'Die Kamera lässt sich gerade nicht starten. Such das Essen oder leg es selbst an.',
+    takeFailed: 'Das Foto ließ sich nicht aufnehmen. Versuch es noch einmal oder such das Essen.',
+    analyzing: 'Foto wird analysiert',
+    /** Lösungswege nach einem Fehler. */
+    newPhoto: 'Neues Foto aufnehmen',
+    search: 'Lebensmittel suchen',
+    createOwn: 'Eigenes Lebensmittel anlegen',
+    /**
+     * Ein Satz mit Lösungsweg je Ausgang (Spezifikation 2, Abschnitt 8). `problem` nur für technische Fehler; kein
+     * Essen erkannt, Tageslimit, abgelaufener Entwurf und offline sind neutral.
+     */
+    errors: {
+      photo_invalid_image: 'Das Foto ließ sich nicht verarbeiten. Nimm es noch einmal auf oder such das Essen.',
+      photo_no_food_detected: 'Auf dem Foto ist kein Essen zu erkennen. Fotografier den Teller von oben oder such das Essen.',
+      photo_analysis_failed: 'Die Analyse hat nicht geklappt. Nimm ein neues Foto auf oder such das Essen.',
+      photo_analysis_limit_reached: 'Für heute sind alle Fotoanalysen verbraucht. Morgen geht es wieder; bis dahin such das Essen oder leg es selbst an.',
+      photo_analysis_unavailable: 'Die Analyse ist gerade nicht erreichbar. Versuch es gleich mit einem neuen Foto oder such das Essen.',
+      photo_draft_expired: 'Der Entwurf ist abgelaufen. Die Mahlzeit wird ohne Foto gespeichert.',
+      offline: 'Braucht Internet. Such das Essen oder leg es selbst an.',
+      failed: 'Das hat nicht geklappt. Nimm ein neues Foto auf oder such das Essen.',
+    },
+    draft: {
+      title: 'Fotoentwurf',
+      /** Wortlaut aus Spezifikation 2, Abschnitt 8; ohne Konfidenzwerte. */
+      estimate: 'KI-Schätzung – bitte Mengen und Zutaten prüfen',
+      total: 'Gesamt',
+      /** Zugänglicher Name der Summe, etwa „Gesamt: 463 kcal, Eiweiß 12 g · …“. */
+      totalLabel: (kcal: number, macros: string) => `Gesamt: ${kcalText(kcal)}, ${macros}`,
+      components: 'Bestandteile',
+      empty: 'Kein Bestandteil mehr. Füg einen hinzu oder verwirf den Entwurf.',
+      add: 'Bestandteil hinzufügen',
+      /** Höchstens 30 Einträge je Fotomahlzeit (`photoMealMaxEntries`). */
+      full: 'Mehr Bestandteile passen nicht in eine Mahlzeit.',
+      confirm: 'Mahlzeit hinzufügen',
+      discard: 'Verwerfen',
+      /** Unterzeile eines Bestandteils. */
+      aiSource: 'KI-Schätzung',
+    },
+    component: {
+      title: 'Bestandteil prüfen',
+      name: 'Name',
+      nameEmpty: (example: string) => `Gib einen Namen ein, etwa „${example}“.`,
+      nameTooLong: `Höchstens ${foodNameMaxLength} Zeichen.`,
+      apply: 'Übernehmen',
+      replace: 'Durch Suchergebnis ersetzen',
+      delete: 'Löschen',
+    },
+    picker: {
+      replaceTitle: (name: string) => `${name} ersetzen`,
+      addTitle: 'Bestandteil hinzufügen',
+      back: 'Zurück zum Entwurf',
+      hint: 'Such das Lebensmittel; Menge und Werte prüfst du danach.',
+    },
+  },
   /** Eigene Mahlzeitenfotos im Protokoll und in der Fotoansicht (Spezifikation 2, Abschnitt 9; #164). */
   photo: {
     title: 'Mahlzeitenfoto',

@@ -497,6 +497,53 @@ describe('Fake der Produktquelle (#160)', () => {
   });
 });
 
+// Testfoto der KI-Fotoerfassung (#163) ----------------------------------------------------------------
+//
+// Eigener negativer Produktionsartefakt-Test für `testfoto`: Das Produktions-Bundle enthält die Kamera und den
+// Geräte-Adapter der Fotoanalyse, aber weder das Testfoto noch den Link, der es hinterlegt.
+
+describe('Testfoto der KI-Fotoerfassung (#163)', () => {
+  const capability = testCapabilities.find(({ key }) => key === 'testfoto')!;
+  const marker = 'testfoto_aufnahme';
+  /** Zeichenfolgen nur der Testfähigkeit, die auch ein minifiziertes Bundle behält: Marker, Linkwert, Anfang des JPEG. */
+  const references = [marker, 'testbild', '/9j/2wBDAAoHBwgHBgoICAgL'];
+
+  it('ist zentral registriert, mit Modulen, Link und Marker', () => {
+    expect(read('apps/mobile/src/test-capabilities/test-photo.ts')).toContain(`testPhotoMarker = '${marker}'`);
+    expect(capability).toMatchObject({
+      modules: ['apps/mobile/src/test-capabilities/test-photo.ts', 'apps/mobile/src/test-capabilities/test-photo-jpeg.ts'],
+      entries: { deepLinks: ['foto'] },
+      markers: [marker],
+    });
+  });
+
+  it('das Produktions-Bundle enthält Kamera und Fotoanalyse, aber weder Testfoto noch Link', () => {
+    for (const bundle of bundles.production) {
+      expect(bundle.sources, bundle.platform).toEqual(
+        expect.arrayContaining(['apps/mobile/src/nutrition/PhotoCamera.tsx', 'apps/mobile/src/nutrition/device-photo-files.ts']),
+      );
+      expect(bundle.js.includes('photo-analysis'), bundle.platform).toBe(true);
+      expect(bundle.sources.filter((source) => belongsTo(source, capability.modules)), bundle.platform).toEqual([]);
+      for (const reference of references) expect(bundle.js.includes(reference), `${bundle.platform}: ${reference}`).toBe(false);
+    }
+  });
+
+  it('Gegenprobe: Development- und E2E-Bundle enthalten das Testfoto samt Link', () => {
+    for (const bundle of [...bundles.development, ...bundles.e2e]) {
+      expect(bundle.sources, bundle.platform).toEqual(expect.arrayContaining([...capability.modules]));
+      for (const reference of references) expect(bundle.js.includes(reference), `${bundle.platform}: ${reference}`).toBe(true);
+    }
+  });
+
+  it('der Hinzufügen-Bildschirm erreicht das Testfoto nur über die Grenze der Testfähigkeiten', () => {
+    const capture = read('apps/mobile/src/nutrition/FoodCaptureScreen.tsx');
+    expect(capture).toContain('testCapabilities?.takeTestPhoto() ?? null');
+    expect(capture).not.toMatch(/test-capabilities\/|test-photo/);
+    expect(read('apps/mobile/src/nutrition/PhotoCamera.tsx')).not.toMatch(/testCapabilities|test-photo/);
+    expect(read('apps/mobile/src/nutrition/device-photo-files.ts')).not.toMatch(/test|fake/i);
+  });
+});
+
 describe('Produktions-Bundle der App', () => {
   describe.each(testCapabilities.map((capability) => [capability.key, capability] as const))('%s', (_, capability: TestCapability) => {
     it('enthält kein Modul der Fähigkeit', () => {

@@ -21,6 +21,7 @@ function inboxWith(options: Partial<TestInboxOptions> = {}) {
     deviceSuite: async (phase) => passed(phase),
     health: { apply: () => Promise.resolve(null) },
     foodProducts: { apply: () => undefined },
+    photos: { apply: () => undefined },
     ...options,
   });
 }
@@ -45,6 +46,23 @@ describe('Link `produkt` (#160)', () => {
     inbox.receive({ type: 'produkt', mode: 'http_503', scan: '4000000000013' });
     expect(applied).toEqual([{ mode: 'http_503', scan: '4000000000013' }]);
     expect(inbox.status()).toEqual({ type: 'produkt_gestellt', mode: 'http_503', scan: '4000000000013' });
+  });
+});
+
+describe('Link `foto` (#163)', () => {
+  it('hinterlegt das Testfoto; andere Parameter sind ungültig', () => {
+    expect(parseTestLink('abnehmapp-e2e://foto?aufnahme=testbild')).toEqual({ type: 'foto' });
+    for (const link of ['abnehmapp-dev://foto', 'abnehmapp-dev://foto?aufnahme=kamera', 'abnehmapp-dev://foto?aufnahme=testbild&x=1']) {
+      expect(parseTestLink(link)).toEqual({ type: 'ungueltig', capability: 'foto' });
+    }
+  });
+
+  it('der Eingang hinterlegt das Foto und meldet den Stand', () => {
+    let applied = 0;
+    const inbox = inboxWith({ photos: { apply: () => void (applied += 1) } });
+    inbox.receive({ type: 'foto' });
+    expect(applied).toBe(1);
+    expect(inbox.status()).toEqual({ type: 'foto_hinterlegt' });
   });
 });
 

@@ -6,15 +6,13 @@ import { Barcode } from '@abnehm/contracts/nutrition';
 
 import { testCapabilities } from '../build-capabilities';
 import { Button, color, Notice, radius, Skeleton, space, Text } from '../design';
-import { useNotifications } from '../notifications';
+import { CameraDenied } from './CameraDenied';
 import { nutritionTexts } from './texts';
 
 // Scanner des Hinzufügen-Bildschirms (Spezifikation 2, Abschnitt 5; #160): `CameraView` aus expo-camera mit den
 // Barcode-Typen für Lebensmittel und `onBarcodeScanned`. Nach dem ersten Treffer pausiert er, damit nichts
 // mehrfach auslöst. Die Kamerafreigabe erfragt er erst beim ersten Scannen über `useCameraPermissions`; ist sie
-// abgelehnt und nicht mehr erfragbar, führt er zu den Systemeinstellungen der App
-// (https://docs.expo.dev/versions/v58.0.0/sdk/camera/). Die öffnet in der App nur der Mitteilungs-Port (#125,
-// Lint-Regel in `eslint.config.js`); es ist dieselbe Einstellungsseite der App, auf der auch die Kamera steht.
+// abgelehnt, führt `CameraDenied` zu den Systemeinstellungen der App (https://docs.expo.dev/versions/v58.0.0/sdk/camera/).
 //
 // In Test-Artefakten übernimmt er einen per Link `produkt?scan=…` hinterlegten Barcode wie einen Kameratreffer:
 // Der iOS-Simulator hat keine Kamera.
@@ -27,7 +25,6 @@ export const foodBarcodeTypes: BarcodeType[] = ['ean13', 'ean8', 'upc_a', 'upc_e
 
 export function BarcodeScanner({ onScanned, onCancel }: { onScanned: (barcode: string) => void; onCancel: () => void }) {
   const [permission, requestPermission] = useCameraPermissions();
-  const notifications = useNotifications();
   const [failed, setFailed] = useState(false);
   // Pausiert nach dem ersten Treffer: State für die Kamera, Ref gegen Treffer im selben Frame.
   const [paused, setPaused] = useState(false);
@@ -86,18 +83,7 @@ export function BarcodeScanner({ onScanned, onCancel }: { onScanned: (barcode: s
           </Text>
         </>
       ) : (
-        <View style={styles.denied}>
-          <Text>{permission.canAskAgain ? texts.permissionHint : texts.denied}</Text>
-          {permission.canAskAgain ? <Button label={texts.allowCamera} block onPress={() => void requestPermission()} /> : null}
-          {/* Bei jeder Ablehnung führt ein Weg zu den Systemeinstellungen, auch wenn das System noch einmal fragen dürfte. */}
-          <Button
-            variant={permission.canAskAgain ? 'text' : 'primary'}
-            label={texts.openSettings}
-            icon="gear"
-            block
-            onPress={() => void notifications.openSettings()}
-          />
-        </View>
+        <CameraDenied permission={permission} hint={texts.permissionHint} denied={texts.denied} onRequest={() => void requestPermission()} />
       )}
       {/* Derselbe Ausweg wie in den Folgezuständen: zurück zum Hinzufügen-Bildschirm. „Fertig“ schließt alles. */}
       <Button variant="text" label={texts.scanLater} block onPress={onCancel} />
@@ -118,5 +104,4 @@ const styles = StyleSheet.create({
   },
   // Rahmen für den Barcode: breit und flach wie ein EAN-Code.
   frame: { width: '78%', height: '38%', borderRadius: radius.md, borderWidth: 3, borderColor: color.onInverse },
-  denied: { gap: space[3] },
 });

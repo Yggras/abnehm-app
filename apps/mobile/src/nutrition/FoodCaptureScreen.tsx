@@ -1,6 +1,6 @@
 import type { LocalDate, MealKey } from '@abnehm/contracts/base';
 import { foodRefKey, foodValuesOf, sameFoodValues, type CaptureMethod, type DisplayUnit, type FoodValues } from '@abnehm/contracts/nutrition';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { useClock } from '../clock/clock-context';
@@ -10,36 +10,38 @@ import { Placeholder } from '../shell/Placeholder';
 import { ScreenFrame } from '../shell/ScreenFrame';
 import { UnknownTarget } from '../shell/UnknownTarget';
 import { useUndoableMessage } from '../shell/use-undoable-message';
+import { testCapabilities } from '../build-capabilities';
 import { isTestArtifact } from '../test-artifact';
 import { useNutrition } from './app-nutrition';
 import { AmountReview, type Selection } from './AmountReview';
 import { BlsCatalogProvider, useFoodSearch, useQuickFoods, useRecordFavoriteUse } from './BlsCatalogProvider';
-import type { FoodSearchHit } from './food-search';
 import type { Nutrition } from './nutrition';
 import { BarcodeLookup, type BarcodeOutcome, type CreateReason } from './BarcodeLookup';
 import { BarcodeScanner } from './BarcodeScanner';
 import { emptyOwnFoodDraft, ownFoodDraftOf, ownFoodDraftOfProduct, type OwnFoodDraft } from './own-food-input';
 import type { OwnFoodBase } from './own-foods';
 import { OwnFoodForm } from './OwnFoodForm';
+import type { CapturedPhoto } from './photo-analysis';
+import { PhotoCapture } from './PhotoCapture';
+import { SearchHits } from './SearchHits';
 import type { QuickFood, QuickFoods } from './quick-foods';
-import { amountText, captureTargetText, markNames, nutritionTexts } from './texts';
+import { amountText, captureTargetText, nutritionTexts } from './texts';
 import { useLocalToday } from './use-day-log';
 
 // Hinzufügen-Bildschirm (Spezifikation 2, Abschnitt 6) für die Route `capture.food`: feste Plätze in
 // der Reihenfolge Suche, „Barcode scannen“, „Foto aufnehmen“, Mahlzeitenfavoriten, „Zuletzt verwendet“,
 // Lebensmittelfavoriten und „Eigenes Lebensmittel anlegen“. #155 füllt die Suche, #157 den letzten Platz
 // samt Formular, #158 „Zuletzt verwendet“ und die Lebensmittelfavoriten, #160 „Barcode scannen“ samt Scanner und
-// Folgezuständen; die übrigen Plätze füllen ihre Tickets (#159, #163). Ein Tipp auf „Zuletzt verwendet“ oder einen Favoriten führt immer in die Mengenprüfung,
+// Folgezuständen, #163 „Foto aufnehmen“ samt Kamera, Analyse und Fotoentwurf; die Mahlzeitenfavoriten füllt #159. Ein Tipp auf „Zuletzt verwendet“ oder einen Favoriten führt immer in die Mengenprüfung,
 // mit vorbelegter Menge. Vor jedem Speichern prüft die
-// Person Menge und Einheit im Sheet. Das Formular „Eigenes Lebensmittel“ und der Scanner sind Schritte dieses
-// Bildschirms, keine Sheets: Sie brauchen Tastatur, Kamera und Platz, und Sheets liegen nie in Sheets.
+// Person Menge und Einheit im Sheet. Das Formular „Eigenes Lebensmittel“, der Scanner und die Fotoerfassung sind
+// Schritte dieses Bildschirms, keine Sheets: Sie brauchen Tastatur, Kamera und Platz, und Sheets liegen nie in Sheets.
 
 /** Plätze, die spätere Tickets füllen, in fester Reihenfolge zwischen Suche und „Zuletzt verwendet“. */
-const laterSlots = ['foto', 'mahlzeitenfavoriten'] as const;
+const laterSlots = ['mahlzeitenfavoriten'] as const;
 type LaterSlot = (typeof laterSlots)[number];
 
 const slotIcons: Readonly<Record<LaterSlot, IconName>> = {
-  foto: 'camera',
   mahlzeitenfavoriten: 'plate',
 };
 
@@ -118,6 +120,10 @@ function AddSlots({
   const [form, setForm] = useState<FormStep | null>(null);
   // Scanner und danach die Auflösung des gescannten Barcodes (#160).
   const [scan, setScan] = useState<{ type: 'scanner' } | { type: 'lookup'; barcode: string } | null>(null);
+  // Kamera, Analyse und Fotoentwurf (#163); ohne Netz ist „Foto aufnehmen“ deaktiviert. In Test-Artefakten
+  // ersetzt ein per Link `foto?aufnahme=testbild` hinterlegtes Testfoto die Kamera, gelesen beim Tippen.
+  const [photo, setPhoto] = useState<{ testPhoto: (() => Promise<CapturedPhoto>) | null } | null>(null);
+  const online = useOnline(nutrition);
   // Jede Änderung an einem eigenen Lebensmittel zählt hoch; danach liest die Suche neu.
   const [ownFoodChanges, setOwnFoodChanges] = useState(0);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `ownFoodChanges` löst das erneute Lesen aus.
@@ -241,6 +247,29 @@ function AddSlots({
     );
   }
 
+  if (photo !== null) {
+    return (
+      <PhotoCapture
+        testPhoto={photo.testPhoto}
+        nutrition={nutrition}
+        meal={meal}
+        localDate={localDate}
+        target={target}
+        search={search}
+        onSearch={() => setPhoto(null)}
+        onCreateOwn={() => {
+          setPhoto(null);
+          create();
+        }}
+        onConfirmed={() => {
+          setPhoto(null);
+          closeRoute();
+          openTarget({ type: 'log' });
+        }}
+      />
+    );
+  }
+
   if (scan !== null) {
     return scan.type === 'scanner' ? (
       <BarcodeScanner onScanned={(barcode) => setScan({ type: 'lookup', barcode })} onCancel={() => setScan(null)} />
@@ -269,7 +298,15 @@ function AddSlots({
           onCreate={create}
         />
       ) : (
-        <Slots meal={meal} quick={quick} onPick={pickQuick} onCreate={() => create()} onScan={() => setScan({ type: 'scanner' })} />
+        <Slots
+          meal={meal}
+          quick={quick}
+          online={online}
+          onPick={pickQuick}
+          onCreate={() => create()}
+          onScan={() => setScan({ type: 'scanner' })}
+          onPhoto={() => setPhoto({ testPhoto: testCapabilities?.takeTestPhoto() ?? null })}
+        />
       )}
       <Sheet visible={selected !== null} onClose={() => setSelected(null)} height="full">
         {selected === null ? null : (
@@ -293,47 +330,6 @@ function AddSlots({
   );
 }
 
-function SearchHits({
-  hits,
-  query,
-  onSelect,
-  onCreate,
-}: {
-  hits: readonly FoodSearchHit[];
-  query: string;
-  onSelect: (hit: FoodSearchHit) => void;
-  onCreate: (name: string) => void;
-}) {
-  if (hits.length === 0) {
-    // Ohne Treffer: „Eigenes Lebensmittel anlegen“ mit dem Suchtext als Namen (Spezifikation 2, Abschnitt 4).
-    return (
-      <>
-        <Text tone="inkMuted">{nutritionTexts.noHits(query)}</Text>
-        <ListGroup>
-          <ListRow icon="pencil" title={nutritionTexts.createNamed(query)} onPress={() => onCreate(query)} />
-        </ListGroup>
-      </>
-    );
-  }
-  return (
-    <ListGroup>
-      {hits.map((hit) => {
-        const per100 = nutritionTexts.per100(hit.kcalPer100, hit.snapshot.baseUnit);
-        // Quellenmarke in derselben Zeile: So passen auf das iPhone SE mit Tastatur mehr Treffer.
-        return (
-          <ListRow
-            key={foodRefKey(hit.ref)}
-            title={hit.snapshot.name}
-            subtitle={`${per100} · ${markNames[hit.mark]}`}
-            onPress={() => onSelect(hit)}
-            accessibilityLabel={`${hit.snapshot.name}, ${per100}, ${markNames[hit.mark]}`}
-          />
-        );
-      })}
-    </ListGroup>
-  );
-}
-
 /**
  * Die Plätze unter der Suche: „Barcode scannen“, die noch fehlenden Plätze, „Zuletzt verwendet“, Lebensmittelfavoriten und
  * „Eigenes Lebensmittel anlegen“ als letzter. Plätze, die spätere Tickets füllen, zeigen Test-Artefakte als
@@ -343,16 +339,21 @@ function SearchHits({
 function Slots({
   meal,
   quick,
+  online,
   onPick,
   onCreate,
   onScan,
+  onPhoto,
 }: {
   meal: MealKey;
   /** `null`, bis die erste Abfrage gelaufen ist. */
   quick: QuickFoods | null;
+  /** Ob das Gerät Internet hat; `null`, solange es unbekannt ist. */
+  online: boolean | null;
   onPick: (food: QuickFood, captureMethod: 'zuletzt' | 'lebensmittelfavorit') => void;
   onCreate: () => void;
   onScan: () => void;
+  onPhoto: () => void;
 }) {
   if (!isTestArtifact()) throw new Error(`Integrationsfehler: Auf dem Hinzufügen-Bildschirm fehlen die Plätze ${laterSlots.join(', ')}.`);
   return (
@@ -360,6 +361,14 @@ function Slots({
       <ListGroup>
         <View testID="platz-barcode">
           <ListRow icon="barcode" title={nutritionTexts.slots.barcode} onPress={onScan} />
+        </View>
+        <View testID="platz-foto">
+          {/* Ohne Netz deaktiviert, mit Grund und dem Weg zu Suche und eigenem Lebensmittel (Spezifikation 2, Abschnitt 8; #35). */}
+          {online === false ? (
+            <ListRow icon="camera" title={nutritionTexts.slots.foto} subtitle={nutritionTexts.photoCapture.needsInternet} disabled onPress={onPhoto} />
+          ) : (
+            <ListRow icon="camera" title={nutritionTexts.slots.foto} onPress={onPhoto} />
+          )}
         </View>
         {laterSlots.map((slot) => (
           <View key={slot} testID={`platz-${slot}`}>
@@ -436,6 +445,13 @@ function QuickList({
       ) : null}
     </View>
   );
+}
+
+/** Ob das Gerät Internet hat, laut Ernährungsmodul; `null`, solange der Stand unbekannt ist. */
+function useOnline(nutrition: Nutrition): boolean | null {
+  const [online, setOnline] = useState<boolean | null>(null);
+  useEffect(() => nutrition.observeOnline(setOnline), [nutrition]);
+  return online;
 }
 
 function CaptureSkeleton() {

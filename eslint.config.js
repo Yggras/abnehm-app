@@ -299,6 +299,13 @@ export default defineConfig([
             message: 'Online-Abläufe laufen über die Hooks aus apps/mobile/src/online/.',
           },
           {
+            // Spezifikation 2, Abschnitt 8 (#163): Verkleinern und Löschen des Fotos nur im Geräte-Adapter der
+            // Fotoanalyse; das Testfoto der Testfähigkeiten schreibt seine Datei ebenfalls in den Cache.
+            modules: ['expo-image-manipulator', 'expo-file-system'],
+            allowedIn: ['apps/mobile/src/nutrition/device-photo-files.ts', 'apps/mobile/src/test-capabilities/test-photo.ts'],
+            message: 'Fotodateien laufen über `PhotoFiles` (apps/mobile/src/nutrition/device-photo-files.ts).',
+          },
+          {
             modules: ['expo-secure-store'],
             allowedIn: ['apps/mobile/src/auth/secure-session-store.ts'],
             message: 'Die Sitzung liegt nur über das Auth-Modul in SecureStore (apps/mobile/src/auth/).',
