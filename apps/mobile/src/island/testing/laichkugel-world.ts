@@ -8,10 +8,18 @@ import { dailyGoalKey } from '@abnehm/contracts/daily-goals';
 import { energyBookingId } from '@abnehm/contracts/energy';
 import { IslandProgress, type IslandRole } from '@abnehm/contracts/island';
 import type { PlanReader } from '@abnehm/contracts/ports';
-import { IslandEventRecord, islandContentId, islandEventId, islandEventStateId, type IslandObjectOrigin, type VisitorEventDetails } from '@abnehm/contracts/island-records';
+import {
+  eventRewardId,
+  IslandEventRecord,
+  islandContentId,
+  islandEventId,
+  islandEventStateId,
+  type IslandObjectOrigin,
+  type VisitorEventDetails,
+} from '@abnehm/contracts/island-records';
 import { areaOccasionKey, areaUnlockAt, discoveryStatus, sidesOf } from '@abnehm/game-rules/areas';
 import { gameCatalog } from '@abnehm/game-rules/content';
-import { visitorOccasionKey } from '@abnehm/game-rules/events';
+import { momoWishOccasionKey, visitorOccasionKey } from '@abnehm/game-rules/events';
 import { hatching } from '@abnehm/game-rules/hatching';
 import { levelNeed } from '@abnehm/game-rules/progress';
 import { levelOccasionKey } from '@abnehm/game-rules/unlocks';
@@ -35,6 +43,7 @@ import {
   islandField,
   islandObject,
   islandProgress,
+  momoAccessory,
   sharedAction,
 } from '../../local-db/schema';
 import { sqliteOf } from '../../local-db/sqlite';
@@ -96,6 +105,13 @@ export type LaichkugelWorld = Readonly<{
   /** Vom Server bestätigte Freischaltungen, etwa Besucher-Baupläne früherer Besuche (#202). */
   unlockOnServer(catalogKeys: readonly string[]): void;
   visitOnServer(visit: Readonly<{ to: 'philipp' | 'anna'; n: number; templateKey: string; details: VisitorEventDetails; status?: 'offen' | 'erfuellbar'; seen?: boolean }>): EntityId;
+  /**
+   * Momos Wunsch, wie der Pull ihn ablegt (#206): das Ereignis mit Laufnummer `n` und, für Philipp, sein
+   * Ereignisstand. Liefert die ID des Ereignisstands.
+   */
+  momoWishOnServer(wish: Readonly<{ to: 'philipp' | 'anna'; n: number; accessoryKey: string; status?: 'offen' | 'erfuellbar' | 'abgeschlossen'; seen?: boolean }>): EntityId;
+  /** Ein Accessoire im gemeinsamen Schrank, wie der Pull es nach Annas abgeholtem Wunsch `n` ablegt (#206). */
+  accessoryOnServer(accessoryKey: string, n: number): void;
   /**
    * Ein Pull mit dem Inselfortschritt auf `level` und den Levelaufstiegs-Ereignissen der Level `events`, wie
    * der Server sie nach einem Bau des Partners schreibt (#200). Übernommen über die Sync-Adapter der Insel.
@@ -259,6 +275,34 @@ export async function createLaichkugelWorld(
         if (to === 'philipp') db.insert(islandEventState).values({ id: stateId, islandEventId: eventId, personId: philipp, seenAt: seen ? at : null, claimedAt: null, ...synced }).run();
       });
       return stateId;
+    },
+    momoWishOnServer({ to, n, accessoryKey, status = 'offen', seen = false }) {
+      const occasionKey = momoWishOccasionKey(n);
+      const eventId = islandEventId(islandId, occasionKey);
+      const responsible = to === 'philipp' ? philipp : anna;
+      const stateId = islandEventStateId(eventId, EntityId.parse(responsible));
+      const reward = { wish: { type: 'objekt_in_ecke' }, reward: { type: 'accessoire', key: accessoryKey } };
+      database.transaction((tx) => {
+        const db = sqliteOf(tx);
+        db.insert(islandEvent)
+          .values({ id: eventId, islandId, couplingId, type: 'momos_wunsch', templateKey: null, responsiblePersonId: responsible, occasionKey, status, reward, occurredAt: at, ...synced })
+          .run();
+        if (to === 'philipp') db.insert(islandEventState).values({ id: stateId, islandEventId: eventId, personId: philipp, seenAt: seen ? at : null, claimedAt: null, ...synced }).run();
+      });
+      return stateId;
+    },
+    accessoryOnServer(accessoryKey, n) {
+      const occasionKey = momoWishOccasionKey(n);
+      const eventId = islandEventId(islandId, occasionKey);
+      const reward = { wish: { type: 'objekt_in_ecke' }, reward: { type: 'accessoire', key: accessoryKey } };
+      database.transaction((tx) => {
+        const db = sqliteOf(tx);
+        db.insert(islandEvent)
+          .values({ id: eventId, islandId, couplingId, type: 'momos_wunsch', templateKey: null, responsiblePersonId: anna, occasionKey, status: 'abgeschlossen', reward, occurredAt: at, ...synced })
+          .run();
+        const rewardId = eventRewardId(islandEventStateId(eventId, EntityId.parse(anna)));
+        db.insert(momoAccessory).values({ id: rewardId, islandId, couplingId, catalogKey: accessoryKey, sourceEventId: eventId, receivedAt: at, createdAt: at, serverVersion: '1' }).run();
+      });
     },
     pullProgress(level, events = []) {
       const adapterOf = (entityType: string) => islandSyncEntities.find((entity) => entity.entityType === entityType)!;
