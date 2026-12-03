@@ -42,7 +42,8 @@ import { pullOrderOf, type PullOrder } from './pull-order.ts';
 
 // Push/Pull-Sync (Spezifikation 0, Abschnitt 10; #99). Push verarbeitet die geordnete Liste in einer
 // Transaktion und hält jedes terminale Ergebnis unter der Operations-ID fest. Pull liefert alle seit dem
-// Cursor sichtbaren Änderungen bis zu einer festen Obergrenze in Seiten. Bereiche schließen ihre
+// Cursor sichtbaren Änderungen bis zu einer festen Obergrenze in Seiten, Ziele von Fremdschlüsseln vor den
+// Zeilen, die auf sie verweisen (`pull-order.ts`, #352). Bereiche schließen ihre
 // Entitäten, Fachbefehle und Vor-Pull-Schritte über die jeweilige Registry an.
 
 /**
