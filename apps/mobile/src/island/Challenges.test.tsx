@@ -374,6 +374,23 @@ describe('challenge.detail: laufende Challenge, Ergebnis und Verlauf', () => {
     expect(screen.getAllByText(/ · (geschafft|beendet)$/).map((row) => row.props.children)).toEqual(['28.9. – 2.10. · geschafft', '20.9. – 22.9. · beendet']);
   });
 
+  test('`challenge.propose` führt über „Bisherige Challenges“ zum Ergebnis der letzten Challenge', async () => {
+    const opened = await world();
+    opened.endedChallengeOnServer({ templateKey: 'aktive_woche', outcome: 'beendet', stage: 'gestartet', startedAt: '2026-09-20T12:00:00.000Z', endedAt: '2026-09-22T18:00:00.000Z' });
+    const latest = opened.endedChallengeOnServer({
+      templateKey: 'gut_getrunken', outcome: 'geschafft', stage: 'geschafft', startedAt: '2026-10-07T12:00:00.000Z', endedAt: '2026-10-11T09:00:00.000Z',
+    });
+    await open('/challenge/propose', opened);
+
+    await user.press(screen.getByRole('button', { name: /Bisherige Challenges/ }));
+    await settled();
+
+    expect(screen).toHavePathname('/challenge/detail');
+    expect(screen).toHaveSearchParams({ challengeId: latest });
+    expect(screen.getByTestId('challenge-ergebnis-geschafft')).toBeOnTheScreen();
+    expect(screen.getByText('20.9. – 22.9. · beendet')).toBeOnTheScreen();
+  });
+
   test('der Beitrag der laufenden Challenge an „Wir“ entspricht dem Vertrag: eigener Stand, Stufe, Ende und Aktion `challenge.detail`', async () => {
     const opened = await world();
     const challengeId = opened.runningChallengeOnServer({ by: 'philipp', templateKey: 'gut_getrunken', required: 6, stage: 'fast_geschafft' });

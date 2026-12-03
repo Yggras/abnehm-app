@@ -5,13 +5,13 @@ import type { EntityId } from '@abnehm/contracts/base';
 import type { ChallengeShare } from '@abnehm/game-rules/challenges';
 import { gameCatalog } from '@abnehm/game-rules/content';
 
-import { Button, Card, Notice, Skeleton, space, Text } from '../design';
+import { Button, Card, ListGroup, ListRow, Notice, Skeleton, space, Text } from '../design';
 import { closeRoute, openTarget, type RouteScreenProps } from '../navigation';
 import { useMessageHost } from '../shell/MessageHost';
 import { ScreenFrame } from '../shell/ScreenFrame';
 import { titleOf } from '../shell/texts';
-import { useChallengeShares, useChallengeStage, useGameService } from './app-game-service';
-import type { ChallengeStage } from './challenges';
+import { useChallengeHistory, useChallengeShares, useChallengeStage, useGameService } from './app-game-service';
+import { challengeTemplate, type ChallengeResult, type ChallengeStage } from './challenges';
 import type { GameService } from './game-service';
 import { challengeTexts } from './texts';
 
@@ -20,16 +20,39 @@ import { challengeTexts } from './texts';
 // geplant ist, steht ohne „Vorschlagen“ und mit Grund da. Den Plan des Partners kennt die App nicht; passt
 // die Vorlage dort nicht, lehnt der Server ab. Ein Tipp schlägt sofort vor, ohne Rückfrage; danach schließt
 // das Modal, und der Meldungs-Host bestätigt. Ist schon ein Vorschlag offen oder läuft eine Challenge,
-// führt der Bildschirm dorthin.
+// führt der Bildschirm dorthin. Unter den Vorlagen führt „Bisherige Challenges“ zum Ergebnis der letzten
+// Challenge und ihrem Verlauf (#211).
 
 export function ChallengeProposeScreen({ target }: RouteScreenProps<'challenge.propose'>) {
   const game = useGameService();
   const stage = useChallengeStage(game);
   const shares = useChallengeShares(game);
+  const history = useChallengeHistory(game);
   return (
     <ScreenFrame title={titleOf(target)} presentation="modal">
       <Content game={game} stage={stage} shares={shares} />
+      {stage?.type === 'frei' && shares !== null ? <Latest history={history ?? []} /> : null}
     </ScreenFrame>
+  );
+}
+
+/** Zum Ergebnis der letzten Challenge; dort steht auch der Verlauf (#211). */
+function Latest({ history }: { history: readonly ChallengeResult[] }) {
+  const [latest] = history;
+  if (latest === undefined) return null;
+  return (
+    <View style={styles.history}>
+      <ListGroup>
+        <ListRow
+          title={challengeTexts.history}
+          subtitle={`${challengeTemplate(latest.templateKey).name} · ${challengeTexts.outcome[latest.outcome]}`}
+          onPress={() => {
+            closeRoute();
+            openTarget({ type: 'challenge.detail', challengeId: latest.challengeId });
+          }}
+        />
+      </ListGroup>
+    </View>
   );
 }
 
@@ -137,4 +160,5 @@ function Templates({
 const styles = StyleSheet.create({
   list: { gap: space[4] },
   card: { gap: space[2] },
+  history: { paddingTop: space[4] },
 });

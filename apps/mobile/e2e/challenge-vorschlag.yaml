@@ -79,7 +79,8 @@ name: Challenge-Vorschlag
 - assertVisible: "Dein Anteil: 6 von 7 Tagen mit „Wasserziel“"
 - takeScreenshot: challenge-5-vorschlag
 - tapOn: "Annehmen"
+# Mit dem Sync läuft die Challenge: Die Seite zeigt Annas Stand und „Challenge beenden“ (#211).
 - extendedWaitUntil:
-    visible: "Die Challenge läuft."
+    visible: "Challenge beenden"
     timeout: 30000
 - takeScreenshot: challenge-6-angenommen
