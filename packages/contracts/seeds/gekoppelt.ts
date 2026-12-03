@@ -24,6 +24,7 @@ import { geschluepftePart } from './geschluepft.ts';
 import {
   philippThresholds,
   soloErnaehrung,
+  soloErnaehrungVortag,
   soloFundament,
   soloTrackerOf,
   soloWaterToday,
@@ -185,8 +186,18 @@ const philippWeighings: readonly SeedWeighing[] = [
   ...weighingsSolo,
 ];
 
-/** Philipps Daten: die aus `solo`, nur mit seinen Messungen der letzten 30 Tage und ohne die Sportwoche von `solo`. */
-const philippParts: readonly SeedPart[] = [soloFundament, soloZieleOf(soloWeeklyPlan), soloTrackerOf(soloWaterToday, [], philippWeighings), soloErnaehrung];
+/**
+ * Philipps Daten: die aus `solo`, nur mit seinen Messungen der letzten 30 Tage und ohne die Sportwoche von `solo`.
+ * Seine Ernährung am Vortag gehört dazu (Spezifikation 2, Abschnitt 13; #167): Die Zusammenfassung `ernaehrung`
+ * zählt nur heute.
+ */
+const philippParts: readonly SeedPart[] = [
+  soloFundament,
+  soloZieleOf(soloWeeklyPlan),
+  soloTrackerOf(soloWaterToday, [], philippWeighings),
+  soloErnaehrung,
+  soloErnaehrungVortag,
+];
 
 const philippSport = seedIds.sportEntry.philippPartner;
 const [annaMontag, annaDienstag] = seedIds.sportEntry.annaWoche as [string, string];
@@ -774,6 +785,7 @@ export const gekoppeltState = buildSeedState({
 export const gekoppeltManifest = SeedManifest.parse({
   formatVersion: 1,
   scenario: 'gekoppelt',
+  // Revision 14: Philipps Ernährung am Vortag aus `solo`; Zusammenfassung `ernaehrung` aus dem Projector (#167).
   // Revision 13: Philipps einzeln vom Teilen ausgenommenes Foto von heute und sein verwaistes Foto (#164).
   // Revision 12: Tracker-Daten der Partner-Szenarien mit Importen, Ersetzung und Ausblendung; Zusammenfassungen der Projectors (#181).
   // Revision 11: je ein Besucher mit Wunsch von heute für Philipp und Anna (#202).
@@ -786,7 +798,7 @@ export const gekoppeltManifest = SeedManifest.parse({
   // Revision 4: Gewichtseinträge seit #175 im Änderungsprotokoll, heute ist Philipps Wiegetag.
   // Revision 3: Ernährungseinträge seit #155 im Änderungsprotokoll, dazu Philipps Frühstück aus `solo`;
   // Revision 2: Wassereinträge seit #171.
-  revision: 13,
+  revision: 14,
   clock: seedClock,
   localDates: seedDays,
   catalogVersion: null,

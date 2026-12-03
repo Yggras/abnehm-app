@@ -11,18 +11,19 @@ import { readPartnerCache } from '../../mobile/src/partner-cache/index.ts';
 import { createPartner, type Partner, type SharingView } from '../../mobile/src/partner/partner.ts';
 import { appWirContributions } from '../../mobile/src/shell/app-wir.ts';
 import { createHttpSyncTransport, createSyncEngine, createSyncRegistry, createSyncWriter, foundationSyncEntities } from '../../mobile/src/sync/index.ts';
+import { nutritionPartnerSummaryProjector } from '../src/nutrition/partner-summary.ts';
 import { invalidatePartnerSummaries } from '../src/partner-projections/invalidations.ts';
 import { securityLog } from '../src/db/schema/index.ts';
 import { createTestBackend, testBaseUrl, type TestBackend } from './support/app.ts';
 import type { Device } from './support/auth-client.ts';
 import { personWithSession } from './support/authorization.ts';
 import { coupleByInvitation, worldStart, worldToday } from './support/coupled-world.ts';
-import { testNutritionProjector, testRecorders } from './support/partner-projectors.ts';
+import { testRecorders } from './support/partner-projectors.ts';
 import { withoutPartnerPhotos } from '../../mobile/src/partner/testing/fake-partner-photos.ts';
 
 // Nachweis für #129: Anna schaltet auf ihrem Gerät die Ernährungs-Freigabe über den Partnerbereich der App ab, wie der
 // Schalter auf „Partner & Freigaben“ es tut. Engine, Outbox und Partnercache der App laufen auf echtem SQLite gegen die
-// echte Hono-App mit Postgres und dem Test-Projector für Ernährung aus #106. Nach dem Pull fehlt die Zusammenfassung
+// echte Hono-App mit Postgres und dem Projector für Ernährung aus #167. Nach dem Pull fehlt die Zusammenfassung
 // auf Philipps Gerät; schaltet Anna sie wieder an, sieht er eine neue Generation.
 
 const cleanups: (() => void)[] = [];
@@ -72,7 +73,7 @@ async function phone(backend: TestBackend, accountId: string, device: Device) {
 
 async function setup() {
   const clock = createTestClock(worldStart);
-  const backend = await createTestBackend({ clock, partnerSummaryProjectors: [testNutritionProjector()] });
+  const backend = await createTestBackend({ clock, partnerSummaryProjectors: [nutritionPartnerSummaryProjector()] });
   const anna = await personWithSession(backend, 'anna@example.test', 'Anna');
   const philipp = await personWithSession(backend, 'philipp@example.test', 'Philipp');
   await coupleByInvitation(backend, anna.device, philipp.device);
