@@ -86,9 +86,6 @@ describe('Gemeinsame Aktionen und Entkoppeln App ↔ Backend', { timeout: 30_000
     await push(backend, philipp.device, [decideOp(acceptedId, 'annehmen')]);
     await push(backend, anna.device, [open]);
     await philippsPhone.sync();
-    // Annas Gerät kennt die Insel vor der Entkopplung. Ein Erst-Pull nach der Reaktivierung brächte Momos Wunsch
-    // (#206) vor der später geänderten Inselzeile; diese Reihenfolge prüft dieser Test nicht.
-    await annasPhone.sync();
     expect(philippsPhone.rows()).toMatchObject({ coupling: [{ status: 'aktiv' }], actions: { [acceptedId]: 'angenommen', [openId]: 'offen' } });
     expect(philippsPhone.rows().partner.dailyGoalStatus).not.toBeNull();
 
@@ -113,5 +110,8 @@ describe('Gemeinsame Aktionen und Entkoppeln App ↔ Backend', { timeout: 30_000
     expect(annasPhone.rows()).toMatchObject({ coupling: [{ status: 'aktiv' }], actions: { ...ended, [uncouplingId]: 'angenommen' } });
     expect(philippsPhone.rows()).toMatchObject({ coupling: [{ status: 'aktiv' }], actions: ended });
     expect(philippsPhone.rows().actions[uncouplingId]).toBeUndefined();
+    // Annas erster Pull bringt die Notice der Entkopplung und den neuen Tageszielstand derselben Kopplung;
+    // die Notice löscht nur, was vor ihr da war.
+    expect(annasPhone.rows().partner.dailyGoalStatus).not.toBeNull();
   });
 });

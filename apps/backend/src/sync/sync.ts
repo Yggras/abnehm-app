@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { and, asc, eq, gt, inArray, isNull, lte, ne, or } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 
 import type { Clock } from '@abnehm/clock';
@@ -24,6 +24,7 @@ import {
   guard,
   policies,
   policyProblem,
+  resourceEntities,
   type Actor,
   type Authorization,
   type PersonActor,
@@ -37,6 +38,7 @@ import { errorCodeForLog } from '../log.ts';
 import { currentServerVersion, lockSyncClock, nextServerVersion, recordChange } from './change-log.ts';
 import type { EntityWrite, ServerSyncEntity, StoredEntity } from './registry.ts';
 import { CommandRejection, type ServerCommand } from './commands.ts';
+import { pullOrderOf, type PullOrder } from './pull-order.ts';
 
 // Push/Pull-Sync (Spezifikation 0, Abschnitt 10; #99). Push verarbeitet die geordnete Liste in einer
 // Transaktion und hält jedes terminale Ergebnis unter der Operations-ID fest. Pull liefert alle seit dem
@@ -55,6 +57,8 @@ export type Sync = {
   registerEntity(entity: ServerSyncEntity): void;
   registerCommand(command: ServerCommand): void;
   registerPrePullStep(name: string, step: PrePullStep): void;
+  /** Entitätstypen in der Reihenfolge des Pulls: Ziele von Fremdschlüsseln vor den Typen, die auf sie verweisen. */
+  pullOrder(): readonly string[];
   routes: ReturnType<typeof syncRoutes>;
 };
 
@@ -87,6 +91,17 @@ export function createSync({ database, clock, authorization, pullPageSize = 500 
   const entities = new Map<string, RegisteredEntity>();
   const commands = new Map<CommandType, ServerCommand>();
   const prePullSteps = new Map<string, PrePullStep>();
+  /** Erst beim nächsten Pull berechnet, weil Bereiche ihre Entitäten nach `createSync` anmelden. */
+  let order: PullOrder | null = null;
+
+  function pullOrder(): PullOrder {
+    order ??= pullOrderOf([...entities.values()].map((entity) => {
+      const { table } = resourceEntities[entity.resource];
+      if (table === null) throw new Error(`Sync-Entität ${entity.entityType}: Ressource ${entity.resource} hat keine Tabelle`);
+      return { entityType: entity.entityType, table, ...(entity.pullBefore !== undefined && { pullBefore: entity.pullBefore }) };
+    }));
+    return order;
+  }
 
   function policyFor(entity: ServerSyncEntity, operation: 'lesen' | 'upsert' | 'loeschen'): ResourcePolicy {
     const policy = policies.resource(entity.resource, operation);
@@ -97,6 +112,7 @@ export function createSync({ database, clock, authorization, pullPageSize = 500 
 
   function registerEntity(entity: ServerSyncEntity) {
     if (entities.has(entity.entityType)) throw new Error(`Sync-Entität ${entity.entityType} ist schon angemeldet`);
+    order = null;
     entities.set(entity.entityType, {
       ...entity,
       policies: {
@@ -298,14 +314,24 @@ export function createSync({ database, clock, authorization, pullPageSize = 500 
     return database.db.transaction(
       async (tx) => {
         const latest = await currentServerVersion(tx);
-        const page = request.pageToken === null ? firstPage(request.cursor, latest) : continuedPage(actor, request.pageToken, latest);
+        const ordered = pullOrder();
+        const page = request.pageToken === null ? firstPage(request.cursor, latest) : continuedPage(actor, request.pageToken, latest, ordered);
         if ('code' in page) return page;
         const archiveStatusTypes = [...entities.values()].filter((entity) => entity.archiveStatus === true).map((entity) => entity.entityType);
+        // Rang des Typs in der Pull-Reihenfolge; nicht angemeldete Typen haben Rang 0 wie in `rankOf`.
+        const rank = sql`coalesce(array_position(array[${sql.join(ordered.entityTypes.map((entityType) => sql`${entityType}`), sql`, `)}]::text[], ${changeLog.entityType}), 0)`;
         const entries = await tx
           .select()
           .from(changeLog)
-          .where(and(gt(changeLog.position, page.after), lte(changeLog.position, page.upper), visibleTo(tx, actor.personId, archiveStatusTypes)))
-          .orderBy(asc(changeLog.position))
+          .where(
+            and(
+              gt(changeLog.position, page.cursor),
+              lte(changeLog.position, page.upper),
+              page.last === null ? undefined : sql`(${rank}, ${changeLog.position}) > (${page.last.rank}::integer, ${page.last.position.toString()}::bigint)`,
+              visibleTo(tx, actor.personId, archiveStatusTypes),
+            ),
+          )
+          .orderBy(asc(rank), asc(changeLog.position))
           // Ein Eintrag mehr zeigt, ob eine weitere Seite folgt.
           .limit(pullPageSize + 1);
         const pageEntries = entries.slice(0, pullPageSize);
@@ -314,7 +340,7 @@ export function createSync({ database, clock, authorization, pullPageSize = 500 
         const next: PullResponse['next'] =
           entries.length <= pullPageSize || last === undefined
             ? { type: 'complete', cursor: SyncCursor.parse(page.upper.toString()) }
-            : { type: 'page', pageToken: pageToken(actor.personId, page.upper, last.position) };
+            : { type: 'page', pageToken: pageToken(actor.personId, { ...page, last: { rank: ordered.rankOf(last.entityType), position: last.position } }, ordered) };
         return { changes, next };
       },
       { isolationLevel: 'repeatable read' },
@@ -367,6 +393,7 @@ export function createSync({ database, clock, authorization, pullPageSize = 500 
       if (prePullSteps.has(name)) throw new Error(`Vor-Pull-Schritt ${name} ist schon angemeldet`);
       prePullSteps.set(name, step);
     },
+    pullOrder: () => pullOrder().entityTypes,
     routes: syncRoutes({ push, pull }),
   };
 }
@@ -431,27 +458,37 @@ function syncRoutes({
 
 // Hilfen ------------------------------------------------------------------------------------------
 
-type Page = { upper: bigint; after: bigint };
+/**
+ * Ausschnitt `(cursor, upper]` des Änderungsprotokolls; `last` ist der zuletzt gelieferte Eintrag in der
+ * Pull-Reihenfolge (Rang des Typs, dann Position), auf der ersten Seite `null`.
+ */
+type Page = { cursor: bigint; upper: bigint; last: { rank: number; position: bigint } | null };
 
 function firstPage(cursor: SyncCursor | null, latest: bigint): Page | ContractError {
   const after = cursor === null ? 0n : BigInt(cursor);
   // Ein Cursor jenseits der Clock stammt von einem anderen Datenstand; nur ein vollständiger Pull hilft.
   if (after > latest) return fullResyncRequired;
-  return { upper: latest, after };
+  return { cursor: after, upper: latest, last: null };
 }
 
-/** Seitentoken `v1.<Person>.<Obergrenze>.<letzte Position>`; es nennt die Person und begründet nichts. */
-function pageToken(personId: EntityId, upper: bigint, after: bigint) {
-  return `v1.${personId}.${upper}.${after}`;
+/**
+ * Seitentoken `v2.<Person>.<Obergrenze>.<Reihenfolge>.<Cursor>.<Rang>.<letzte Position>`; es nennt die
+ * Person und begründet nichts. Die Reihenfolge ist ihr Fingerabdruck: Ändert sie sich mitten im Pull,
+ * etwa durch einen Deploy, gilt das Token nicht mehr, und die App beginnt neu ab ihrem Cursor.
+ */
+function pageToken(personId: EntityId, page: Page & { last: NonNullable<Page['last']> }, order: PullOrder) {
+  return `v2.${personId}.${page.upper}.${order.fingerprint}.${page.cursor}.${page.last.rank}.${page.last.position}`;
 }
 
-function continuedPage(actor: PersonActor, token: string, latest: bigint): Page | ContractError {
-  const match = /^v1\.([0-9a-f-]{36})\.(0|[1-9][0-9]{0,18})\.(0|[1-9][0-9]{0,18})$/.exec(token);
-  if (match === null || match[1] !== actor.personId) return invalidPayload;
+function continuedPage(actor: PersonActor, token: string, latest: bigint, order: PullOrder): Page | ContractError {
+  const number = '(0|[1-9][0-9]{0,18})';
+  const match = new RegExp(`^v2\\.([0-9a-f-]{36})\\.${number}\\.([0-9a-f]{12})\\.${number}\\.(0|[1-9][0-9]{0,3})\\.${number}$`).exec(token);
+  if (match === null || match[1] !== actor.personId || match[3] !== order.fingerprint) return invalidPayload;
   const upper = BigInt(match[2]!);
-  const after = BigInt(match[3]!);
-  if (upper > latest || after > upper) return invalidPayload;
-  return { upper, after };
+  const cursor = BigInt(match[4]!);
+  const last = { rank: Number(match[5]!), position: BigInt(match[6]!) };
+  if (upper > latest || cursor > upper || last.position > upper) return invalidPayload;
+  return { cursor, upper, last };
 }
 
 /**

@@ -49,6 +49,12 @@ export type ServerSyncEntity = Readonly<{
    */
   archiveStatus?: boolean;
   /**
+   * Entitätstypen, deren Zeilen die App beim Übernehmen dieser Entität ändert, ohne dass ein Fremdschlüssel
+   * sie verbindet; der Pull liefert diese Entität vor ihnen (#352, `pull-order.ts`). Beispiel: Eine
+   * Revocation-Notice löscht den Partnercache ihrer Kopplung und darf eine neuere Projektion nicht treffen.
+   */
+  pullBefore?: readonly SyncEntityType[];
+  /**
    * Fachliche Prüfung eines Upserts, die Serverzustand braucht, etwa den aktuellen lokalen Tag der
    * Person (Spezifikation 2, Abschnitt 11). Sie läuft nach Schema und Autorisierung vor dem Schreiben;
    * ein Fehlercode beendet die Operation mit `permanently_rejected`.

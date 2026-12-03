@@ -80,6 +80,31 @@ describe('Pull', () => {
     ]);
   });
 
+  it('liefert die Ziele von Fremdschlüsseln vor den Zeilen, die auf sie verweisen, auch über Seitengrenzen (#352)', async () => {
+    const { backend, anna } = await setup({ syncPullPageSize: 1 });
+    const entry = randomUUID();
+    await push(backend, anna.device, [upsertOp(entry, water(250))]);
+    // Die Person ändert sich nach dem Eintrag: Ihre letzte Position liegt hinter seiner.
+    await push(backend, anna.device, [upsertOp(anna.personId, personUpsert(anna.personId, 'Anna B.'), { entityType: 'person' })]);
+
+    const full = await pullAll(backend, anna.device);
+    expect(full.pages).toBeGreaterThan(1);
+    expect(ids(full.changes)).toEqual([`person:${anna.personId}`, `test_water_entry:${entry}`]);
+    expect(full.changes[0]).toMatchObject({ data: { displayName: 'Anna B.' } });
+  });
+
+  it('nimmt ein Seitentoken aus einer anderen Pull-Reihenfolge nicht an; der Pull beginnt neu ab dem Cursor', async () => {
+    const { backend, anna } = await setup({ syncPullPageSize: 1 });
+    await push(backend, anna.device, [upsertOp(randomUUID(), water(250))]);
+    const page = await pullPage(backend, anna.device);
+    if (page.next.type !== 'page') throw new Error('Erwartet eine weitere Seite');
+
+    // Eine neu angemeldete Entität ändert die Reihenfolge, wie ein Deploy mitten im Pull.
+    backend.sync.registerEntity({ ...testWaterEntity, entityType: 'test_water_entry_neu' });
+    expect(backend.sync.pullOrder().slice(-1)).toEqual(['test_water_entry_neu']);
+    expect(await pullRaw(backend, anna.device, { pageToken: page.next.pageToken })).toMatchObject({ status: 400, body: { code: 'invalid_payload' } });
+  });
+
   it('zeigt Änderungen anderer Personen nie, auch nicht mit fremder Installationskennung', async () => {
     const { backend, anna } = await setup();
     const philipp = await personWithSession(backend, 'philipp@example.test', 'Philipp');
@@ -102,14 +127,14 @@ describe('Pull', () => {
     await push(backend, anna.device, [upsertOp(randomUUID(), water(300))]);
     const page = await pullPage(backend, anna.device);
     if (page.next.type !== 'page') throw new Error('Erwartet eine weitere Seite');
-    const [, , upper] = page.next.pageToken.split('.');
+    const [, , upper, order] = page.next.pageToken.split('.');
 
-    // Annas Token in Philipps Sitzung, ein Token mit Obergrenze in der Zukunft und eines ab Position 0.
+    // Annas Token in Philipps Sitzung, ein Token mit Obergrenze in der Zukunft und eines ab dem Anfang.
     expect((await pullRaw(backend, philipp.device, { pageToken: page.next.pageToken })).body).toEqual({ code: 'invalid_payload', retryable: false });
-    const future = `v1.${anna.personId}.${BigInt(upper!) + 100n}.0`;
+    const future = `v2.${anna.personId}.${BigInt(upper!) + 100n}.${order}.0.0.0`;
     expect(await pullRaw(backend, anna.device, { pageToken: future })).toMatchObject({ status: 400, body: { code: 'invalid_payload' } });
     const fromStart = await pullAll(backend, anna.device);
-    const forged = await pullRaw(backend, anna.device, { pageToken: `v1.${anna.personId}.${upper}.0` });
+    const forged = await pullRaw(backend, anna.device, { pageToken: `v2.${anna.personId}.${upper}.${order}.0.0.0` });
     expect(forged.status).toBe(200);
     expect(JSON.stringify(forged.body)).not.toContain(foreign);
     expect(JSON.stringify(fromStart.changes)).not.toContain(foreign);
@@ -157,3 +182,22 @@ describe('Pull', () => {
     expect((await pullRaw(backend, anna.device)).status).toBe(503);
   });
 });
+
+/** Vollständige Upsert-Nutzlast einer Person direkt nach dem Bootstrap, mit anderem Anzeigenamen. */
+function personUpsert(id: string, displayName: string) {
+  return {
+    id,
+    displayName,
+    calculationSex: null,
+    birthDate: null,
+    heightCm: null,
+    activityLevel: null,
+    pregnantOrBreastfeeding: null,
+    knownEatingDisorder: null,
+    disclaimerAcceptedAt: null,
+    onboardingStatus: 'begonnen',
+    onboardingCompletedAt: null,
+    goalWeightReachedG: null,
+    goalWeightReachedAt: null,
+  };
+}

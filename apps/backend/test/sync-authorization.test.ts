@@ -93,7 +93,7 @@ const cases = {
     // Fremde Installationskennung und geschmiedetes Seitentoken ab Position 0 liefern nichts Fremdes.
     manipulierte_id: async (world) => {
       const viaInstallation = await pullOutcome(world, world.actor, world.foreignEntry, { installationId: installationB });
-      const token = `v1.${world.annaPersonId}.999999.0`;
+      const token = `v2.${world.annaPersonId}.999999.${'0'.repeat(12)}.0.0.0`;
       const viaToken = await pullRaw(world.backend, world.actor, { pageToken: token });
       return viaInstallation === 'verweigert' && !JSON.stringify(viaToken.body).includes(world.foreignEntry) ? 'verweigert' : 'erlaubt';
     },

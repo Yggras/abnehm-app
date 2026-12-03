@@ -24,10 +24,12 @@ function serverProjected<T extends PgTable & { id: AnyPgColumn<{ data: string }>
   resource: ResourceEntity;
   table: T;
   record(row: T['$inferSelect'] & Row): EntityData;
+  pullBefore?: readonly SyncEntityType[];
 }): ServerSyncEntity {
   return {
     entityType: options.entityType,
     resource: options.resource,
+    ...(options.pullBefore !== undefined && { pullBefore: options.pullBefore }),
     upsert: null,
     deletable: false,
     async read(tx, ids) {
@@ -85,6 +87,10 @@ export const partnerProjectionEntities: readonly ServerSyncEntity[] = [
     entityType: 'revocation_notice',
     resource: 'revocation_notice',
     table: revocationNotice,
+    // Die Notice einer Entkopplung löscht in der App alle Projektionen der Kopplung. Nach einer Reaktivierung
+    // entstehen neue Projektionen derselben Kopplung; die Notice muss davor ankommen. Was sie widerruft, ist
+    // auf dem Server schon Löschmarkierung und lebt nie wieder auf (`revocation.ts`).
+    pullBefore: ['partner_summary', 'partner_daily_goal_status'],
     record: (row) =>
       partnerResponse('revocation_notice', {
         id: row.id,
