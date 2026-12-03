@@ -364,5 +364,7 @@ const styles = StyleSheet.create({
   levelHalf: { flex: 1 }, ownFill: { height: '100%', backgroundColor: color.self }, partnerFill: { height: '100%', alignSelf: 'flex-end', backgroundColor: color.partner },
   tracker: { gap: space[2], padding: space[3], borderRadius: radius.md, backgroundColor: color.surfaceCard, boxShadow: boxShadow.card },
   trackerDetail: { minHeight: size.touchMin, minWidth: size.touchMin, gap: space[1] },
-  trackerLabel: { flexDirection: 'row', alignItems: 'center', gap: space[1] },
+  // Der Pfeil ragt in den Innenabstand: Auf dem iPhone SE (85 pt Innenbreite) bräche „Gewicht“ sonst mitten im
+  // Wort um (Impeccable-Kritik von #172).
+  trackerLabel: { flexDirection: 'row', alignItems: 'center', marginRight: -space[2] },
 });
