@@ -175,6 +175,16 @@ export function progressOf(builds: readonly SeedBuild[]) {
   return { level, levelNeed, members: members.map((personId, index) => ({ personId, ...halves[index]! })) };
 }
 
+/** Eine freigeschaltete Bauplan-Zeile der Insel von Philipp und Anna, wie Schlüpfen, Levelaufstieg und Gebiete sie schreiben. */
+export function blueprintUnlockEntity({ id, key, reason, at }: Readonly<{ id: string; key: string; reason: string; at: string }>): SeedEntity {
+  return {
+    table: 'blueprint_unlock',
+    entityType: 'blueprint_unlock',
+    couplingId,
+    row: { id, island_id: islandId, coupling_id: couplingId, catalog_key: key, reason, unlocked_at: at, created_at: at },
+  };
+}
+
 /**
  * Die Level-Freischaltungen je Rolle eines erreichten Levels, wie `level-up.ts` im Backend sie vor dem Ereignis
  * „Levelaufstieg“ schreibt (#200): Seit #214 schaltet der Katalog ab Level 2 Baupläne der Rolle Bauen frei.
@@ -182,20 +192,7 @@ export function progressOf(builds: readonly SeedBuild[]) {
 export function levelUnlockEntities(level: number, at: string): SeedEntity[] {
   return unlocksAt(gameCatalog, level)
     .blueprints.filter((blueprint) => blueprint.reason === 'level')
-    .map(({ key }) => ({
-      table: 'blueprint_unlock',
-      entityType: 'blueprint_unlock',
-      couplingId,
-      row: {
-        id: islandContentId('blueprint_unlock', EntityId.parse(islandId), key),
-        island_id: islandId,
-        coupling_id: couplingId,
-        catalog_key: key,
-        reason: 'level',
-        unlocked_at: at,
-        created_at: at,
-      },
-    }));
+    .map(({ key }) => blueprintUnlockEntity({ id: islandContentId('blueprint_unlock', EntityId.parse(islandId), key), key, reason: 'level', at }));
 }
 
 /** Die Level 2 bis zum Level der Bauten, je mit dem Zeitpunkt des Baus, der es erreicht hat. */

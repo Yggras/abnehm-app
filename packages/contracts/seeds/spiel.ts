@@ -15,7 +15,7 @@ import { seedAccounts, seedClock, seedDayEnds, seedDays, seedIds, seedInstallati
 import { SeedExtensions, SeedManifest, type SeedRow, type SeedState } from './manifest.ts';
 import { seedCompletion, seedCreated as created, seedDailyGoals } from './rows.ts';
 import { soloParts } from './solo.ts';
-import { buildEntities, fieldIdOf, gekoppeltBauten, haelfteVollBauten, levelUnlockEntities, progressOf, type SeedBuild } from './spielverlauf.ts';
+import { blueprintUnlockEntity, buildEntities, fieldIdOf, gekoppeltBauten, haelfteVollBauten, levelUnlockEntities, progressOf, type SeedBuild } from './spielverlauf.ts';
 import { afterSync, changedOffline, processed, type OfflineChange } from './sync-szenarien.ts';
 
 // Szenarien von Spezifikation 4, Abschnitt 13 (#180), mit denselben IDs, derselben Uhr und derselben
@@ -547,7 +547,7 @@ function areaEntities(level: number): SeedEntity[] {
       entity('island_field', { id: islandContentId('island_field', islandId, field.key), ...owned, field_key: field.key, owner_person_id: field.ownerPersonId, created_at: now }),
     ),
     ...discovery.blueprints.map((key) =>
-      entity('blueprint_unlock', { id: islandContentId('blueprint_unlock', islandId, key), ...owned, catalog_key: key, reason: 'entdeckung', unlocked_at: now, created_at: now }),
+      blueprintUnlockEntity({ id: islandContentId('blueprint_unlock', islandId, key), key, reason: 'entdeckung', at: now }),
     ),
     entity('island_event', {
       id: eventId,

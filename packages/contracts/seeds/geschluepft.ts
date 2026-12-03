@@ -4,14 +4,14 @@ import { hatching } from '@abnehm/game-rules/hatching';
 import type { SeedEntity, SeedPart } from './build.ts';
 import { visitEntities, type SeedVisit } from './ereignisse.ts';
 import { seedIds } from './ids.ts';
-import { buildEntities, levelUnlockEntities, progressOf, reachedLevels, type SeedBuild } from './spielverlauf.ts';
+import { blueprintUnlockEntity, buildEntities, levelUnlockEntities, progressOf, reachedLevels, type SeedBuild } from './spielverlauf.ts';
 
 // Spiel (#184): was das Schlüpfen für die Insel von Philipp und Anna materialisiert hat, mit denselben
 // Regeln wie der Server (`@abnehm/game-rules/hatching`). Anna hat Natur vorgeschlagen, Philipp hat
 // angenommen und Bauen bekommen; Seite a gehört damit Philipp. Dazu die Start-Baupläne, Projekt 1, das
-// Ereignis „Momo ist geschlüpft“, die gebauten Objekte samt `build_debit` (#191), die Level-Freischaltungen der
-// erreichten Level (#214) und der Inselfortschritt aus diesen Bauten, zuletzt die Besucher mit Wunsch (#202). Ohne Bauten steht die Insel auf Level 1 ohne
-// verbaute Energie.
+// Ereignis „Momo ist geschlüpft“, die gebauten Objekte samt `build_debit` (#191), die Level-Freischaltungen
+// der erreichten Level (#214) und der Inselfortschritt aus diesen Bauten, zuletzt die Besucher mit Wunsch
+// (#202). Ohne Bauten steht die Insel auf Level 1 ohne verbaute Energie.
 
 const philipp = seedIds.person.philipp;
 const anna = seedIds.person.anna;
@@ -33,9 +33,7 @@ export function geschluepftePart(hatchedAt: string, builds: readonly SeedBuild[]
         entity('island_field', { id: seedIds.islandField(index + 1), ...owned, field_key: field.key, owner_person_id: field.ownerPersonId, created_at: hatchedAt }),
       ),
       ...plan.blueprints.map((blueprint, index) =>
-        entity('blueprint_unlock', {
-          id: seedIds.blueprintUnlock(index + 1), ...owned, catalog_key: blueprint.key, reason: blueprint.reason, unlocked_at: hatchedAt, created_at: hatchedAt,
-        }),
+        blueprintUnlockEntity({ id: seedIds.blueprintUnlock(index + 1), key: blueprint.key, reason: blueprint.reason, at: hatchedAt }),
       ),
       entity('community_project', {
         id: projectId,

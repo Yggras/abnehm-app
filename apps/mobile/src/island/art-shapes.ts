@@ -99,6 +99,14 @@ export function shadeRect(x: number, y: number, width: number, height: number): 
   return { ...rect(x, y, width, height, 'ink'), opacity: opacity.shadeRight };
 }
 
+/** Wimpel nach rechts an einer Stange bei x: Stange von `top` an `pole` lang, Fahne `flag` hoch. */
+export function pennant(x: number, top: number, pole: number, flag: number, tone: ArtTone): ArtPrimitive[] {
+  return [
+    rect(x - 0.5, top, 1, pole, 'islandWood'),
+    { type: 'flaeche', points: [{ x: x + 0.5, y: top }, { x: x + 7, y: top + flag / 2 }, { x: x + 0.5, y: top + flag }], tone },
+  ];
+}
+
 /** Senkrechter Pfosten mit Fuß bei (x, y), `h` hoch und `w` breit. */
 export function post(x: number, y: number, h: number, w: number, tone: ArtTone): ArtPrimitive {
   return rect(x - w / 2, y - h, w, h, tone);

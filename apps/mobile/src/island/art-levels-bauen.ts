@@ -1,7 +1,7 @@
 import type { Stage } from '@abnehm/game-rules/catalog';
 
 import { opacity, size } from '../design';
-import { ball, box, dot, post, pyramidRoof, rect, shadeRect, shadow, wallPatch, type ArtPrimitive, type Motif } from './art-shapes';
+import { ball, box, dot, pennant, post, pyramidRoof, rect, shadeRect, shadow, wallPatch, type ArtPrimitive, type Motif } from './art-shapes';
 
 // Grafiken der Level-Baupläne der Rolle Bauen, Level 2–20 (#214; Katalog: `packages/game-rules/content/levels-bauen.ts`).
 // Kleine Bauwerke aus Holz und Stein im Stil des Design-Systems › Insel: flächig, Licht von links oben, mittig auf dem
@@ -9,6 +9,9 @@ import { ball, box, dot, post, pyramidRoof, rect, shadeRect, shadow, wallPatch, 
 // Motive und Maße sind Designwerte aus #214, nicht belegt.
 
 const tile = size.islandTile;
+
+/** Deckkraft von Öffnungen: dunkle Schuppentür und Ofenloch, helle Glastür des Gewächshauses. */
+const openings = { door: 0.3, ovenMouth: 0.6, glassDoor: 0.7 } as const;
 
 /** Gartenzaun: Latten entlang der Felddiagonale; Stufe 2 länger mit zweitem Riegel, Stufe 3 mit Rankblüten. */
 function gartenzaun(stage: Stage): ArtPrimitive[] {
@@ -205,7 +208,7 @@ function geraeteschuppen(stage: Stage): ArtPrimitive[] {
   const drawing: ArtPrimitive[] = [
     shadow(tile * 0.55),
     ...box(at, a, h, 'islandWood', 'islandWood'),
-    wallPatch(at, a, h, 'links', [0.35, 0.75], [0, 0.75], 'ink', 0.3),
+    wallPatch(at, a, h, 'links', [0.35, 0.75], [0, 0.75], 'ink', openings.door),
     ...pyramidRoof(at, a, h, 12, 'islandRoofAlt'),
   ];
   if (stage >= 2) drawing.push(rect(-18.5, -18, 1.5, 20, 'islandWood'), rect(-21, -20, 6.5, 2, 'islandStone'));
@@ -224,7 +227,7 @@ function litfasssaeule(stage: Stage): ArtPrimitive[] {
   );
   if (stage >= 2) drawing.push(rect(-6, -15, 6, 9, 'islandLamp'), rect(1.5, -22, 5, 12, 'islandRoof'));
   drawing.push(
-    { type: 'flaeche', points: [{ x: 0, y: -32 }, { x: 7, y: -32 }, { x: 7, y: 0 }, { x: 0, y: 0 }], tone: 'ink', opacity: opacity.shadeRight },
+    shadeRect(0, -32, 7, 32),
     { type: 'oval', x: -9, y: -35, width: 18, height: 5, tone: 'islandRoofAlt' },
     { type: 'kreis', x: 0, y: -36, r: 6, tone: 'islandRoofAlt' },
     { type: 'halbkreis', x: 0, y: -36, r: 6, tone: 'ink', opacity: opacity.shadeRight },
@@ -284,7 +287,7 @@ function marktstand(stage: Stage): ArtPrimitive[] {
     const x0 = -18 + stripe * 7.2;
     drawing.push({ type: 'flaeche', points: [{ x: x0, y: -36 }, { x: x0 + 7.2, y: -36 }, { x: x0 + 7.2, y: -28 }, { x: x0, y: -28 }], tone: stripe % 2 === 0 ? 'islandRoof' : 'surfaceCard' });
   }
-  drawing.push({ type: 'flaeche', points: [{ x: 0, y: -36 }, { x: 18, y: -36 }, { x: 18, y: -28 }, { x: 0, y: -28 }], tone: 'ink', opacity: opacity.shadeRight });
+  drawing.push(shadeRect(0, -36, 18, 8));
   if (stage >= 3) drawing.push(rect(-8, -26, 12, 5, 'islandSand'), rect(-6, -24, 8, 1, 'ink'), ...ball(12, 8, 4, 'islandFoliageAutumn'));
   return drawing;
 }
@@ -305,7 +308,7 @@ function backofen(stage: Stage): ArtPrimitive[] {
   drawing.push(
     { type: 'flaeche', points: dome(0, base, 13, 15), tone: 'islandEarth' },
     { type: 'flaeche', points: [...dome(0, base, 13, 15, 0.5, 1), { x: 0, y: base }], tone: 'ink', opacity: opacity.shadeRight },
-    { type: 'flaeche', points: dome(-5, base, 4.5, 7), tone: 'ink', opacity: 0.6 },
+    { type: 'flaeche', points: dome(-5, base, 4.5, 7), tone: 'ink', opacity: openings.ovenMouth },
   );
   if (stage >= 2) drawing.push(...box({ x: 16, y: 5 }, 5, 4, 'islandEarth', 'islandWood'), ...box({ x: 16, y: 1 }, 4, 3, 'islandEarth', 'islandWood'));
   if (stage >= 3) drawing.push(dot(8, -32, 3, 'surfaceCard'), dot(11, -36, 2.5, 'surfaceCard'));
@@ -319,7 +322,7 @@ function gewaechshaus(stage: Stage): ArtPrimitive[] {
   const b = a / 2;
   const drawing: ArtPrimitive[] = [shadow(tile * 0.5), ...box(at, a, h, 'islandWater', 'islandWater')];
   drawing.push(...ball(-9, -4, 4, 'laub'), ...ball(7, -3, 4, 'laub'));
-  if (stage >= 2) drawing.push(...ball(-2, -6, 3.5, 'laub'), wallPatch(at, a, h, 'links', [0.4, 0.7], [0, 0.85], 'surfaceCard', 0.7));
+  if (stage >= 2) drawing.push(...ball(-2, -6, 3.5, 'laub'), wallPatch(at, a, h, 'links', [0.4, 0.7], [0, 0.85], 'surfaceCard', openings.glassDoor));
   // Sprossen und Dachkanten aus hellem Holz über dem gläsernen Zeltdach.
   for (const u of [0, 0.5, 1]) drawing.push(wallPatch(at, a, h, 'links', [u - 0.03, u + 0.03], [0, 1], 'surfaceCard'));
   for (const u of [0.5, 0.97]) drawing.push(wallPatch(at, a, h, 'rechts', [u - 0.03, u + 0.03], [0, 1], 'surfaceCard'));
@@ -351,7 +354,7 @@ function glockenstuhl(stage: Stage): ArtPrimitive[] {
       { type: 'flaeche', points: [{ x: 0, y: -35 }, { x: 15, y: -25 }, { x: 0, y: -25 }], tone: 'ink', opacity: opacity.shadeRight },
     );
   }
-  if (stage >= 3) drawing.push(rect(4, -10, 1, 8, 'islandSand'), rect(-0.5, -42, 1, 7, 'islandWood'), { type: 'flaeche', points: [{ x: 0.5, y: -42 }, { x: 7, y: -40 }, { x: 0.5, y: -38 }], tone: 'islandRoofAlt' });
+  if (stage >= 3) drawing.push(rect(4, -10, 1, 8, 'islandSand'), ...pennant(0, -42, 7, 4, 'islandRoofAlt'));
   return drawing;
 }
 
@@ -372,7 +375,7 @@ function baumhaus(stage: Stage): ArtPrimitive[] {
     for (const y of [-3, -7, -11]) drawing.push(rect(-12, y, 6, 1.2, 'islandWood'));
     drawing.push(wallPatch(hut, a, h, 'rechts', [0.35, 0.7], [0.3, 0.75], 'islandLamp'));
   }
-  if (stage >= 3) drawing.push(rect(-0.5, -42, 1, 7, 'islandWood'), { type: 'flaeche', points: [{ x: 0.5, y: -42 }, { x: 7, y: -40 }, { x: 0.5, y: -38 }], tone: 'islandRoofAlt' });
+  if (stage >= 3) drawing.push(...pennant(0, -42, 7, 4, 'islandRoofAlt'));
   return drawing;
 }
 
@@ -398,7 +401,7 @@ function aussichtsturm(stage: Stage): ArtPrimitive[] {
     );
   }
   drawing.push(post(-11, top, 8, 1.5, 'islandWood'), post(11, top, 8, 1.5, 'islandWood'), ...pyramidRoof({ x: 0, y: top }, 13, 8, 8, 'islandRoofAlt'));
-  if (stage >= 3) drawing.push(rect(-0.5, -42, 1, 5, 'islandWood'), { type: 'flaeche', points: [{ x: 0.5, y: -42 }, { x: 7, y: -40.5 }, { x: 0.5, y: -39 }], tone: 'islandRoof' });
+  if (stage >= 3) drawing.push(...pennant(0, -42, 5, 3, 'islandRoof'));
   return drawing;
 }
 
