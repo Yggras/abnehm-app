@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { referenceGoalVersion as referenceGoal, standardWeekDays } from '../fixtures/plan.ts';
 import { EntityId, Instant, LocalDate, TimeZone } from '../src/base.ts';
-import { dailyGoalId, dailyGoalsKey } from '../src/daily-goals.ts';
+import { dailyGoalId, dailyGoalsKey, dailyGoalsOfKey } from '../src/daily-goals.ts';
 import { calculateGoals, type GoalCalculation, type GoalCalculatorInput } from '../src/goal-calculator.ts';
 import {
   AcceptBudgetSuggestion,
@@ -11,6 +11,7 @@ import {
   budgetSuggestionOfAcceptKey,
   CreateGoalVersion,
   CreateWeeklyPlanVersion,
+  DailyGoalRecord,
   dailyGoalSnapshotsOf,
   effectivePlanOf,
   goalVersionId,
@@ -331,5 +332,22 @@ describe('Snapshots der Tagesziele', () => {
     ];
     expect(new Set(ids).size).toBe(4);
     expect(dailyGoalsKey(philipp, day('2026-10-14'))).toBe(`tagesziele:${philipp}:2026-10-14`);
+  });
+
+  it('lesen Person und Tag aus dem Schlüssel von materializeDailyGoals; ein anderer Schlüssel nennt keine', () => {
+    expect(dailyGoalsOfKey(dailyGoalsKey(philipp, day('2026-10-14')))).toEqual({ personId: philipp, localDate: '2026-10-14' });
+    for (const key of [`tagesziele:${philipp}`, `tagesziele:${philipp}:2026-10-14:1`, `tagesziel:${philipp}:2026-10-14`, 'tagesziele:keine-id:2026-10-14',
+      `tagesziele:${philipp}:2026-13-01`]) {
+      expect(dailyGoalsOfKey(key), key).toBeNull();
+    }
+  });
+
+  it('reisen als kanonischer Datensatz mit ihrem Snapshot; ID, Person und Snapshot passen zusammen', () => {
+    const [first] = snapshots('2026-10-14');
+    const record = { id: dailyGoalId(philipp, day('2026-10-14'), 1), personId: philipp, utcOffsetMinutes: 120, snapshot: first,
+      createdAt: '2026-10-14T10:00:00.000Z' };
+    expect(DailyGoalRecord.parse(record)).toEqual(record);
+    expect(DailyGoalRecord.safeParse({ ...record, id: dailyGoalId(philipp, day('2026-10-14'), 2) }).success).toBe(false);
+    expect(DailyGoalRecord.safeParse({ ...record, personId: anna }).success).toBe(false);
   });
 });

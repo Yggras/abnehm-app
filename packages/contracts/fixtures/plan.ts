@@ -10,6 +10,7 @@ import {
   BudgetSuggestionUpsert,
   CreateGoalVersion,
   CreateWeeklyPlanVersion,
+  DailyGoalRecord,
   GoalVersionRecord,
   MaterializeDailyGoals,
   WeeklyPlanDays,
@@ -172,6 +173,14 @@ export const planFixtures = {
         localDate: today,
         goals: [wednesdayGoals[0], wednesdayGoals[1], { id: goalIdOf(3), snapshot: { ...wednesdayGoals[1].snapshot, slot: 3 } }],
       },
+    },
+  }),
+  DailyGoalRecord: fixtures(DailyGoalRecord, {
+    valid: { 'Wasserziel am Mittwoch': { id: goalIdOf(2), personId: philipp, utcOffsetMinutes: 120, snapshot: wednesdayGoals[1].snapshot, createdAt: now } },
+    invalid: {
+      'ID eines anderen Platzes': { id: goalIdOf(1), personId: philipp, utcOffsetMinutes: 120, snapshot: wednesdayGoals[1].snapshot, createdAt: now },
+      'Snapshot einer anderen Person': { id: goalIdOf(2), personId: anna, utcOffsetMinutes: 120, snapshot: wednesdayGoals[1].snapshot, createdAt: now },
+      'ohne Snapshot': { id: goalIdOf(2), personId: philipp, utcOffsetMinutes: 120, createdAt: now },
     },
   }),
   WeeklyPlanVersionRecord: fixtures(WeeklyPlanVersionRecord, {
