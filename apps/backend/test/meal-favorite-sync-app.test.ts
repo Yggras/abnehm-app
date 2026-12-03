@@ -109,7 +109,7 @@ async function phone(backend: TestBackend, accountId: string, device: Device) {
       nutrition.observeMealFavorites(catalog.database, (current) => (value = current))();
       return value ?? [];
     },
-    use: (input: Parameters<typeof nutrition.applyMealFavorite>[1]) => nutrition.applyMealFavorite(catalog.database, input),
+    apply: (input: Parameters<typeof nutrition.applyMealFavorite>[1]) => nutrition.applyMealFavorite(catalog.database, input),
     favoriteRows: () => database.read((tx) => sqliteOf(tx).select().from(localMealFavorite).all()),
     entries: () => database.read((tx) => sqliteOf(tx).select().from(localNutritionEntry).all()),
   };
@@ -146,7 +146,7 @@ describe('Mahlzeitenfavorit im Sync zweier Installationen', () => {
     expect(onB).toMatchObject({ id: saved.id, name: 'Mein Frühstück', kcal: 479 });
     expect(onB!.components.map(({ snapshot, available }) => [snapshot.name, available])).toEqual([['Hafer Flocken', true], ['Bratkartoffeln', true]]);
 
-    b.use({ mealFavoriteId: saved.id, localDate: today, meal: 'abendessen', components: [{ position: 1, displayUnit: 'g', displayAmountMilli: 200_000 }] });
+    b.apply({ mealFavoriteId: saved.id, localDate: today, meal: 'abendessen', components: [{ position: 1, displayUnit: 'g', displayAmountMilli: 200_000 }] });
     b.nutrition.renameMealFavorite(saved.id, 'Kartoffelfrühstück');
     expect(await b.sync()).toEqual({ push: 'done', pull: 'done' });
     expect(await a.sync()).toEqual({ push: 'nothing_to_do', pull: 'done' });

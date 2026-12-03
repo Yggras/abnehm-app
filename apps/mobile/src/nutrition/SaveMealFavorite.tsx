@@ -5,7 +5,7 @@ import { StyleSheet, View } from 'react-native';
 import { Button, IconButton, ListGroup, ListRow, space, Switch, Text, TextField } from '../design';
 import type { DayLogMeal } from './day-log';
 import type { MealFavoriteChoice, MealFavoriteTarget } from './meal-favorites';
-import { nameProblem } from './MealFavoriteReview';
+import { mealFavoriteNameProblem } from './meal-favorite-input';
 import type { Nutrition } from './nutrition';
 import { amountText, captureTargetText, kcalText, mealNames, nutritionTexts } from './texts';
 
@@ -39,7 +39,7 @@ export function SaveMealFavorite({
   const [choices, setChoices] = useState<readonly MealFavoriteChoice[] | null>(null);
   useEffect(() => nutrition.observeMealFavoriteChoices(setChoices), [nutrition]);
   const entryIds = meal.entries.filter((entry) => !excluded.has(entry.id)).map((entry) => entry.id);
-  const problem = submitted ? nameProblem(name) : undefined;
+  const problem = submitted ? mealFavoriteNameProblem(name) : undefined;
 
   const save = (target: MealFavoriteTarget) => {
     if (entryIds.length === 0) return;
@@ -114,7 +114,7 @@ export function SaveMealFavorite({
         disabled={entryIds.length === 0}
         onPress={() => {
           setSubmitted(true);
-          if (nameProblem(name) === undefined) save({ type: 'neu', name: name.trim() });
+          if (mealFavoriteNameProblem(name) === undefined) save({ type: 'neu', name: name.trim() });
         }}
       />
       {choices !== null && choices.length > 0 ? (

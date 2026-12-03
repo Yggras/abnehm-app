@@ -1,7 +1,6 @@
 import type { EntityId, Instant } from '@abnehm/contracts/base';
 import {
   entryAmount,
-  entryTotals,
   photoDraftSnapshot,
   type DisplayUnit,
   type EntryTotals,
@@ -11,6 +10,7 @@ import {
 } from '@abnehm/contracts/nutrition';
 
 import { baseDisplayMilli } from './amount-input';
+import { amountTotals, sumTotals } from './amount-totals';
 import type { AmountPrefill } from './amount-prefill';
 import type { PhotoMealComponent } from './meal-photos';
 
@@ -98,25 +98,14 @@ export function addComponent(draft: PhotoDraft, choice: DraftChoice, amount: Amo
   return { ...draft, components: [...draft.components, component], nextKey: draft.nextKey + 1 };
 }
 
-const noTotals: EntryTotals = { milliKcal: 0, proteinMg: 0, carbsMg: 0, fatMg: 0 };
-
 /** kcal und Makros eines Bestandteils; ohne gültige Menge 0 (die Mengenansicht lässt keine zu). */
 export function componentTotals(component: DraftComponent): EntryTotals {
-  const amount = entryAmount(component.snapshot, component.displayUnit, component.displayAmountMilli);
-  return amount.type === 'menge' ? entryTotals(component.snapshot, amount.amount) : noTotals;
+  return amountTotals(component);
 }
 
 /** Gesamtsumme des Entwurfs: die Summen der Bestandteile, wie sie als Einträge gespeichert würden. */
 export function draftTotals(draft: PhotoDraft): EntryTotals {
-  return draft.components.map(componentTotals).reduce(
-    (sum, totals) => ({
-      milliKcal: sum.milliKcal + totals.milliKcal,
-      proteinMg: sum.proteinMg + totals.proteinMg,
-      carbsMg: sum.carbsMg + totals.carbsMg,
-      fatMg: sum.fatMg + totals.fatMg,
-    }),
-    noTotals,
-  );
+  return sumTotals(draft.components);
 }
 
 /** Die Bestandteile für `Nutrition.confirmPhotoDraft`, in der Reihenfolge des Entwurfs. */

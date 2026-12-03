@@ -1,12 +1,13 @@
 import type { LocalDate, MealKey } from '@abnehm/contracts/base';
-import { mealFavoriteNameMaxLength, roundKcal, type DisplayUnit, type NutritionEntryAddedOutcome } from '@abnehm/contracts/nutrition';
+import { roundKcal, type DisplayUnit, type NutritionEntryAddedOutcome } from '@abnehm/contracts/nutrition';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { Button, IconButton, ListGroup, ListRow, Sheet, space, Switch, Text, TextField } from '../design';
 import { AmountFields, useAmountDraft } from './AmountFields';
-import type { MealFavoriteComponent, MealFavoriteView } from './meal-favorites';
-import { selectionTotals } from './meal-favorites';
+import { amountTotals, sumTotals } from './amount-totals';
+import { mealFavoriteNameProblem } from './meal-favorite-input';
+import type { MealFavoriteApplication, MealFavoriteComponent, MealFavoriteView } from './meal-favorites';
 import type { MealFavoriteDeletedOutcome, Nutrition } from './nutrition';
 import { amountText, kcalText, macrosText, nutritionTexts } from './texts';
 
@@ -40,7 +41,7 @@ export function MealFavoriteReview({
   /** Mahlzeit und Tag, wie sie der Hinzufügen-Bildschirm nennt; das Sheet eines Bestandteils wiederholt sie. */
   target: string;
   /** Übernehmen über den Katalog des Hinzufügen-Bildschirms (`useApplyMealFavorite`). */
-  onApplyFavorite: (input: Parameters<Nutrition['applyMealFavorite']>[1]) => NutritionEntryAddedOutcome;
+  onApplyFavorite: (input: MealFavoriteApplication) => NutritionEntryAddedOutcome;
   onBack: () => void;
   onAdded: (outcome: NutritionEntryAddedOutcome) => void;
   onDeleted: (outcome: MealFavoriteDeletedOutcome) => void;
@@ -53,7 +54,7 @@ export function MealFavoriteReview({
   const [renaming, setRenaming] = useState(false);
   const rows = favorite.components.map((component, index) => ({ component, pick: picks[index] ?? { included: false, ...component } }));
   const chosen = rows.filter(({ pick }) => pick.included);
-  const totals = selectionTotals(chosen.map(({ component, pick }) => ({ snapshot: component.snapshot, ...pick })));
+  const totals = sumTotals(chosen.map(({ component, pick }) => ({ snapshot: component.snapshot, ...pick })));
   const kcal = roundKcal(totals.milliKcal);
   const opened = open === null ? null : (rows[open] ?? null);
 
@@ -181,7 +182,7 @@ function ComponentRow({
 }) {
   const { snapshot } = component;
   const amount = amountText(pick.displayUnit, pick.displayAmountMilli);
-  const kcal = roundKcal(selectionTotals([{ snapshot, ...pick }]).milliKcal);
+  const kcal = roundKcal(amountTotals({ snapshot, ...pick }).milliKcal);
   const subtitle = !pick.included ? `${amount} · ${texts.excluded}` : component.available ? amount : `${amount} · ${texts.lastVersion}`;
   return (
     <ListRow
@@ -240,10 +241,10 @@ function AmountSheet({
 }
 
 /** Umbenennen: Name mit derselben Grenze wie der Vertrag. */
-export function RenameSheet({ name, onClose, onSave }: { name: string; onClose: () => void; onSave: (name: string) => void }) {
+function RenameSheet({ name, onClose, onSave }: { name: string; onClose: () => void; onSave: (name: string) => void }) {
   const [value, setValue] = useState(name);
   const [submitted, setSubmitted] = useState(false);
-  const problem = submitted ? nameProblem(value) : undefined;
+  const problem = submitted ? mealFavoriteNameProblem(value) : undefined;
   return (
     <View style={styles.sheet}>
       <View style={styles.head}>
@@ -260,18 +261,11 @@ export function RenameSheet({ name, onClose, onSave }: { name: string; onClose: 
         block
         onPress={() => {
           setSubmitted(true);
-          if (nameProblem(value) === undefined) onSave(value.trim());
+          if (mealFavoriteNameProblem(value) === undefined) onSave(value.trim());
         }}
       />
     </View>
   );
-}
-
-/** Satz mit Lösungsweg für einen ungültigen Namen; `undefined`, wenn er passt (Grenze aus dem Vertrag). */
-export function nameProblem(name: string): string | undefined {
-  const length = [...name.trim()].length;
-  if (length === 0) return texts.nameEmpty;
-  return length > mealFavoriteNameMaxLength ? texts.nameTooLong(mealFavoriteNameMaxLength) : undefined;
 }
 
 const styles = StyleSheet.create({

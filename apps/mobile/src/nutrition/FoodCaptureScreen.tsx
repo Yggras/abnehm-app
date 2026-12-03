@@ -1,6 +1,6 @@
 import type { EntityId, LocalDate, MealKey } from '@abnehm/contracts/base';
 import { foodRefKey, foodValuesOf, sameFoodValues, type CaptureMethod, type DisplayUnit, type FoodValues } from '@abnehm/contracts/nutrition';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { useClock } from '../clock/clock-context';
@@ -9,7 +9,7 @@ import { closeRoute, openTarget, type RouteScreenProps } from '../navigation';
 import { Placeholder } from '../shell/Placeholder';
 import { ScreenFrame } from '../shell/ScreenFrame';
 import { UnknownTarget } from '../shell/UnknownTarget';
-import { useUndoableMessage } from '../shell/use-undoable-message';
+import { useUndoableMessage, type UndoableOutcome } from '../shell/use-undoable-message';
 import { testCapabilities } from '../build-capabilities';
 import { useNutrition } from './app-nutrition';
 import { AmountReview, type Selection } from './AmountReview';
@@ -141,8 +141,8 @@ function AddSlots({
   };
 
   /** Zeigt die Meldung mit „Rückgängig“ zu einem Ergebnis mit Undo-Token. */
-  const showUndoable = (outcome: Readonly<{ messageKey: string; values: object; undoToken: string }>) =>
-    message.show(outcome as Parameters<typeof message.show>[0], { run: () => nutrition.undo(outcome.undoToken), expire: () => nutrition.expire(outcome.undoToken) });
+  const showUndoable = (outcome: UndoableOutcome & Readonly<{ undoToken: string }>) =>
+    message.show(outcome, { run: () => nutrition.undo(outcome.undoToken), expire: () => nutrition.expire(outcome.undoToken) });
 
   /**
    * Speichern kehrt zum Protokoll zurück (Spezifikation 2, Abschnitt 6), auch ohne Rückweg, etwa nach einem Link.
@@ -429,7 +429,7 @@ function Slots({
   );
 }
 
-/** Eine Liste unter ihrer Überschrift: höchstens fünf Lebensmittel, danach „Alle anzeigen“. */
+/** „Zuletzt verwendet“ oder die Lebensmittelfavoriten, mit vorbelegter Menge und kcal je Zeile. */
 function QuickList({
   slot,
   foods,
@@ -442,75 +442,82 @@ function QuickList({
   empty: string;
   onPick: (food: QuickFood) => void;
 }) {
+  return (
+    <PreviewList
+      slot={slot}
+      items={foods}
+      empty={empty}
+      row={(food) => {
+        const amount = amountText(food.prefill.displayUnit, food.prefill.displayAmountMilli);
+        return (
+          <ListRow
+            key={foodRefKey(food.ref)}
+            title={food.snapshot.name}
+            subtitle={nutritionTexts.quick.row(amount, food.kcal)}
+            onPress={() => onPick(food)}
+            accessibilityLabel={nutritionTexts.quick.rowLabel(food.snapshot.name, amount, food.kcal)}
+          />
+        );
+      }}
+    />
+  );
+}
+
+/** Die Mahlzeitenfavoriten mit Zahl der Bestandteile und kcal je Zeile (#159). */
+function MealFavoriteList({ favorites, onPick }: { favorites: readonly MealFavoriteView[] | null; onPick: (id: EntityId) => void }) {
+  const texts = nutritionTexts.mealFavorites;
+  return (
+    <PreviewList
+      slot="mahlzeitenfavoriten"
+      items={favorites}
+      empty={texts.none}
+      row={(favorite) => (
+        <ListRow
+          key={favorite.id}
+          icon="plate"
+          title={favorite.name}
+          subtitle={texts.row(favorite.components.length, favorite.kcal)}
+          onPress={() => onPick(favorite.id)}
+          accessibilityLabel={texts.rowLabel(favorite.name, favorite.components.length, favorite.kcal)}
+        />
+      )}
+    />
+  );
+}
+
+/** Eine Liste unter ihrer Überschrift: Skelett bis zur ersten Abfrage, sonst Leersatz oder höchstens fünf Zeilen, danach „Alle anzeigen“. */
+function PreviewList<T>({
+  slot,
+  items,
+  empty,
+  row,
+}: {
+  slot: 'mahlzeitenfavoriten' | 'zuletzt' | 'lebensmittelfavoriten';
+  /** `null`, bis die erste Abfrage gelaufen ist. */
+  items: readonly T[] | null;
+  /** Satz ohne Einträge: was hier künftig steht. */
+  empty: string;
+  /** Die Zeile eines Eintrags samt `key`. */
+  row: (item: T) => ReactNode;
+}) {
   const [all, setAll] = useState(false);
-  const title = nutritionTexts.slots[slot];
-  const shown = foods === null ? [] : all ? foods : foods.slice(0, listPreview);
+  const shown = items === null ? [] : all ? items : items.slice(0, listPreview);
   return (
     <View testID={`platz-${slot}`} style={styles.section}>
       <Text variant="headline" accessibilityRole="header">
-        {title}
+        {nutritionTexts.slots[slot]}
       </Text>
-      {foods === null ? (
+      {items === null ? (
         <Skeleton height={size.rowMin} radius="lg" />
-      ) : foods.length === 0 ? (
+      ) : items.length === 0 ? (
         <Text variant="label" tone="inkMuted">
           {empty}
         </Text>
       ) : (
-        <ListGroup>
-          {shown.map((food) => {
-            const amount = amountText(food.prefill.displayUnit, food.prefill.displayAmountMilli);
-            return (
-              <ListRow
-                key={foodRefKey(food.ref)}
-                title={food.snapshot.name}
-                subtitle={nutritionTexts.quick.row(amount, food.kcal)}
-                onPress={() => onPick(food)}
-                accessibilityLabel={nutritionTexts.quick.rowLabel(food.snapshot.name, amount, food.kcal)}
-              />
-            );
-          })}
-        </ListGroup>
+        <ListGroup>{shown.map(row)}</ListGroup>
       )}
-      {foods !== null && foods.length > listPreview ? (
-        <Button variant="text" label={all ? nutritionTexts.quick.showFewer : nutritionTexts.quick.showAll(foods.length)} onPress={() => setAll((shownAll) => !shownAll)} />
-      ) : null}
-    </View>
-  );
-}
-
-/** Die Mahlzeitenfavoriten unter ihrer Überschrift: höchstens fünf, danach „Alle anzeigen“ (#159). */
-function MealFavoriteList({ favorites, onPick }: { favorites: readonly MealFavoriteView[] | null; onPick: (id: EntityId) => void }) {
-  const [all, setAll] = useState(false);
-  const texts = nutritionTexts.mealFavorites;
-  const shown = favorites === null ? [] : all ? favorites : favorites.slice(0, listPreview);
-  return (
-    <View testID="platz-mahlzeitenfavoriten" style={styles.section}>
-      <Text variant="headline" accessibilityRole="header">
-        {nutritionTexts.slots.mahlzeitenfavoriten}
-      </Text>
-      {favorites === null ? (
-        <Skeleton height={size.rowMin} radius="lg" />
-      ) : favorites.length === 0 ? (
-        <Text variant="label" tone="inkMuted">
-          {texts.none}
-        </Text>
-      ) : (
-        <ListGroup>
-          {shown.map((favorite) => (
-            <ListRow
-              key={favorite.id}
-              icon="plate"
-              title={favorite.name}
-              subtitle={texts.row(favorite.components.length, favorite.kcal)}
-              onPress={() => onPick(favorite.id)}
-              accessibilityLabel={texts.rowLabel(favorite.name, favorite.components.length, favorite.kcal)}
-            />
-          ))}
-        </ListGroup>
-      )}
-      {favorites !== null && favorites.length > listPreview ? (
-        <Button variant="text" label={all ? nutritionTexts.quick.showFewer : nutritionTexts.quick.showAll(favorites.length)} onPress={() => setAll((shownAll) => !shownAll)} />
+      {items !== null && items.length > listPreview ? (
+        <Button variant="text" label={all ? nutritionTexts.quick.showFewer : nutritionTexts.quick.showAll(items.length)} onPress={() => setAll((shownAll) => !shownAll)} />
       ) : null}
     </View>
   );

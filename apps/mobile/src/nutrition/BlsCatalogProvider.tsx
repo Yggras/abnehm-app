@@ -6,7 +6,7 @@ import type { BundledCatalog } from '../local-db';
 import { CatalogProvider, useCatalogDatabase } from '../local-db/CatalogProvider';
 import { blsCatalogVersion } from './bls-catalog-version';
 import type { FoodSearch } from './food-search';
-import type { MealFavoriteUse, MealFavoriteView } from './meal-favorites';
+import type { MealFavoriteApplication, MealFavoriteView } from './meal-favorites';
 import type { Nutrition } from './nutrition';
 import type { QuickFoods } from './quick-foods';
 
@@ -54,8 +54,7 @@ export function useMealFavorites(nutrition: Nutrition): readonly MealFavoriteVie
 }
 
 /** Übernehmen eines Mahlzeitenfavoriten; die Bestandteile lösen sich über denselben Katalog auf wie in der Prüfliste. */
-export function useApplyMealFavorite(nutrition: Nutrition): (input: MealFavoriteUse) => NutritionEntryAddedOutcome {
+export function useApplyMealFavorite(nutrition: Nutrition): (input: MealFavoriteApplication) => NutritionEntryAddedOutcome {
   const catalog = useCatalogDatabase();
-  return useCallback((input: MealFavoriteUse) => nutrition.applyMealFavorite(catalog, input), [nutrition, catalog]);
+  return useCallback((input: MealFavoriteApplication) => nutrition.applyMealFavorite(catalog, input), [nutrition, catalog]);
 }
-

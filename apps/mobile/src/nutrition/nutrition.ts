@@ -37,7 +37,7 @@ import {
   applyMealFavorite,
   type MealFavoriteChoice,
   type MealFavoriteSave,
-  type MealFavoriteUse,
+  type MealFavoriteApplication,
   type MealFavoriteView,
 } from './meal-favorites';
 import { confirmPhotoDraft, deletePhoto, readMealPhotoDetail, setPhotoSharing, type MealPhotoDetail, type PhotoDraftConfirmation } from './meal-photos';
@@ -238,7 +238,7 @@ export type Nutrition = Readonly<{
    * verfügbarer Referenzen, nie Mengen oder Abwahl. Liefert Meldung, Werte und Undo-Token; „Rückgängig“ entfernt
    * alle entstandenen Einträge. Wirft `InvalidNutritionInputError`, ohne etwas zu schreiben.
    */
-  applyMealFavorite(catalog: CatalogDatabase, input: MealFavoriteUse): NutritionEntryAddedOutcome;
+  applyMealFavorite(catalog: CatalogDatabase, input: MealFavoriteApplication): NutritionEntryAddedOutcome;
 }>;
 
 /** Ergebnis von „Löschen“ eines Mahlzeitenfavoriten: „Mahlzeitenfavorit gelöscht · Rückgängig“. */

@@ -72,7 +72,7 @@ export type MealFavoriteTarget = Readonly<{ type: 'neu'; name: string }> | Reado
 export type MealFavoriteSave = Readonly<{ entryIds: readonly EntityId[]; target: MealFavoriteTarget }>;
 
 /** Was beim Übernehmen entsteht: die ausgewählten Bestandteile mit der geprüften Menge, in ihrer Reihenfolge. */
-export type MealFavoriteUse = Readonly<{
+export type MealFavoriteApplication = Readonly<{
   mealFavoriteId: EntityId;
   /** Der im Protokoll gewählte Tag; künftige Tage sind nicht erreichbar. */
   localDate: LocalDate;
@@ -156,7 +156,7 @@ export function saveMealFavorite(tx: TransactionContext, dependencies: FavoriteD
   }
   const target = input.target;
   const existing = target.type === 'aktualisieren' ? requireOwnLiving(tx, target.mealFavoriteId) : undefined;
-  const name = existing?.content.name ?? (target.type === 'neu' ? target.name.trim() : '');
+  const name = existing === undefined ? newName(target) : existing.content.name;
   // Vor dem ersten Schreibzugriff: Ein ungültiger Name hinterlässt kein eigenes Lebensmittel.
   if (!SaveMealFavorite.shape.name.safeParse(name).success) throw new InvalidNutritionInputError('Ungültiger Name des Mahlzeitenfavoriten');
 
@@ -234,12 +234,12 @@ function byName<T extends Readonly<{ id: EntityId; content: MealFavoriteContent 
 /**
  * Übernehmen (Spezifikation 2, Abschnitt 7): unabhängige Einträge mit Erfassungsart `mahlzeitenfavorit` aus den
  * gewählten Bestandteilen, in einer Transaktion mit ihren Outbox-Operationen und einer Tagesmeldung. Jeder
- * Bestandteil löst seine Referenz auf wie in der Prüfliste. Ist eine Referenz verfügbar und hat sich ihre Fassung
- * geändert, folgt der Favorit (eine Operation `saveMealFavorite`); Mengen und Abwahl ändern ihn nie. Wirft
+ * Bestandteil löst seine Referenz auf wie in der Prüfliste. Ist die Referenz eines übernommenen Bestandteils
+ * verfügbar und hat sich ihre Fassung geändert, folgt der Favorit (eine Operation `saveMealFavorite`); Mengen und Abwahl ändern ihn nie. Wirft
  * `InvalidNutritionInputError`, ohne zu schreiben, für einen unbekannten Favoriten, eine unbekannte oder doppelte
  * Stelle, eine leere Auswahl, eine ungültige Menge und einen künftigen Tag.
  */
-export function applyMealFavorite(tx: TransactionContext, dependencies: EntryDependencies, foods: CurrentFoods, input: MealFavoriteUse): MealFavoriteApplied {
+export function applyMealFavorite(tx: TransactionContext, dependencies: EntryDependencies, foods: CurrentFoods, input: MealFavoriteApplication): MealFavoriteApplied {
   const stored = requireOwnLiving(tx, input.mealFavoriteId);
   if (input.components.length === 0) throw new InvalidNutritionInputError('Kein Bestandteil ausgewählt');
   if (new Set(input.components.map((component) => component.position)).size !== input.components.length) {
@@ -265,7 +265,10 @@ export function applyMealFavorite(tx: TransactionContext, dependencies: EntryDep
     dependencies.writer.upsert(tx, { entityType: nutritionEntryEntity.entityType, entityId: entryId, payload, knownServerVersion: null });
   }
   dependencies.persistence.reevaluateDailyGoals(tx, personId, [input.localDate], 'eingabe');
-  const refreshed = stored.content.items.map((item) => {
+  // Verwendet ist nur, was die Person übernimmt; abgewählte Bestandteile behalten ihre Fassung.
+  const used = new Set(input.components.map(({ position }) => position));
+  const refreshed = stored.content.items.map((item, position) => {
+    if (!used.has(position)) return item;
     const current = foods.exact(tx, item.foodRef);
     return current === null || sameSnapshot(current, item.snapshot) ? item : itemOf(item.foodRef, current, item);
   });
@@ -277,15 +280,12 @@ export function applyMealFavorite(tx: TransactionContext, dependencies: EntryDep
   };
 }
 
-/** Summen der gewählten Bestandteile in der geprüften Menge, wie sie als Einträge entstünden; ohne gültige Menge zählt ein Bestandteil 0. */
-export function selectionTotals(components: readonly Readonly<{ snapshot: NutritionSnapshot; displayUnit: DisplayUnit; displayAmountMilli: number }>[]): EntryTotals {
-  return components.reduce<EntryTotals>(
-    (sum, component) => {
-      const amount = entryAmount(component.snapshot, component.displayUnit, component.displayAmountMilli);
-      if (amount.type === 'problem') return sum;
-      const totals = entryTotals(component.snapshot, amount.amount);
-      return { milliKcal: sum.milliKcal + totals.milliKcal, proteinMg: sum.proteinMg + totals.proteinMg, carbsMg: sum.carbsMg + totals.carbsMg, fatMg: sum.fatMg + totals.fatMg };
-    },
-    { milliKcal: 0, proteinMg: 0, carbsMg: 0, fatMg: 0 },
-  );
+/** Der Name eines neuen Favoriten; „Favorit aktualisieren“ behält den bisherigen. */
+function newName(target: MealFavoriteTarget): string {
+  switch (target.type) {
+    case 'neu':
+      return target.name.trim();
+    case 'aktualisieren':
+      throw new InvalidNutritionInputError(`Mahlzeitenfavorit ${target.mealFavoriteId} fehlt`);
+  }
 }

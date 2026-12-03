@@ -20,7 +20,7 @@ export { InvalidNutritionInputError, type EntryChange, type NewEntry } from './e
 export { nutritionEntryEntity } from './entry-entity';
 export type { FoodSearch, FoodSearchHit, FoodSearchResult, SearchMark } from './food-search';
 export { mealFavoriteEntity, saveMealFavoriteCommand } from './meal-favorite-entity';
-export type { MealFavoriteChoice, MealFavoriteComponent, MealFavoriteSave, MealFavoriteTarget, MealFavoriteUse, MealFavoriteView } from './meal-favorites';
+export type { MealFavoriteChoice, MealFavoriteComponent, MealFavoriteSave, MealFavoriteTarget, MealFavoriteApplication, MealFavoriteView } from './meal-favorites';
 export { mealPhotoEntity, confirmPhotoDraftCommand, type MealPhotoDetail, type PhotoDraftConfirmation, type PhotoMealComponent } from './meal-photos';
 export { createHttpMealPhotoImages, type MealPhotoImage, type MealPhotoImages } from './photo-images';
 export { createHttpPhotoAnalysis, type CapturedPhoto, type MealPhotoAnalysis, type PhotoAnalysisOutcome, type PhotoFiles } from './photo-analysis';
