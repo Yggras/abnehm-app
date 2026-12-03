@@ -167,3 +167,10 @@ export type TestWaterUpsert = z.infer<typeof TestWaterUpsert>;
 
 export const TestWaterRecord = z.strictObject({ ...TestWaterUpsert.shape, personId: EntityId, createdAt: Instant, updatedAt: Instant });
 export type TestWaterRecord = z.infer<typeof TestWaterRecord>;
+
+/**
+ * Typ des Test-Fachbefehls auf `test_water_entry` in App und Backend: ein Befehl des Katalogs, den kein
+ * Bereich angemeldet hat, damit das Test-Backend ihn zusätzlich anmelden kann. Meldet ein Bereich ihn an,
+ * wählt man hier einen anderen (zuvor `saveMealFavorite`, bis #159).
+ */
+export const testCommandType = 'requestUncoupling' as const satisfies CommandType;

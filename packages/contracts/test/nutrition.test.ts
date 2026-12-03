@@ -14,6 +14,7 @@ import {
   photoDraftSnapshot,
   roundKcal,
   roundMacroGrams,
+  saveMealFavoriteKey,
   sameFoodValues,
   sameSnapshot,
   type EntryAmount,
@@ -225,6 +226,12 @@ describe('Fotoanalyse: Bestandteile in Vertragseinheiten', () => {
     expect(MealPhotoAnalysis.safeParse({ components: [{ ...component, kcal: -1 }] }).success).toBe(false);
     expect(MealPhotoAnalysis.safeParse({ components: [{ ...component, fatG: 60 }] }).success).toBe(false);
     expect(MealPhotoAnalysis.safeParse({ components: Array.from({ length: 16 }, () => component) }).success).toBe(false);
+  });
+});
+
+describe('Mahlzeitenfavorit speichern', () => {
+  it('hat je Speichern einen eigenen fachlichen Schlüssel', () => {
+    expect(saveMealFavoriteKey(EntityId.parse('5c7e9a1b-3d5f-4a7c-9e1b-5d7f9a1c3e07'))).toBe('mahlzeitenfavorit:5c7e9a1b-3d5f-4a7c-9e1b-5d7f9a1c3e07');
   });
 });
 
