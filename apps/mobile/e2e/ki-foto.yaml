@@ -111,7 +111,10 @@ name: KI-Schätzung prüfen, korrigieren und als Mahlzeit hinzufügen
     timeout: 10000
 - tapOn: "Lebensmittel suchen"
 - inputText: "Apfelsaft"
-- hideKeyboard
+# Kein `hideKeyboard`: Unter iOS tippt es dabei den ersten Treffer an.
+- extendedWaitUntil:
+    visible: "Apfelsaft.*BLS"
+    timeout: 10000
 - takeScreenshot: foto-9-ersetzen-suche
 - tapOn:
     text: "Apfelsaft.*BLS"
