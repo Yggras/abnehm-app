@@ -82,9 +82,14 @@ name: KI-Schätzung prüfen, korrigieren und als Mahlzeit hinzufügen
     visible: "Bestandteil prüfen"
     timeout: 10000
 - takeScreenshot: foto-7-bestandteil
-# Ein Doppeltipp markiert die Zahl; die Eingabe ersetzt sie. Den Ziffernblock schließt unter iOS „Done“.
-- doubleTapOn: "180"
+# Der Tipp setzt den Cursor ans Ende; `eraseText` löscht die 180, die neue Menge rechnet sofort 375 kcal.
+# Den Ziffernblock schließt unter iOS „Done“.
+- tapOn: "180"
+- eraseText: 6
 - inputText: "250"
+- extendedWaitUntil:
+    visible: "375 kcal"
+    timeout: 5000
 - tapOn:
     text: "Done"
     optional: true
