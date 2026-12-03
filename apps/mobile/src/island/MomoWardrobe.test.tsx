@@ -50,6 +50,8 @@ test('Tracer Bullet: Momos Wunsch steht unter „Offene Wünsche“; nach einem 
   await user.press(await screen.findByRole('button', { name: 'Belohnung von Momo abholen' }));
 
   expect(screen.getByText('Muschelkette liegt jetzt in Momos Schrank')).toBeOnTheScreen();
+  // Der Schrank liegt im Momo-Sheet; die Bestätigung sagt, wie man dorthin kommt (Impeccable-Kritik, P1).
+  expect(screen.getByText('Tipp auf Momo, um den Schrank zu öffnen.')).toBeOnTheScreen();
   expect(screen.queryByText('Stell etwas Neues in deine Ecke.')).toBeNull();
   expect(commandTypes(world)).toEqual(['markEventsSeen', 'buildObject', 'claimEventReward']);
 });

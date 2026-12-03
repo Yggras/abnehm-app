@@ -7,7 +7,7 @@
 # eigenen Ecke auf den Feldern (0..3, 0..1) und (0..1, 2) (`packages/contracts/seeds/spielverlauf.ts`). Feld (3, 4)
 # seiner Ecke ist frei; seine Mitte liegt 48 dp links und 120 dp über der Mitte der Lichtung (Rechnung wie in
 # `bau-modus`). Das sind 37 % / 32 % auf dem iPhone SE (3. Generation, 375 × 667 pt) und 38 % / 37 % auf
-# `medium_phone` (412 × 915 dp). Momo steht auf der Lichtung in der Mitte des Bildschirms. Nicht im
+# `medium_phone` (412 × 915 dp). Momo steht auf der Lichtung; auf dem iPhone SE bei 45 % / 46 %, auf `medium_phone` bei 46 % / 47 % (Bildschirmfotos vom 03.12.2026). Nicht im
 # Standardumfang von `scripts/e2e-run`; Aufruf mit `--ablauf schrank`.
 appId: ${APP_ID}
 name: Momos Wunsch und Schrank
@@ -92,8 +92,18 @@ name: Momos Wunsch und Schrank
     timeout: 10000
 
 # Schrank im Momo-Sheet: anlegen und ablegen ------------------------------------------------------------------
-- tapOn:
-    point: "50%,50%"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn:
+          point: "45%,46%"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn:
+          point: "46%,47%"
 - extendedWaitUntil:
     visible: "Schrank"
     timeout: 10000

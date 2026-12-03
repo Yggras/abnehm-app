@@ -179,6 +179,8 @@ export const eventTexts = {
       : reward.type === 'accessoire'
         ? `${reward.name} liegt jetzt in Momos Schrank`
         : `${reward.name} liegt jetzt in deinem Lager`,
+  /** Unter der Bestätigung eines Accessoires: Der Schrank liegt im Momo-Sheet, das ein Tipp auf Momo öffnet. */
+  claimedWardrobeHint: 'Tipp auf Momo, um den Schrank zu öffnen.',
   /** Momos Wunsch (#206): Ankunft, Karte und zugänglicher Name des Abholens. */
   momoWish: 'Momo hat einen Wunsch',
   momoWishText: 'Stell etwas Neues in deine Ecke.',

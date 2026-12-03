@@ -44,9 +44,10 @@ export function EventsSheet({ events, freshAtOpen, claimed, onClaim }: EventsShe
       {claimed.map((reward, index) => (
         <View key={`${reward.key}-${index}`} style={styles.claimed} accessibilityLiveRegion="polite">
           <RewardPreview reward={reward} />
-          <Text variant="bodyStrong" style={styles.text}>
-            {eventTexts.claimed(reward)}
-          </Text>
+          <View style={styles.text}>
+            <Text variant="bodyStrong">{eventTexts.claimed(reward)}</Text>
+            {reward.type === 'accessoire' && <Text tone="inkMuted">{eventTexts.claimedWardrobeHint}</Text>}
+          </View>
         </View>
       ))}
       {events.length === 0 ? (
