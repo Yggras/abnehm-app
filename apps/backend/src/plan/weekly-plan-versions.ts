@@ -1,9 +1,10 @@
-import { inArray } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 
 import { EntityId, Instant, LocalDate, Weekday } from '@abnehm/contracts/base';
-import { CreateWeeklyPlanVersion, weeklyPlanDaysOf, WeeklyPlanVersionRecord } from '@abnehm/contracts/plan';
+import { CreateWeeklyPlanVersion, weeklyPlanDaysOf, WeeklyPlanVersionRecord, type WeeklyPlanDays } from '@abnehm/contracts/plan';
 
 import { policies } from '../authorization/authorization.ts';
+import type { DbExecutor } from '../database.ts';
 import { weeklyPlanDay, weeklyPlanVersion } from '../db/schema/index.ts';
 import type { ServerCommand } from '../sync/commands.ts';
 import type { ServerSyncEntity } from '../sync/registry.ts';
@@ -46,6 +47,12 @@ export const weeklyPlanVersionEntity: ServerSyncEntity = {
     throw new Error('Wochenplanversionen werden nicht gelöscht');
   },
 };
+
+/** Die sieben Tage einer Wochenplanversion, in der Transaktion des Aufrufers; `undefined`, wenn es sie nicht gibt. */
+export async function weeklyPlanDays(tx: DbExecutor, weeklyPlanVersionId: string): Promise<WeeklyPlanDays | undefined> {
+  const days = await tx.select().from(weeklyPlanDay).where(eq(weeklyPlanDay.weeklyPlanVersionId, weeklyPlanVersionId));
+  return days.length === 0 ? undefined : weeklyPlanDaysOf(days);
+}
 
 export const createWeeklyPlanVersionCommand: ServerCommand<CreateWeeklyPlanVersion> = {
   type: 'createWeeklyPlanVersion',

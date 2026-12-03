@@ -342,12 +342,11 @@ describe('Snapshots der Tagesziele', () => {
     }
   });
 
-  it('reisen als kanonischer Datensatz mit ihrem Snapshot; ID, Person und Snapshot passen zusammen', () => {
+  it('reisen als kanonischer Datensatz mit ihrem Snapshot; Person und Snapshot passen zusammen', () => {
     const [first] = snapshots('2026-10-14');
     const record = { id: dailyGoalId(philipp, day('2026-10-14'), 1), personId: philipp, utcOffsetMinutes: 120, snapshot: first,
       createdAt: '2026-10-14T10:00:00.000Z' };
     expect(DailyGoalRecord.parse(record)).toEqual(record);
-    expect(DailyGoalRecord.safeParse({ ...record, id: dailyGoalId(philipp, day('2026-10-14'), 2) }).success).toBe(false);
     expect(DailyGoalRecord.safeParse({ ...record, personId: anna }).success).toBe(false);
   });
 });

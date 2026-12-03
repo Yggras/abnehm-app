@@ -57,9 +57,8 @@ describe('Szenario gekoppelt', () => {
   it('ein vollständiger Pull ergibt genau den geseedeten Gerätezustand: Sichtbarkeit und Partnercache passen zum Server', async () => {
     const world = await seeded(gekoppelt);
     // Was der Sync heute überträgt: Entitäten mit Eintrag im Änderungsprotokoll, seit #171 auch Wassereinträge,
-    // seit #128 Ziel- und Wochenplanversionen; die Wochenplantage reisen mit ihrer Version. Tagesziele, Sport-,
-    // Gewichts- und Ernährungseinträge sowie Fotos melden erst die Spezifikationen 1–3 an; die behält das Gerät
-    // samt eigener Person, an der sie hängen.
+    // seit #128 Ziel- und Wochenplanversionen (die Wochenplantage reisen mit ihrer Version), seit #133 Tagesziele.
+    // Was keinen Eintrag hat, behält das Gerät samt eigener Person, an der es hängt.
     const synced = new Set(gekoppelt.initial.server.change_log!.map((entry) => String(entry.entity_type)));
     if (synced.has('weekly_plan_version')) synced.add('weekly_plan_day');
     synced.delete('person');

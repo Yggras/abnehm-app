@@ -1,9 +1,9 @@
-import { and, eq } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 
 import { readingOf, startOfLocalDate } from '@abnehm/clock';
 import { EntityId, Instant, type LocalDate, localDateAfter, type TimeZone } from '@abnehm/contracts/base';
 import { dailyGoalId, dailyGoalsKey, dailyGoalsOfKey } from '@abnehm/contracts/daily-goals';
-import { DailyGoalRecord, dailyGoalSnapshotsOf, MaterializeDailyGoals, WeeklyPlanVersionRecord } from '@abnehm/contracts/plan';
+import { DailyGoalRecord, materializationOf, MaterializeDailyGoals } from '@abnehm/contracts/plan';
 import type { CanonicalChange } from '@abnehm/contracts/sync';
 
 import { policies } from '../authorization/authorization.ts';
@@ -14,7 +14,7 @@ import { CommandRejection, type ServerCommand } from '../sync/commands.ts';
 import { serverManaged } from '../sync/registry.ts';
 import { canonicalAfterWrite } from '../sync/sync.ts';
 import { postgresPlanReader } from './plan-reader.ts';
-import { weeklyPlanVersionEntity } from './weekly-plan-versions.ts';
+import { weeklyPlanDays } from './weekly-plan-versions.ts';
 
 // Tagesziele auf dem Server (Spezifikation 1, Abschnitte 5 und 11; #133). Sie entstehen nur über den
 // Fachbefehl `materializeDailyGoals`, je Person und lokalem Tag genau drei, atomar. Ihre Snapshots
@@ -57,22 +57,21 @@ export const materializeDailyGoalsCommand: ServerCommand<MaterializeDailyGoals> 
   duplicate: () => [],
   async execute(tx, { actor, payload, businessKey, at }) {
     const { localDate, goals } = payload;
-    if (businessKey !== dailyGoalsKey(actor.personId, localDate) || goals[0].snapshot.personId !== actor.personId) {
-      throw new CommandRejection('invalid_payload');
-    }
-    // Tagesziele ohne angenommene Materialisierung gibt es nur aus Seeds; sie bleiben unverändert.
-    const [existing] = await tx.select({ id: dailyGoal.id }).from(dailyGoal)
-      .where(and(eq(dailyGoal.personId, actor.personId), eq(dailyGoal.localDate, localDate))).limit(1);
-    if (existing !== undefined) throw new CommandRejection('conflict');
-    const canonical = await canonicalGoals(tx, actor.personId, localDate, goals[0].snapshot.timeZone);
-    const dayStartsAt = startOfLocalDate(localDate, goals[0].snapshot.timeZone);
-    const utcOffsetMinutes = readingOf(dayStartsAt, goals[0].snapshot.timeZone).utcOffsetMinutes;
+    const { personId, timeZone } = goals[0].snapshot;
+    if (businessKey !== dailyGoalsKey(actor.personId, localDate) || personId !== actor.personId) throw new CommandRejection('invalid_payload');
+    // Tagesziele ohne angenommene Materialisierung gibt es nur aus Seeds. Sie bleiben, und die Antwort nennt
+    // sie als kanonische Fassung; das Gerät ersetzt damit seine eigenen.
+    const existing = await tx.select({ id: dailyGoal.id }).from(dailyGoal)
+      .where(and(eq(dailyGoal.personId, actor.personId), eq(dailyGoal.localDate, localDate))).orderBy(asc(dailyGoal.slot));
+    if (existing.length > 0) return { changes: await canonicalOf(tx, existing.map(({ id }) => EntityId.parse(id))), idMappings: [] };
+    const canonical = await canonicalGoals(tx, actor.personId, localDate, timeZone);
+    const utcOffsetMinutes = readingOf(startOfLocalDate(localDate, timeZone), timeZone).utcOffsetMinutes;
     const first = await nextServerVersions(tx, canonical.length);
     const rows = canonical.map(({ id, snapshot }, index) => ({
       id,
       personId: actor.personId,
       localDate,
-      timeZone: snapshot.timeZone,
+      timeZone,
       utcOffsetMinutes,
       slot: snapshot.slot,
       baustein: snapshot.type,
@@ -82,13 +81,18 @@ export const materializeDailyGoalsCommand: ServerCommand<MaterializeDailyGoals> 
       serverVersion: first + BigInt(index),
     }));
     await tx.insert(dailyGoal).values(rows);
-    await recordChanges(tx, rows.map((row) => ({ position: row.serverVersion, entityType: dailyGoalEntity.entityType, entityId: EntityId.parse(row.id),
+    await recordChanges(tx, rows.map((row) => ({ position: row.serverVersion, entityType: dailyGoalEntity.entityType, entityId: row.id,
       operation: 'upsert', ownerPersonId: actor.personId, createdAt: at })));
-    const changes: CanonicalChange[] = [];
-    for (const { id } of canonical) changes.push(await canonicalAfterWrite(tx, dailyGoalEntity, id));
-    return { changes, idMappings: [] };
+    return { changes: await canonicalOf(tx, canonical.map(({ id }) => id)), idMappings: [] };
   },
 };
+
+/** Die kanonischen Datensätze der Tagesziele, wie Push und Pull sie liefern. */
+async function canonicalOf(tx: DbExecutor, ids: readonly EntityId[]): Promise<CanonicalChange[]> {
+  const changes: CanonicalChange[] = [];
+  for (const id of ids) changes.push(await canonicalAfterWrite(tx, dailyGoalEntity, id));
+  return changes;
+}
 
 /**
  * Die kanonischen drei Tagesziele eines Tags: Snapshots aus der Zielversion und der Wochenplanversion,
@@ -99,15 +103,8 @@ export const materializeDailyGoalsCommand: ServerCommand<MaterializeDailyGoals> 
 async function canonicalGoals(tx: DbExecutor, personId: EntityId, localDate: LocalDate, timeZone: TimeZone): Promise<MaterializeDailyGoals['goals']> {
   const plan = await postgresPlanReader(tx).effectivePlan(personId, localDate);
   if (plan.type === 'leer') throw new CommandRejection('conflict');
-  const weeklyPlan = (await weeklyPlanVersionEntity.read(tx, [plan.weeklyPlanDay.weeklyPlanVersionId])).get(plan.weeklyPlanDay.weeklyPlanVersionId);
-  if (weeklyPlan === undefined) throw new Error('Gültige Wochenplanversion nicht lesbar');
-  const snapshots = dailyGoalSnapshotsOf({
-    personId,
-    localDate,
-    timeZone,
-    dayEndsAt: Instant.parse(startOfLocalDate(localDateAfter(localDate, 1), timeZone)),
-    goal: plan.goal,
-    days: WeeklyPlanVersionRecord.parse(weeklyPlan.data).days,
-  });
-  return MaterializeDailyGoals.parse({ localDate, goals: snapshots.map((snapshot) => ({ id: dailyGoalId(personId, localDate, snapshot.slot), snapshot })) }).goals;
+  const days = await weeklyPlanDays(tx, plan.weeklyPlanDay.weeklyPlanVersionId);
+  if (days === undefined) throw new Error('Gültige Wochenplanversion ohne Tage');
+  const dayEndsAt = Instant.parse(startOfLocalDate(localDateAfter(localDate, 1), timeZone));
+  return materializationOf({ personId, localDate, timeZone, dayEndsAt, goal: plan.goal, days }).goals;
 }

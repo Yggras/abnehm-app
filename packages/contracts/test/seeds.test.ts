@@ -76,6 +76,8 @@ describe('Seed-Manifest', () => {
       expect.objectContaining({ entity_type: 'person', entity_id: philipp, owner_person_id: philipp, operation: 'upsert' }),
       expect.objectContaining({ entity_type: 'goal_version', entity_id: seedIds.goalVersion.philipp, owner_person_id: philipp, operation: 'upsert' }),
       expect.objectContaining({ entity_type: 'weekly_plan_version', entity_id: seedIds.weeklyPlanVersion.philipp, owner_person_id: philipp, operation: 'upsert' }),
+      ...seedIds.dailyGoal.philippHeute.map((id) =>
+        expect.objectContaining({ entity_type: 'daily_goal', entity_id: id, owner_person_id: philipp, operation: 'upsert' })),
       ...seedIds.waterEntry.philippHeute.slice(0, 2).map((id) =>
         expect.objectContaining({ entity_type: 'water_entry', entity_id: id, owner_person_id: philipp, operation: 'upsert' })),
       ...[seedIds.sportEntry.philippVorgestern, seedIds.sportEntry.philippGestern].map((id) =>

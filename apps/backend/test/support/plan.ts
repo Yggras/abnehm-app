@@ -2,14 +2,14 @@ import { randomUUID } from 'node:crypto';
 
 import { startOfLocalDate } from '@abnehm/clock';
 import { EntityId, Instant, LocalDate, localDateAfter, TimeZone } from '@abnehm/contracts/base';
-import { dailyGoalId, dailyGoalsKey } from '@abnehm/contracts/daily-goals';
+import { dailyGoalsKey } from '@abnehm/contracts/daily-goals';
 import { referenceGoalVersion, standardWeekDays } from '@abnehm/contracts/fixtures';
 import {
   acceptBudgetSuggestionKey,
   budgetSuggestionId,
   CreateGoalVersion,
-  dailyGoalSnapshotsOf,
-  MaterializeDailyGoals,
+  materializationOf,
+  type MaterializeDailyGoals,
   planVersionKey,
   WeeklyPlanDays,
   type BudgetSuggestionUpsert,
@@ -72,8 +72,7 @@ export function materializePayload(
   const person = EntityId.parse(personId);
   const date = LocalDate.parse(localDate);
   const zone = TimeZone.parse(timeZone);
-  const snapshots = dailyGoalSnapshotsOf({ personId: person, localDate: date, timeZone: zone, dayEndsAt: startOfLocalDate(localDateAfter(date, 1), zone), goal, days });
-  return MaterializeDailyGoals.parse({ localDate: date, goals: snapshots.map((snapshot) => ({ id: dailyGoalId(person, date, snapshot.slot), snapshot })) });
+  return materializationOf({ personId: person, localDate: date, timeZone: zone, dayEndsAt: startOfLocalDate(localDateAfter(date, 1), zone), goal, days });
 }
 
 /** `materializeDailyGoals` mit dem Schlüssel `tagesziele:<person>:<tag>` der Nutzlast. */

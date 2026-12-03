@@ -1,7 +1,7 @@
 import { readingOf, startOfLocalDate, type Clock, type ClockReading } from '@abnehm/clock';
 import { type EntityId, Instant, type LocalDate, localDateAfter } from '@abnehm/contracts/base';
-import { dailyGoalId, dailyGoalsKey } from '@abnehm/contracts/daily-goals';
-import { dailyGoalSnapshotsOf, MaterializeDailyGoals } from '@abnehm/contracts/plan';
+import { dailyGoalsKey } from '@abnehm/contracts/daily-goals';
+import { materializationOf } from '@abnehm/contracts/plan';
 
 import type { DailyGoalPersistence, MissingDaysHook } from '../daily-goals';
 import type { TransactionContext } from '../local-db';
@@ -56,17 +56,13 @@ export function createDailyGoalMaterialization({
     const weeklyPlan = readWeeklyPlan(tx, plan.data.weeklyPlanDay.weeklyPlanVersionId);
     if (weeklyPlan === undefined) return false;
     const dayStartsAt = startOfLocalDate(localDate, reading.timeZone);
-    const snapshots = dailyGoalSnapshotsOf({
+    const payload = materializationOf({
       personId,
       localDate,
       timeZone: reading.timeZone,
       dayEndsAt: startOfLocalDate(localDateAfter(localDate, 1), reading.timeZone),
       goal: plan.data.goal,
       days: weeklyPlan.days,
-    });
-    const payload = MaterializeDailyGoals.parse({
-      localDate,
-      goals: snapshots.map((snapshot) => ({ id: dailyGoalId(personId, localDate, snapshot.slot), snapshot })),
     });
     insertDailyGoals(tx, payload, { utcOffsetMinutes: readingOf(dayStartsAt, reading.timeZone).utcOffsetMinutes, createdAt: reading.instant });
     writer.command(tx, {

@@ -13,7 +13,7 @@ import { nextServerVersion } from '../src/sync/change-log.ts';
 import { createTestBackend } from './support/app.ts';
 import { defaultPassword, newDevice, signIn } from './support/auth-client.ts';
 import { personWithSession } from './support/authorization.ts';
-import { completeOp } from './support/daily-goals.ts';
+import { completeOp, insertDailyGoals } from './support/daily-goals.ts';
 import { goalVersionOp, materializeOp, materializePayload, referenceGoal, standardDays, weeklyPlanOp } from './support/plan.ts';
 import { deleteOp, installationA, installationB, pullAll, push, upsertOp } from './support/sync.ts';
 
@@ -156,6 +156,18 @@ describe('materializeDailyGoals', () => {
 
     expect(codes(results)).toEqual(['conflict']);
     expect((await goals()).map((goal) => goal.localDate)).toEqual(['2026-10-15']);
+  });
+
+  it('nennt für einen Tag mit Tageszielen ohne Materialisierung (Seeds) diese als kanonische Fassung und lässt sie unverändert', async () => {
+    const { backend, anna, goals } = await setup();
+    const seeded = await insertDailyGoals(backend, anna.personId, '2026-10-14', { bausteine: ['gewogen', 'wasserziel', 'sporteinheit'] });
+    const before = await goals();
+
+    const [result] = await push(backend, anna.device, [materializeOp(anna.personId)]);
+
+    expect(result?.type).toBe('applied');
+    expect(records(result).map(({ entityId, data }) => [entityId, data.snapshot.type])).toEqual(seeded.map((goal) => [goal.id, goal.baustein]));
+    expect(await goals()).toEqual(before);
   });
 
   it('macht die Fassungen wirksam: Ihr Ersetzen lehnt der Server danach ab', async () => {

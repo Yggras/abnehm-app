@@ -401,17 +401,25 @@ export const MaterializeDailyGoals = z
 export type MaterializeDailyGoals = z.infer<typeof MaterializeDailyGoals>;
 
 /**
+ * Nutzlast von `materializeDailyGoals` für einen Tag: die Snapshots aus `dailyGoalSnapshotsOf` mit ihren
+ * IDs aus Person, Tag und Platz. App, Server und Seeds bilden die Tagesziele eines Tags so (#133);
+ * `dayEndsAt` rechnet der Aufrufer mit der Uhr, die das Vertragsmodul nicht kennt.
+ */
+export function materializationOf(input: Parameters<typeof dailyGoalSnapshotsOf>[0]): MaterializeDailyGoals {
+  const { personId, localDate } = input;
+  const goals = dailyGoalSnapshotsOf(input).map((snapshot) => ({ id: dailyGoalId(personId, localDate, snapshot.slot), snapshot }));
+  return MaterializeDailyGoals.parse({ localDate, goals });
+}
+
+/**
  * Ein materialisiertes Tagesziel, wie der Sync es überträgt (Entität `daily_goal`, #133): unveränderlich,
  * mit dem festgeschriebenen Snapshot. Tag, Platz, Baustein, Zone und Tagesende stehen nur im Snapshot;
- * `utcOffsetMinutes` ist der Offset zu Beginn des Tags in dessen Zone.
+ * `utcOffsetMinutes` ist der Offset zu Beginn des Tags in dessen Zone. Die ID leitet nur eine neue
+ * Materialisierung aus Person, Tag und Platz ab (`MaterializeDailyGoals`); Tagesziele aus Seeds tragen feste IDs.
  */
 export const DailyGoalRecord = z
   .strictObject({ id: EntityId, personId: EntityId, utcOffsetMinutes: z.int().min(-18 * 60).max(18 * 60), snapshot: DailyGoalSnapshot, createdAt: Instant })
-  .refine(({ personId, snapshot }) => snapshot.personId === personId, { message: 'Snapshot einer anderen Person', path: ['snapshot'] })
-  .refine(({ id, snapshot }) => id === dailyGoalId(snapshot.personId, snapshot.localDate, snapshot.slot), {
-    message: 'ID folgt aus Person, Tag und Platz',
-    path: ['id'],
-  });
+  .refine(({ personId, snapshot }) => snapshot.personId === personId, { message: 'Snapshot einer anderen Person', path: ['snapshot'] });
 export type DailyGoalRecord = z.infer<typeof DailyGoalRecord>;
 
 /** Art einer Fassung im fachlichen Schlüssel. */

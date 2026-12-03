@@ -178,7 +178,7 @@ export const planFixtures = {
   DailyGoalRecord: fixtures(DailyGoalRecord, {
     valid: { 'Wasserziel am Mittwoch': { id: goalIdOf(2), personId: philipp, utcOffsetMinutes: 120, snapshot: wednesdayGoals[1].snapshot, createdAt: now } },
     invalid: {
-      'ID eines anderen Platzes': { id: goalIdOf(1), personId: philipp, utcOffsetMinutes: 120, snapshot: wednesdayGoals[1].snapshot, createdAt: now },
+      'Offset außerhalb von ±18 Stunden': { id: goalIdOf(2), personId: philipp, utcOffsetMinutes: 1_200, snapshot: wednesdayGoals[1].snapshot, createdAt: now },
       'Snapshot einer anderen Person': { id: goalIdOf(2), personId: anna, utcOffsetMinutes: 120, snapshot: wednesdayGoals[1].snapshot, createdAt: now },
       'ohne Snapshot': { id: goalIdOf(2), personId: philipp, utcOffsetMinutes: 120, createdAt: now },
     },

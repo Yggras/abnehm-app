@@ -87,7 +87,7 @@ const tageszieleGestern = (): SeedEntity[] =>
     createdAt: now,
     bausteine: soloWeeklyPlan.dienstag,
     thresholds: { im_kalorienbudget: { budgetKcal: 2_417, lowerBoundKcal: 1_882 }, wasserziel: { targetMl: 2_500 }, sporteinheit: { minimumSingleSessionMinutes: 38 } },
-  }).map((entity) => ({ ...entity, entityType: 'daily_goal' }));
+  });
 
 /** Fachlicher Schlüssel der Materialisierung von gestern. */
 const tageszieleGesternKey = dailyGoalsKey(EntityId.parse(philipp), LocalDate.parse(seedDays.gestern));

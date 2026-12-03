@@ -81,7 +81,7 @@ export function insertDailyGoals(
  * Übernimmt ein kanonisches Tagesziel des Servers (#133), etwa die zuerst angenommene Fassung eines
  * anderen Geräts oder die vom Server korrigierte eigene. Die ID ist auf allen Geräten dieselbe, also
  * ersetzt der Datensatz die lokale Zeile samt Snapshot und Tagesende; Erfüllungen desselben Bausteins
- * bleiben gültig. Ist eine neuere Serverversion schon übernommen, bleibt alles unverändert.
+ * bleiben gültig. Ein Tagesziel ist unveränderlich, eine erneute Übernahme ändert also nichts.
  *
  * Hatte das Gerät den Tag mit anderen Fassungen angelegt, kann ein Platz einen anderen Baustein tragen.
  * Dann weichen die lokalen Zeilen, die dem kanonischen Tagesziel im Weg stehen (derselbe Platz oder
@@ -93,8 +93,6 @@ export function applyCanonicalDailyGoal(tx: TransactionContext, entityId: Entity
   if (record.id !== entityId) throw new Error('Tagesziel mit abweichender ID');
   const { snapshot } = record;
   const db = sqliteOf(tx);
-  const local = db.select({ serverVersion: dailyGoal.serverVersion }).from(dailyGoal).where(eq(dailyGoal.id, entityId)).get();
-  if (local?.serverVersion != null && BigInt(local.serverVersion) > BigInt(serverVersion)) return;
   const inTheWay = db
     .select({ id: dailyGoal.id })
     .from(dailyGoal)

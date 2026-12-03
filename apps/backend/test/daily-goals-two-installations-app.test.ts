@@ -37,6 +37,7 @@ import { dailyGoal, dailyGoalCompletion, energyBooking } from '../src/db/schema/
 import { createTestBackend, testBaseUrl, type TestBackend } from './support/app.ts';
 import { defaultPassword, newDevice, signIn, type Device } from './support/auth-client.ts';
 import { personWithSession } from './support/authorization.ts';
+import { insertDailyGoals } from './support/daily-goals.ts';
 
 // Nachweis für #133: Zwei Installationen derselben Person legen offline denselben Tag an. Der Server
 // behält die zuerst angenommene Fassung; das zweite Gerät erhält sie als Duplikat, ersetzt seine lokalen
@@ -224,5 +225,19 @@ describe('Zwei Installationen legen denselben Tag an', () => {
     expect(ipad.pending()).toEqual([]);
     expect((await server.completions()).map((completion) => [completion.localDate, completion.slot, completion.baustein])).toEqual([['2026-10-15', 3, 'wasserziel']]);
     expect((await server.goals()).filter((goal) => goal.localDate === '2026-10-15').map((goal) => goal.baustein)).toEqual(['ernaehrung_erfasst', 'gewogen', 'wasserziel']);
+  });
+
+  it('liegen auf dem Server schon Tagesziele mit anderen IDs (Seeds), ersetzen sie die des Geräts', async () => {
+    const { backend, personId, ipad, thursday, server } = await setup();
+    thursday();
+    const seeded = await insertDailyGoals(backend, personId, '2026-10-15', { bausteine: ['gewogen', 'wasserziel', 'sporteinheit'] });
+    ipad.plan.ensureDailyGoals();
+    expect(ipad.goals('2026-10-15').map((goal) => goal.id)).toEqual([1, 2, 3].map((slot) => dailyGoalId(personId, day('2026-10-15'), slot as 1 | 2 | 3)));
+
+    await ipad.sync();
+
+    expect(ipad.goals('2026-10-15').map((goal) => [goal.id, goal.baustein])).toEqual(seeded.map((goal) => [goal.id, goal.baustein]));
+    expect((await server.goals()).filter((goal) => goal.localDate === '2026-10-15').map((goal) => goal.id)).toEqual(seeded.map((goal) => goal.id));
+    expect(ipad.pending()).toEqual([]);
   });
 });
