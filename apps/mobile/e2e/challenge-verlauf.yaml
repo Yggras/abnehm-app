@@ -32,7 +32,7 @@ name: Challenge-Verlauf
 - extendedWaitUntil:
     visible: "Du: 5 von 6"
     timeout: 10000
-- assertVisible: "Gemeinsam: fast geschafft"
+- assertVisible: "Gemeinsame Stufe: fast geschafft"
 - assertNotVisible: "Anna"
 - takeScreenshot: challenge-verlauf-1-laufend
 - scrollUntilVisible:
