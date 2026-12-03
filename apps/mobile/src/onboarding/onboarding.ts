@@ -2,7 +2,7 @@ import type { Clock } from '@abnehm/clock';
 import type { DisplayName, EntityId, Instant } from '@abnehm/contracts/base';
 
 import type { AppAuth, RegisterResult, SignInResult } from '../auth';
-import type { DeviceMemory, LocalDatabase } from '../local-db';
+import type { InstallationMemory, LocalDatabase } from '../local-db';
 import { readOwnPerson } from '../local-db/person-header';
 import type { Plan } from '../plan';
 import { readLastPullAt, updateOwnPerson, type SyncCycleResult, type SyncWriter } from '../sync';
@@ -85,7 +85,7 @@ export type Onboarding = {
   /**
    * Ob auf diesem Gerät schon einmal ein Konto angemeldet war, auch nach dem Abmelden. Dann zeigt der
    * Zustand `ohne_sitzung` den Anmeldebildschirm statt Schritt 1, damit eine neue Person zuerst begrüßt
-   * wird (Spezifikation 1, User Story 1; #140). Ist der Gerätespeicher nicht lesbar, gilt das Gerät als neu.
+   * wird (Spezifikation 1, User Story 1; #140). Ist der Installationsspeicher nicht lesbar, gilt das Gerät als neu.
    */
   knowsAccount(): boolean;
   /**
@@ -155,8 +155,8 @@ export type OnboardingOptions = {
   writer: SyncWriter;
   /** Sync-Zyklus der geöffneten Kontodatenbank; `undefined` ohne geöffnete. */
   sync: () => Promise<SyncCycleResult> | undefined;
-  /** Gerätespeicher außerhalb der Kontodatenbanken, für `knowsAccount`. */
-  memory: DeviceMemory;
+  /** Installationsspeicher außerhalb der Kontodatenbanken, für `knowsAccount`. */
+  memory: InstallationMemory;
   onError: (error: unknown) => void;
   /** Erzeugt die `entryId` des Startgewichts. */
   newId: () => EntityId;
@@ -169,8 +169,10 @@ type OwnPerson = { accountId: string; disclaimerAccepted: boolean };
 
 const loading: OnboardingProgress = { type: 'laedt' };
 
-/** Schlüssel im Gerätespeicher: Auf dem Gerät war schon einmal ein Konto angemeldet. */
+/** Schlüssel im Installationsspeicher: Auf der Installation war schon einmal ein Konto angemeldet. */
 const knownAccountKey = 'konto_angemeldet';
+/** Gelesen wird nur, ob der Schlüssel existiert. */
+const knownAccountValue = 'ja';
 
 /** Körperdaten gültig und mit „Weiter“ in Schritt 3 bestätigt, erkennbar an der `entryId` des Startgewichts. */
 function bodyDataConfirmed(draft: OnboardingDraft, body: BodyDataCheck): boolean {
@@ -232,7 +234,7 @@ export function createOnboarding({ auth, clock, writer, sync, memory, onError, n
   function rememberAccount() {
     if (knowsAccount()) return;
     try {
-      memory.setItemSync(knownAccountKey, clock.read().instant);
+      memory.setItemSync(knownAccountKey, knownAccountValue);
     } catch (error) {
       onError(error);
     }
@@ -253,8 +255,12 @@ export function createOnboarding({ auth, clock, writer, sync, memory, onError, n
 
     async signIn({ disclaimerAcceptedAt, ...credentials }) {
       const result = await auth.signIn(credentials);
-      if (result.type === 'signed_in' && disclaimerAcceptedAt !== undefined) {
+      if (result.type !== 'signed_in') return result;
+      if (disclaimerAcceptedAt !== undefined) {
         handover = { accountId: result.accountId, disclaimerAcceptedAt, displayName: null, personPending: false };
+      } else if (handover?.accountId !== result.accountId) {
+        // Eine offene Übergabe eines anderen Kontos, etwa vor einem `401`, gehört nie zu diesem.
+        handover = null;
       }
       return result;
     },
@@ -262,7 +268,9 @@ export function createOnboarding({ auth, clock, writer, sync, memory, onError, n
     knowsAccount,
 
     async setUpAccount(input) {
-      const displayName = input?.displayName ?? (handover?.personPending === true ? handover.displayName : null);
+      // Die Übergabe gilt nur für ihr Konto, auch wenn ein anderer Weg als `signIn` angemeldet hat.
+      const own = handover !== null && handover.accountId === current?.database.accountId ? handover : null;
+      const displayName = input?.displayName ?? (own?.personPending === true ? own.displayName : null);
       if (displayName !== null) {
         const bootstrapped = await auth.bootstrapPerson({ displayName, timeZone: clock.read().timeZone });
         if (bootstrapped.type === 'unreachable') return { type: 'offline' };

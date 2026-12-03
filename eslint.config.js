@@ -284,9 +284,9 @@ export default defineConfig([
               'apps/mobile/src/local-db/expo-connection.ts',
               'apps/mobile/src/local-db/migrate.ts',
               'apps/mobile/src/local-db/CatalogProvider.tsx',
-              'apps/mobile/src/local-db/device-memory.ts',
+              'apps/mobile/src/local-db/installation-memory.ts',
             ],
-            message: 'Die lokale Datenbank läuft über `LocalDatabases`, Kataloge über `CatalogProvider`, der Gerätespeicher über `deviceMemory` aus apps/mobile/src/local-db/.',
+            message: 'Die lokale Datenbank läuft über `LocalDatabases`, Kataloge über `CatalogProvider`, der Installationsspeicher über `installationMemory` aus apps/mobile/src/local-db/.',
           },
           {
             modules: ['better-sqlite3', 'drizzle-orm/better-sqlite3'],

@@ -188,6 +188,21 @@ describe('Erneute Anmeldung nach `401`', () => {
     expect(device.ownPerson()).toEqual(expect.objectContaining({ displayName: 'Bernd', disclaimerAcceptedAt: null }));
     expect(device.onboarding.readDraft()).toEqual({});
   });
+
+  it('ein anderes Konto übernimmt nie den Anzeigenamen aus einer offenen Registrierung des vorigen', async () => {
+    const bernd = { email: 'bernd@example.test', password: 'bernd-insel-testpasswort' };
+    device.server.addAccount(bernd);
+    device.server.setBootstrapAvailable(false);
+    expect(await device.onboarding.register({ ...anna, disclaimerAcceptedAt: acceptedAt })).toEqual({ type: 'person_pending', accountId: expect.any(String) });
+    device.server.setBootstrapAvailable(true);
+    await device.revokeSession();
+
+    await device.onboarding.signIn(bernd);
+
+    // Bernd hat noch keine Person: Die Einrichtung fragt nach dem Namen, statt Annas zu nehmen.
+    expect(await device.onboarding.setUpAccount()).toEqual({ type: 'name_fehlt' });
+    expect(device.ownPerson()).toBeUndefined();
+  });
 });
 
 describe('Einrichtung ohne bekannten Anzeigenamen', () => {

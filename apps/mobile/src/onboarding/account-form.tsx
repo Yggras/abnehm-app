@@ -14,8 +14,10 @@ import { onboardingTexts, passwordRejectionTexts } from './texts';
 
 export type AccountMode = 'registrieren' | 'anmelden';
 
-/** Was das Formular abschickt; der Anzeigename gehört nur zum Registrieren. */
-export type AccountInput = Readonly<{ email: string; password: string; displayName: DisplayName | null }>;
+/** Was das Formular abschickt, je Modus; der Anzeigename gehört nur zum Registrieren. */
+export type AccountInput = Readonly<
+  { mode: 'anmelden'; email: string; password: string } | { mode: 'registrieren'; email: string; password: string; displayName: DisplayName }
+>;
 
 type Errors = Partial<Record<'email' | 'password' | 'displayName', string>>;
 /** Hinweis über dem Formular, wenn der Auth-Ablauf scheitert, ohne dass ein Feld schuld ist. */
@@ -99,7 +101,8 @@ export function useAccountForm(mode: AccountMode, send: (input: AccountInput) =>
     setProblem(null);
     if (Object.keys(invalid).length > 0) return;
     setPending(true);
-    const result = await send({ email: input.email, password: input.password, displayName: mode === 'registrieren' ? DisplayName.parse(input.displayName) : null });
+    const credentials = { email: input.email, password: input.password };
+    const result = await send(mode === 'registrieren' ? { mode, ...credentials, displayName: DisplayName.parse(input.displayName) } : { mode, ...credentials });
     const shown = outcome(result);
     // Nach dem Erfolg bleibt der Button beschäftigt, bis die Weiche den nächsten Bildschirm zeigt.
     if (shown === null) return;

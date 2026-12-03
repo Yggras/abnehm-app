@@ -26,8 +26,10 @@ export type AccountStepProps = {
 export function AccountStep({ mode, onModeChange, onBack, disclaimerAcceptedAt }: AccountStepProps) {
   const onboarding = useOnboarding();
   const registering = mode === 'registrieren';
-  const form = useAccountForm(mode, ({ email, password, displayName }) =>
-    displayName === null ? onboarding.signIn({ email, password, disclaimerAcceptedAt }) : onboarding.register({ email, password, displayName, disclaimerAcceptedAt }),
+  const form = useAccountForm(mode, (input) =>
+    input.mode === 'registrieren'
+      ? onboarding.register({ email: input.email, password: input.password, displayName: input.displayName, disclaimerAcceptedAt })
+      : onboarding.signIn({ email: input.email, password: input.password, disclaimerAcceptedAt }),
   );
 
   function switchMode() {
