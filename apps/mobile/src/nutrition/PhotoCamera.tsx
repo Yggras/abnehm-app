@@ -1,6 +1,6 @@
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useEffect, useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { Button, color, Notice, radius, Skeleton, space, Text } from '../design';
 import { CameraDenied } from './CameraDenied';
@@ -22,6 +22,9 @@ export function PhotoCamera({ onCaptured, onCancel }: { onCaptured: (photo: Capt
   const [taking, setTaking] = useState(false);
   const [problem, setProblem] = useState<'start' | 'aufnahme' | null>(null);
   const asked = useRef(false);
+  // Die Vorschau nimmt höchstens 40 % der Fensterhöhe ein, damit „Auslösen“ auch auf dem iPhone SE ohne Scrollen
+  // sichtbar bleibt (Gerätelauf #163; Designwert, nicht belegt).
+  const viewportHeight = Math.round(useWindowDimensions().height * 0.4);
 
   useEffect(() => {
     // Erst beim ersten Öffnen fragen, und nur einmal; danach entscheidet die Person über den Knopf.
@@ -55,7 +58,10 @@ export function PhotoCamera({ onCaptured, onCancel }: { onCaptured: (photo: Capt
         <Skeleton height={320} radius="lg" />
       ) : permission.granted ? (
         <>
-          <View style={styles.viewport}>
+          <Text variant="label" tone="inkMuted">
+            {texts.hint}
+          </Text>
+          <View style={[styles.viewport, { height: viewportHeight }]}>
             <CameraView
               ref={camera}
               style={StyleSheet.absoluteFill}
@@ -66,9 +72,6 @@ export function PhotoCamera({ onCaptured, onCancel }: { onCaptured: (photo: Capt
               accessibilityLabel={texts.camera}
             />
           </View>
-          <Text variant="label" tone="inkMuted">
-            {texts.hint}
-          </Text>
           {problem === 'aufnahme' ? <Notice tone="problem" cause="technik" text={texts.takeFailed} /> : null}
           {/* Bis die Kamera bereit ist und während der Aufnahme zeigt der Auslöser drei Punkte statt deaktiviert zu sein. */}
           <Button label={texts.shutter} icon="camera" block loading={!ready || taking} onPress={() => void take()} />
@@ -83,10 +86,8 @@ export function PhotoCamera({ onCaptured, onCancel }: { onCaptured: (photo: Capt
 
 const styles = StyleSheet.create({
   camera: { gap: space[4] },
-  // Hochformat wie ein Tellerfoto.
   viewport: {
     width: '100%',
-    aspectRatio: 3 / 4,
     borderRadius: radius.lg,
     overflow: 'hidden',
     backgroundColor: color.surfaceInverse,
