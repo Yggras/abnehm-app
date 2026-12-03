@@ -367,7 +367,8 @@ describe('Partnerdaten', () => {
     // Philipps eigene Person gehört ihm; alles Übrige im Pull betrifft Anna.
     const { changes } = reply.body as { changes: { entityType: string; entityId: string }[] };
     const aboutAnna = changes.filter((change) => !(change.entityType === 'person' && change.entityId === world.philipp.personId));
-    expect(aboutAnna.map((change) => change.entityType)).toEqual(['partner_summary', 'partner_summary', 'partner_summary', 'partner_daily_goal_status']);
+    // Ernährung (#167), Wasser, Sport und Gewicht.
+    expect(aboutAnna.map((change) => change.entityType)).toEqual(['partner_summary', 'partner_summary', 'partner_summary', 'partner_summary', 'partner_daily_goal_status']);
     const serialized = JSON.stringify(aboutAnna);
 
     expect(serialized).toContain('"weeklyTargetMinutes":210');

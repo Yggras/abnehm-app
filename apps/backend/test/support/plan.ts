@@ -1,11 +1,15 @@
 import { randomUUID } from 'node:crypto';
 
-import { EntityId, Instant, LocalDate } from '@abnehm/contracts/base';
+import { startOfLocalDate } from '@abnehm/clock';
+import { EntityId, Instant, LocalDate, localDateAfter, TimeZone } from '@abnehm/contracts/base';
+import { dailyGoalsKey } from '@abnehm/contracts/daily-goals';
 import { referenceGoalVersion, standardWeekDays } from '@abnehm/contracts/fixtures';
 import {
   acceptBudgetSuggestionKey,
   budgetSuggestionId,
   CreateGoalVersion,
+  materializationOf,
+  type MaterializeDailyGoals,
   planVersionKey,
   WeeklyPlanDays,
   type BudgetSuggestionUpsert,
@@ -19,8 +23,9 @@ import { httpOutcome, personWithSession, type AuthorizationScenario } from './au
 import { insertDailyGoals } from './daily-goals.ts';
 import { deleteOp, pushOutcome, pushRaw, upsertOp } from './sync.ts';
 
-// Ziel- und Wochenplanversionen im Push (#128): Operationen, wie sie das Plan-Modul der App erzeugt,
-// und die Negativtest-Szenarien für `registeredCommandCases`, das jeden registrierten Fachbefehl verlangt.
+// Ziel- und Wochenplanversionen im Push (#128) und die Materialisierung der Tagesziele (#133):
+// Operationen, wie sie das Plan-Modul der App erzeugt, und die Negativtest-Szenarien für
+// `registeredCommandCases`, das jeden registrierten Fachbefehl verlangt.
 
 type CommandOperation = Extract<OutboxOperation, { businessKey: string }>;
 
@@ -50,6 +55,37 @@ export function weeklyPlanOp(personId: string, overrides: { validFrom?: string; 
     operationId: EntityId.parse(randomUUID()),
     businessKey: overrides.businessKey ?? planVersionKey('wochenplan', EntityId.parse(personId), validFrom, EntityId.parse(randomUUID())),
     payload: { validFrom, days: overrides.days ?? standardDays },
+    ...commandFields,
+  };
+}
+
+/**
+ * Nutzlast von `materializeDailyGoals`, wie das Plan-Modul sie bildet: Snapshots aus Zielversion und
+ * Wochenplan (standardmäßig Referenzfall und Standard-Wochenplan), Zone des Geräts und Beginn des
+ * Folgetags darin als Tagesende.
+ */
+export function materializePayload(
+  personId: string,
+  localDate = '2026-10-14',
+  { timeZone = 'Europe/Berlin', goal = referenceGoal, days = standardDays }: { timeZone?: string; goal?: CreateGoalVersion; days?: WeeklyPlanDays } = {},
+): MaterializeDailyGoals {
+  const person = EntityId.parse(personId);
+  const date = LocalDate.parse(localDate);
+  const zone = TimeZone.parse(timeZone);
+  return materializationOf({ personId: person, localDate: date, timeZone: zone, dayEndsAt: startOfLocalDate(localDateAfter(date, 1), zone), goal, days });
+}
+
+/** `materializeDailyGoals` mit dem Schlüssel `tagesziele:<person>:<tag>` der Nutzlast. */
+export function materializeOp(
+  personId: string,
+  overrides: { payload?: MaterializeDailyGoals; businessKey?: string; operationId?: string } = {},
+): CommandOperation {
+  const payload = overrides.payload ?? materializePayload(personId);
+  return {
+    type: 'materializeDailyGoals',
+    operationId: EntityId.parse(overrides.operationId ?? randomUUID()),
+    businessKey: overrides.businessKey ?? dailyGoalsKey(EntityId.parse(personId), payload.localDate),
+    payload,
     ...commandFields,
   };
 }
@@ -138,6 +174,24 @@ export const planCommandScenarios = {
       return pushOutcome(world.backend, world.actor, weeklyPlanOp(philipp.personId));
     },
     verbotene_operation: (world: World) => genericUpsert(world, 'weekly_plan_version', { validFrom: '2026-10-14', days: standardDays }),
+  },
+  materializeDailyGoals: {
+    policy: policies.resource('daily_goal', 'befehl'),
+    async arrange() {
+      const world = await arrange();
+      await pushRaw(world.backend, world.actor, [goalVersionOp(world.personId), weeklyPlanOp(world.personId)]);
+      return world;
+    },
+    attempt: (world: World, device: Device) => pushOutcome(world.backend, device, materializeOp(world.personId)),
+    manipulierte_id: async (world: World) => {
+      // Schlüssel und Nutzlast nennen einen Tag einer anderen Person, deren Tagesziele es schon gibt.
+      const philipp = await personWithSession(world.backend, 'philipp@example.test', 'Philipp');
+      await pushRaw(world.backend, philipp.device, [goalVersionOp(philipp.personId), weeklyPlanOp(philipp.personId), materializeOp(philipp.personId)]);
+      return pushOutcome(world.backend, world.actor, materializeOp(philipp.personId));
+    },
+    // Ein materialisiertes Tagesziel ist unveränderlich: Löschen verbietet die Matrix vor jeder Fachprüfung.
+    verbotene_operation: (world: World) =>
+      pushOutcome(world.backend, world.actor, deleteOp(materializePayload(world.personId).goals[0].id, { entityType: 'daily_goal' })),
   },
   acceptBudgetSuggestion: {
     policy: policies.resource('budget_suggestion', 'befehl'),

@@ -32,3 +32,11 @@ jest.mock('../src/notifications/expo-port', () => ({
 jest.mock('../src/health/device-platform', () => ({
   deviceHealthPlatform: () => require('../src/health/platform').unavailableHealthPlatform('apple_health'),
 }));
+
+// Installationsspeicher (#140): `expo-sqlite/kv-store` braucht das native Modul. Tests mit der echten App
+// bekommen den Speicher im Arbeitsspeicher wie eine frische Installation; das Onboarding-Modul prüft
+// `src/onboarding/onboarding.test.ts` mit dem eigenen Speicher des Testgeräts (`testing/harness.ts`).
+jest.mock('../src/local-db/installation-memory', () => {
+  const memory = require('../src/local-db/testing/installation-memory').createMemoryInstallationMemory();
+  return { installationMemory: () => memory };
+});

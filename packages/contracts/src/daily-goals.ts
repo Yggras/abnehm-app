@@ -139,6 +139,18 @@ export function dailyGoalsKey(personId: EntityId, localDate: LocalDate): string 
   return `tagesziele:${personId}:${localDate}`;
 }
 
+/**
+ * Person und Tag aus dem Schlüssel von `materializeDailyGoals`; `null` für jeden anderen Schlüssel. Die
+ * Person darin ist nur ein Anspruch, den die Autorisierung gegen die Sitzung prüft (#133).
+ */
+export function dailyGoalsOfKey(key: string): { personId: EntityId; localDate: LocalDate } | null {
+  const [prefix, person, day, ...rest] = key.split(':');
+  if (prefix !== 'tagesziele' || rest.length > 0) return null;
+  const personId = EntityId.safeParse(person);
+  const localDate = LocalDate.safeParse(day);
+  return personId.success && localDate.success ? { personId: personId.data, localDate: localDate.data } : null;
+}
+
 const completionNamespace = 'a3c1f0e2-5b7d-4e9a-8c6f-1d2e3f4a5b60';
 
 /** Deterministische ID der Tageszielerfüllung: Zwei Geräte erzeugen dieselbe Erfüllung mit derselben ID. */

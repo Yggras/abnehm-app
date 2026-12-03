@@ -19,7 +19,7 @@ export type { BudgetSuggestionCheck, BudgetSuggestionReaders, BudgetSuggestionVi
 export { followDailyGoalTriggers } from './daily-goal-triggers';
 export { previewGoals, type GoalDraft } from './goal-draft';
 export type { GoalChangeCheck, GoalChangeIntent, GoalSettings, GoalSettingsState, GoalVersionField, GoalVersionView } from './goal-settings';
-export { budgetSuggestionEntity, goalVersionEntity, planCommands, weeklyPlanVersionEntity } from './plan-entities';
+export { budgetSuggestionEntity, dailyGoalEntity, goalVersionEntity, planCommands, weeklyPlanVersionEntity } from './plan-entities';
 export { planReaderOf } from './plan-reader';
 export type { DailyGoalEvaluator, PlanToday } from './today-contributions';
 export {

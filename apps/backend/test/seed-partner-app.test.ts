@@ -25,6 +25,7 @@ import { canonicalDevice, dumpLocalDatabase } from '../../mobile/src/test-capabi
 import { policies } from '../src/authorization/authorization.ts';
 import { mealPhoto, photoDraft, revocationNotice } from '../src/db/schema/index.ts';
 import type { PartnerSummaryProjector } from '../src/partner-projections/projector.ts';
+import { nutritionPartnerSummaryProjector } from '../src/nutrition/partner-summary.ts';
 import { postgresPlanReader } from '../src/plan/plan-reader.ts';
 import { trackerPartnerSummaryProjectors } from '../src/trackers/partner-summaries.ts';
 import type { TestBackend } from './support/app.ts';
@@ -57,9 +58,8 @@ describe('Szenario gekoppelt', () => {
   it('ein vollständiger Pull ergibt genau den geseedeten Gerätezustand: Sichtbarkeit und Partnercache passen zum Server', async () => {
     const world = await seeded(gekoppelt);
     // Was der Sync heute überträgt: Entitäten mit Eintrag im Änderungsprotokoll, seit #171 auch Wassereinträge,
-    // seit #128 Ziel- und Wochenplanversionen; die Wochenplantage reisen mit ihrer Version. Tagesziele, Sport-,
-    // Gewichts- und Ernährungseinträge sowie Fotos melden erst die Spezifikationen 1–3 an; die behält das Gerät
-    // samt eigener Person, an der sie hängen.
+    // seit #128 Ziel- und Wochenplanversionen (die Wochenplantage reisen mit ihrer Version), seit #133 Tagesziele.
+    // Was keinen Eintrag hat, behält das Gerät samt eigener Person, an der es hängt.
     const synced = new Set(gekoppelt.initial.server.change_log!.map((entry) => String(entry.entity_type)));
     if (synced.has('weekly_plan_version')) synced.add('weekly_plan_day');
     synced.delete('person');
@@ -103,15 +103,34 @@ describe('Szenario gekoppelt', () => {
     });
   });
 
-  it('die geseedeten Zusammenfassungen Wasser, Sport und Gewicht rechnen die Projectors aus #181 zur Uhr des Seeds genauso', async () => {
+  it('Ernährung (#167): Philipp hat heute Frühstück und Mittagessen und Einträge am Vortag, Anna hat Einträge, hält Ernährung aber privat', () => {
+    const [heute, gestern] = [LocalDate.parse(gekoppelt.localDates.heute), LocalDate.parse(gekoppelt.localDates.gestern)];
+    const entries = (gekoppelt.initial.server.nutrition_entry ?? []).filter((row) => row.deleted_at == null);
+    const meals = (person: string, localDate: string) =>
+      [...new Set(entries.filter((row) => row.person_id === person && row.local_date === localDate).map((row) => String(row.meal)))].sort();
+
+    expect(meals(seedIds.person.philipp, heute)).toEqual(['fruehstueck', 'mittagessen']);
+    expect(meals(seedIds.person.philipp, gestern)).not.toEqual([]);
+    expect(meals(seedIds.person.anna, heute)).not.toEqual([]);
+    expect(gekoppelt.initial.server.partner_sharing?.find(({ id }) => id === seedIds.partnerSharing.anna.ernaehrung)).toMatchObject({ level: 'privat' });
+    expect((gekoppelt.initial.server.partner_summary ?? []).filter((row) => row.owner_person_id === seedIds.person.anna && row.area === 'ernaehrung')).toEqual([]);
+  });
+
+  it('die geseedeten Zusammenfassungen rechnen die Projectors aus #167 und #181 zur Uhr des Seeds genauso', async () => {
     const { backend } = await seeded(gekoppelt);
-    const projectors: Partial<Record<AreaKey, PartnerSummaryProjector>> = trackerPartnerSummaryProjectors({ planReader: postgresPlanReader });
-    const rows = (gekoppelt.initial.server.partner_summary ?? []).filter((row) => projectors[AreaKey.parse(row.area)] !== undefined);
-    expect(rows).toHaveLength(6);
+    const projectors: Record<AreaKey, PartnerSummaryProjector> = {
+      ernaehrung: nutritionPartnerSummaryProjector(),
+      ...trackerPartnerSummaryProjectors({ planReader: postgresPlanReader }),
+    };
+    const rows = gekoppelt.initial.server.partner_summary ?? [];
+    // Philipp teilt alle vier Bereiche, Anna hält Ernährung privat.
+    expect(rows.map((row) => `${row.owner_person_id === seedIds.person.philipp ? 'philipp' : 'anna'} ${row.area}`).sort()).toEqual([
+      'anna gewicht', 'anna sport', 'anna wasser', 'philipp ernaehrung', 'philipp gewicht', 'philipp sport', 'philipp wasser',
+    ]);
 
     for (const row of rows) {
       const area = AreaKey.parse(row.area);
-      const projector = projectors[area]!;
+      const projector = projectors[area];
       const content = await backend.database.db.transaction((tx) => projector.project(tx, {
         ownerPersonId: EntityId.parse(row.owner_person_id),
         period: partnerSummaryPeriodOf(area, LocalDate.parse(row.period_from), LocalDate.parse(row.period_to)),

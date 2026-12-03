@@ -317,6 +317,18 @@ export function kcalOfMilliKcal(milliKcal: number): number {
   return Math.floor(milliKcal / 1_000);
 }
 
+/** Was die Tagesziele eines Tags bestimmt: Person, Tag, Zone und Tagesende des Geräts und die am Tag gültigen Fassungen. */
+export type DailyGoalDayInput = Readonly<{
+  personId: EntityId;
+  localDate: LocalDate;
+  timeZone: TimeZone;
+  /** Beginn des Folgetags in `timeZone`. */
+  dayEndsAt: Instant;
+  goal: DailyGoalTargets;
+  /** Alle sieben Tage der gültigen Wochenplanversion; ihre Sporttage bestimmen die Schwelle der Sporteinheit. */
+  days: WeeklyPlanDays;
+}>;
+
 /**
  * Die drei Snapshots eines Tags nach Platz (Spezifikation 1, Abschnitt 5): Bausteine aus dem Wochentag
  * der gültigen Wochenplanversion, Schwellen aus der gültigen Zielversion, die Schwelle der Sporteinheit
@@ -332,16 +344,7 @@ export function dailyGoalSnapshotsOf({
   dayEndsAt,
   goal,
   days,
-}: Readonly<{
-  personId: EntityId;
-  localDate: LocalDate;
-  timeZone: TimeZone;
-  /** Beginn des Folgetags in `timeZone`. */
-  dayEndsAt: Instant;
-  goal: DailyGoalTargets;
-  /** Alle sieben Tage der gültigen Wochenplanversion; ihre Sporttage bestimmen die Schwelle der Sporteinheit. */
-  days: WeeklyPlanDays;
-}>): [DailyGoalSnapshot, DailyGoalSnapshot, DailyGoalSnapshot] {
+}: DailyGoalDayInput): [DailyGoalSnapshot, DailyGoalSnapshot, DailyGoalSnapshot] {
   const sportDayCount = Weekday.options.filter((weekday) => days[weekday].includes('sporteinheit')).length;
   const snapshotOf = (baustein: BausteinKey, index: number): DailyGoalSnapshot => {
     const base = { personId, localDate, slot: index + 1, timeZone, dayEndsAt };
@@ -399,6 +402,28 @@ export const MaterializeDailyGoals = z
     }
   });
 export type MaterializeDailyGoals = z.infer<typeof MaterializeDailyGoals>;
+
+/**
+ * Nutzlast von `materializeDailyGoals` für einen Tag: die Snapshots aus `dailyGoalSnapshotsOf` mit ihren
+ * IDs aus Person, Tag und Platz. App, Server und Seeds bilden die Tagesziele eines Tags so (#133);
+ * `dayEndsAt` rechnet der Aufrufer mit der Uhr, die das Vertragsmodul nicht kennt.
+ */
+export function materializationOf(input: DailyGoalDayInput): MaterializeDailyGoals {
+  const { personId, localDate } = input;
+  const goals = dailyGoalSnapshotsOf(input).map((snapshot) => ({ id: dailyGoalId(personId, localDate, snapshot.slot), snapshot }));
+  return MaterializeDailyGoals.parse({ localDate, goals });
+}
+
+/**
+ * Ein materialisiertes Tagesziel, wie der Sync es überträgt (Entität `daily_goal`, #133): unveränderlich,
+ * mit dem festgeschriebenen Snapshot. Tag, Platz, Baustein, Zone und Tagesende stehen nur im Snapshot;
+ * `utcOffsetMinutes` ist der Offset zu Beginn des Tags in dessen Zone. Die ID leitet nur eine neue
+ * Materialisierung aus Person, Tag und Platz ab (`MaterializeDailyGoals`); Tagesziele aus Seeds tragen feste IDs.
+ */
+export const DailyGoalRecord = z
+  .strictObject({ id: EntityId, personId: EntityId, utcOffsetMinutes: z.int().min(-18 * 60).max(18 * 60), snapshot: DailyGoalSnapshot, createdAt: Instant })
+  .refine(({ personId, snapshot }) => snapshot.personId === personId, { message: 'Snapshot einer anderen Person', path: ['snapshot'] });
+export type DailyGoalRecord = z.infer<typeof DailyGoalRecord>;
 
 /** Art einer Fassung im fachlichen Schlüssel. */
 export type PlanVersionKind = 'zielversion' | 'wochenplan';

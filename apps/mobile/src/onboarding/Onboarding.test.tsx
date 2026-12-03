@@ -441,7 +441,7 @@ describe('Sperre unter 18', () => {
     expect(await screen.findByRole('header', { name: 'Diese App ist für Erwachsene' })).toBeOnTheScreen();
   });
 
-  it('„Abmelden“ meldet über das Abmeldemodul ab und führt zurück zum Willkommen', async () => {
+  it('„Abmelden“ meldet über das Abmeldemodul ab und führt zum Anmeldebildschirm (#140)', async () => {
     await openStepThree();
     await fillBody({ born: '2010-01-01' });
     await next();
@@ -451,7 +451,9 @@ describe('Sperre unter 18', () => {
     // Die Bestätigung aus Schritt 1 liegt noch ungesichert in der Outbox.
     await user.press(await screen.findByRole('button', { name: 'Trotzdem abmelden' }));
 
-    expect(await screen.findByRole('header', { name: 'Willkommen bei Gemeinsam leichter' })).toBeOnTheScreen();
+    // Auf dem Gerät war ein Konto angemeldet; „Neues Konto anlegen“ führt von dort zu Schritt 1.
+    expect(await screen.findByRole('header', { name: 'Anmelden' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Neues Konto anlegen' })).toBeOnTheScreen();
     expect(screen).toHavePathname('/sitzung');
     expect(mockDevice.server.calls()).toContain('POST /v1/session/logout');
   });

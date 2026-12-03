@@ -5,6 +5,7 @@ import {
   BudgetSuggestionUpsert,
   CreateGoalVersion,
   CreateWeeklyPlanVersion,
+  DailyGoalRecord,
   goalVersionId,
   GoalVersionRecord,
   MaterializeDailyGoals,
@@ -27,13 +28,14 @@ import {
   tombstoneWeeklyPlan,
 } from './plan-repository';
 import { readBudgetSuggestion, withStatus, writeBudgetSuggestion } from './budget-suggestion-repository';
-import { removeUnconfirmedDailyGoals } from './daily-goal-repository';
+import { applyCanonicalDailyGoal, dailyGoalDay, dailyGoalEntityType, removeUnconfirmedDailyGoals } from './daily-goal-repository';
 
 // Ziel- und Wochenplanversion im App-Sync (Spezifikation 0, Abschnitt 10; Spezifikation 1, Abschnitt
 // 11). Beide entstehen nur über Fachbefehle, ohne generisches Upsert oder Löschen: `createGoalVersion` und
 // `createWeeklyPlanVersion`, die Zielversion aus einem angenommenen Budgetvorschlag über
 // `acceptBudgetSuggestion` (#151). Nach jeder Übernahme meldet die Engine ihre Gültigkeit an den
-// Persistenzdienst; der meldet die Tage bis heute + 13 mit `planaenderung`.
+// Persistenzdienst; der meldet die Tage bis heute + 13 mit `planaenderung`. Tagesziele entstehen nur
+// über `materializeDailyGoals` und kommen vom Server als kanonische Datensätze (#133).
 
 const validityOf = (kind: PlanVersionKind) => (tx: ReadContext, entityId: EntityId): readonly AffectedDay[] => {
   const validity = planVersionValidity(tx, kind, entityId);
@@ -72,6 +74,30 @@ export const weeklyPlanVersionEntity: SyncEntityAdapter<EntityData, WeeklyPlanVe
     if (canonical === null) removeUnconfirmedWeeklyPlan(tx, entityId);
     else if (canonical.type === 'record') applyWeeklyPlanRecord(tx, entityId, canonical.data, canonical.serverVersion);
     else tombstoneWeeklyPlan(tx, entityId, canonical.deletedAt, canonical.serverVersion);
+  },
+};
+
+/**
+ * Tagesziel (Spezifikation 1, Abschnitt 5; #133): unveränderlich, ohne Upsert, Löschen oder Löschmarkierung.
+ * Der kanonische Datensatz ersetzt die lokale Zeile derselben ID, etwa wenn ein anderes Gerät denselben Tag
+ * zuerst angelegt hat; danach meldet die Engine den Tag an den Persistenzdienst, der ihn neu auswertet.
+ */
+export const dailyGoalEntity: SyncEntityAdapter<never, DailyGoalRecord> = {
+  entityType: dailyGoalEntityType,
+  ownerField: 'personId',
+  upsert: null,
+  deletable: false,
+  record: DailyGoalRecord,
+  applyCanonical: (tx, { entityId, serverVersion, data }) => applyCanonicalDailyGoal(tx, entityId, data, serverVersion),
+  applyTombstone() {
+    throw new Error('Tagesziele sind unveränderlich und werden nie gelöscht');
+  },
+  reconcileRejected() {
+    throw new Error('Tagesziele entstehen nur im Fachbefehl materializeDailyGoals');
+  },
+  affectedDays(tx, entityId) {
+    const day = dailyGoalDay(tx, entityId);
+    return day === undefined ? [] : [{ type: 'tag', ...day }];
   },
 };
 
@@ -153,10 +179,11 @@ export const planCommands: readonly LocalCommand[] = [
     referencePaths: [],
     apply: onlyThePlanModule('materializeDailyGoals'),
     /**
-     * Ohne angenommene Materialisierung gibt es den Tag auf dem Server nicht. Lokal verschwinden dann
-     * seine unbestätigten Tagesziele samt Erfüllungen, Gutschriften und Tagesbonus (Spezifikation 0,
-     * Abschnitt 10); der nächste Auslöser im Nachholfenster legt ihn neu an. Den Ersatz durch die
-     * kanonische Fassung eines anderen Geräts liefert „Tagesziele auf dem Server“ (#133).
+     * Ohne angenommene Materialisierung gibt es den Tag auf dem Server nicht, etwa weil dort noch keine
+     * Fassung gilt. Lokal verschwinden dann seine unbestätigten Tagesziele samt Erfüllungen, Gutschriften
+     * und Tagesbonus (Spezifikation 0, Abschnitt 10); der nächste Auslöser im Nachholfenster legt ihn neu
+     * an. Hat ein anderes Gerät den Tag zuerst angelegt, ist das keine Ablehnung: Das Duplikat bringt die
+     * kanonischen Tagesziele, die `dailyGoalEntity` übernimmt (#133).
      */
     reconcileRejected(tx, operation) {
       const { localDate, goals } = MaterializeDailyGoals.parse(operation.payload);

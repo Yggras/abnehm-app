@@ -11,6 +11,7 @@ import { createDailyGoalPersistence, createDailyGoalRegistry, createDaysChangedD
 import { energyBookingEntity } from '../../energy';
 import type { LocalDatabase } from '../../local-db';
 import { createLocalDatabases } from '../../local-db/local-databases';
+import { createMemoryInstallationMemory } from '../../local-db/testing/installation-memory';
 import { readOwnPerson } from '../../local-db/person-header';
 import * as schema from '../../local-db/schema';
 import { sqliteOf } from '../../local-db/sqlite';
@@ -138,7 +139,9 @@ export function createOnboardingDevice(clock: Clock) {
   const gate = followSessionGate(session.auth);
   // Gemeldete Fehler des Onboardings sammelt der Test mit `takeErrors` ein; übrige lässt `cleanup` scheitern.
   let reported: unknown[] = [];
-  const onboarding = createOnboarding({ auth: session.auth, clock, writer, sync, onError: (error) => reported.push(error), newId });
+  // Installationsspeicher außerhalb der Kontodatenbanken, auf dem Gerät `expo-sqlite/kv-store`.
+  const memory = createMemoryInstallationMemory();
+  const onboarding = createOnboarding({ auth: session.auth, clock, writer, sync, memory, onError: (error) => reported.push(error), newId });
   // Abmelden, etwa vom Sperrbildschirm unter 18, über das echte Abmeldemodul (#111). Der Sync davor
   // erreicht den Server, solange der Fehler-Adapter Verbindung hat, sichert aber nichts.
   let logoutRecord: LogoutRecord | null = null;
@@ -207,14 +210,30 @@ export function createOnboardingDevice(clock: Clock) {
       databases.current()?.read((tx) => sqliteOf(tx).select().from(schema.dailyGoal).where(eq(schema.dailyGoal.localDate, localDate)).orderBy(asc(schema.dailyGoal.slot)).all()) ?? [],
     /** Offene Sync-Operationen der geöffneten Kontodatenbank. */
     outbox: () => databases.current()?.read((tx) => pendingOperations(tx, 100)) ?? [],
-    /** Ein vorhandenes Konto samt Person auf dem Server, etwa für den Anmeldepfad. */
+    /**
+     * Ein vorhandenes Konto samt Person auf dem Server, etwa für den Anmeldepfad. Die Installation bleibt dabei,
+     * wie sie war: Die Anmeldung, die die Person anlegt, gilt als eine auf einem anderen Gerät.
+     */
     async addAccount(input: { email: string; password: string; displayName: string }) {
       const accountId = server.addAccount(input);
+      const before = memory.snapshot();
       const signedIn = await session.auth.signIn(input);
       if (signedIn.type !== 'signed_in') throw new Error(`Anmeldung gescheitert: ${signedIn.type}`);
       await session.auth.bootstrapPerson({ displayName: input.displayName, timeZone: clock.read().timeZone });
       await session.revocations.forgetSession();
+      memory.restore(before);
       return accountId;
+    },
+    /**
+     * Ein `401` für die Sitzung des Geräts, etwa nach einer Passwortänderung auf einem anderen Gerät: Der
+     * Server widerruft alle Sitzungen des Kontos, und der nächste Fachaufruf sperrt das Auth-Modul.
+     */
+    async revokeSession() {
+      const auth = session.auth.state();
+      if (auth.type !== 'angemeldet') throw new Error(`Keine Sitzung zum Widerrufen: ${auth.type}`);
+      server.revokeSessions(auth.accountId);
+      // Irgendein Aufruf mit Sitzung; der Fake-Server prüft sie beim Bootstrap vor allem anderen.
+      await session.auth.fetch(`${session.baseUrl}/v1/person/bootstrap`, { method: 'POST' });
     },
     /**
      * Das Testkonto der Installation aus dem Seed-Manifest, mit Konto-ID, E-Mail und Passwort von dort.

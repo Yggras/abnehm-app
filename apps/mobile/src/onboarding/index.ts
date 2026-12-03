@@ -19,4 +19,5 @@ export { OnboardingFrame, type OnboardingFrameProps } from './OnboardingFrame';
 export type { OnboardingFlowStep } from './steps';
 export { AccountSetup } from './AccountSetup';
 export { FirstStart } from './FirstStart';
+export { SignIn, type SignInProps } from './SignIn';
 export { OnboardingFlow } from './OnboardingFlow';
