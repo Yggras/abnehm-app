@@ -14,7 +14,8 @@ import { httpOutcome, personWithSession, type AuthorizationScenario } from './au
 import { pushOutcome, pushRaw } from './sync.ts';
 
 // Tagesziele und ihre Fachbefehle für Integrationstests (#105). Die Tagesziele materialisiert im
-// Betrieb Spezifikation 1 (`materializeDailyGoals`); bis dahin legen Tests sie direkt in Postgres an.
+// Betrieb Spezifikation 1 (`materializeDailyGoals`, #133); Tests ohne Ziele und Wochenplan legen sie
+// direkt in Postgres an.
 
 export type ServerDailyGoal = Readonly<{ id: EntityId; personId: EntityId; localDate: LocalDate; slot: DailyGoalSlot; baustein: BausteinKey }>;
 

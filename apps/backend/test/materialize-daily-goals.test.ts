@@ -6,7 +6,7 @@ import { createTestClock } from '@abnehm/clock/testing';
 import { EntityId, Instant, LocalDate, TimeZone } from '@abnehm/contracts/base';
 import { dailyGoalId, dailyGoalsKey } from '@abnehm/contracts/daily-goals';
 import { DailyGoalRecord, type MaterializeDailyGoals } from '@abnehm/contracts/plan';
-import { PushResult } from '@abnehm/contracts/sync';
+import type { PushResult } from '@abnehm/contracts/sync';
 
 import { dailyGoal, dailyGoalCompletion, energyBooking } from '../src/db/schema/index.ts';
 import { nextServerVersion } from '../src/sync/change-log.ts';

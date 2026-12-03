@@ -342,7 +342,7 @@ export const SeedManifest = z
     // Eine Operations-ID gibt es nur einmal: in den Outboxen des Ausgangszustands und in den Schritten.
     const operationIds = [
       ...Object.values(manifest.initial.devices).flatMap((device) => device.outbox.map((operation) => operation.operationId)),
-      ...manifest.steps.flatMap((step) => ('operationIds' in step ? step.operationIds : [])),
+      ...manifest.steps.flatMap((step) => ('operationIds' in step ? (step.operationIds ?? []) : [])),
     ];
     for (const value of duplicates(operationIds)) problem(`Operations-ID doppelt: ${value}`);
 

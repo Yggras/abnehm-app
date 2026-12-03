@@ -68,6 +68,9 @@ const weightPayload = (row: SeedRow): WeightEntryUpsert => WeightEntryUpsert.par
 const payloadOf = { water_entry: waterPayload, weight_entry: weightPayload } as const;
 type OfflineTable = keyof typeof payloadOf;
 
+/** ID eines Tagesziels von Philipp gestern, aus Person, Tag und Platz. */
+const gesternId = (slot: DailyGoalSlot) => dailyGoalId(EntityId.parse(philipp), LocalDate.parse(seedDays.gestern), slot);
+
 /**
  * Philipps Tagesziele von gestern (Dienstag), wie das Plan-Modul sie beim Nachholen aus Zielversion und
  * Wochenplan von `solo` anlegt und der Server sie annimmt (#133): IDs aus Person, Tag und Platz, Budget und
@@ -78,7 +81,7 @@ type OfflineTable = keyof typeof payloadOf;
 const tageszieleGestern = (): SeedEntity[] =>
   seedDailyGoals({
     personId: philipp,
-    ids: ([1, 2, 3] as const).map((slot) => dailyGoalId(EntityId.parse(philipp), LocalDate.parse(seedDays.gestern), slot)) as [string, string, string],
+    ids: [gesternId(1), gesternId(2), gesternId(3)],
     localDate: seedDays.gestern,
     dayEndsAt: seedDayEnds.gestern,
     createdAt: now,
