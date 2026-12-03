@@ -13,6 +13,7 @@ import { authorizationCases, personWithSession, registeredCommandCases, httpOutc
 import { buildObjectCommandScenario, placeObjectCommandScenario, upgradeObjectCommandScenario } from './support/building.ts';
 import { contributeToProjectCommandScenario } from './support/projects.ts';
 import { claimEventRewardScenario, markEventsSeenScenario } from './support/island-events.ts';
+import { dressMomoScenario } from './support/momo-wish.ts';
 import { dailyGoalCommandScenarios } from './support/daily-goals.ts';
 import { sendEncouragementScenario } from './support/encouragement.ts';
 import type { Device } from './support/auth-client.ts';
@@ -109,7 +110,7 @@ describe('Fachbefehl über Push', () => {
     const real = { ...dailyGoalCommandScenarios, ...planCommandScenarios, ...sharedActionCommandScenarios, updatePersonTimeZone: personTimeZoneScenario,
       confirmPhotoDraft: confirmPhotoDraftScenario, buildObject: buildObjectCommandScenario, sendEncouragement: sendEncouragementScenario,
       upgradeObject: upgradeObjectCommandScenario, placeObject: placeObjectCommandScenario, contributeToProject: contributeToProjectCommandScenario,
-      markEventsSeen: markEventsSeenScenario, claimEventReward: claimEventRewardScenario, ...challengeCommandScenarios } as unknown as Parameters<typeof registeredCommandCases>[1];
+      markEventsSeen: markEventsSeenScenario, claimEventReward: claimEventRewardScenario, dressMomo: dressMomoScenario, ...challengeCommandScenarios } as unknown as Parameters<typeof registeredCommandCases>[1];
     expect(() => registeredCommandCases(backend, real)).toThrow('saveMealFavorite');
     const scenario = {
       policy: policies.resource('water_entry', 'befehl'),

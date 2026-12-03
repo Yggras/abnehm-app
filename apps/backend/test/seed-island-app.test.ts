@@ -6,6 +6,9 @@ import { createTestClock } from '@abnehm/clock/testing';
 import { EntityId } from '@abnehm/contracts/base';
 import { canonicalRows, seedIds, seedManifests, type SeedKey, type SeedManifest, type SeedState } from '@abnehm/contracts/seeds';
 import { InstallationId } from '@abnehm/contracts/sync';
+import { indexCatalog } from '@abnehm/game-rules/catalog';
+import { gameCatalog } from '@abnehm/game-rules/content';
+import { zoneOf } from '@abnehm/game-rules/events';
 
 import { islandSyncEntities } from '../../mobile/src/island/island-entities.ts';
 import { dailyGoalCompletionEntity } from '../../mobile/src/daily-goals/index.ts';
@@ -141,7 +144,7 @@ async function runSyncSteps(manifest: SeedManifest, { phones }: World) {
   }
 }
 
-describe.each(['solo-energie', 'rollenwahl-offen', 'haelfte-voll', 'challenge-vorgeschlagen', 'challenge-verfallen', 'challenge-passt-nicht'] as const)('Szenario %s', { timeout: 30_000 }, (scenario) => {
+describe.each(['solo-energie', 'rollenwahl-offen', 'haelfte-voll', 'challenge-vorgeschlagen', 'challenge-verfallen', 'challenge-passt-nicht', 'momo-schrank'] as const)('Szenario %s', { timeout: 30_000 }, (scenario) => {
   const manifest = seedManifests[scenario];
 
   it('stellt Postgres und die Geräte exakt her, wiederholbar; nach den benannten Schritten gilt der Sollzustand', async () => {
@@ -247,7 +250,34 @@ describe('Spieldienst auf den geseedeten Geräten', () => {
 
     await runSyncSteps(seedManifests['ereignisse-voll'], world);
 
-    expect(islandOf(iphone).events.open.map((event) => (event.kind === 'besuch' ? event.visitor.name : event.area.name))).toEqual(['Eule Otto', 'Schwan Selma', 'Fuchs Fridolin', 'Igel Ilse']);
+    expect(islandOf(iphone).events.open.map((event) => (event.kind === 'besuch' ? event.visitor.name : event.kind))).toEqual(['Eule Otto', 'Schwan Selma', 'Fuchs Fridolin', 'Igel Ilse']);
+  });
+
+  it('momo-schrank: Philipp erfüllt Momos Wunsch, holt die Muschelkette ab und legt sie an; Annas Gerät zeigt Momo damit (#206)', { timeout: 30_000 }, async () => {
+    const manifest = seedManifests['momo-schrank'];
+    const world = await seeded(manifest);
+    const [iphone, android] = [world.phones['philipp-iphone']!, world.phones['anna-android']!];
+    await runSyncSteps(manifest, world);
+    const wishOf = () => islandOf(iphone).events.open.find((event) => event.kind === 'momos_wunsch');
+    expect(wishOf()).toMatchObject({ seen: false, claimable: false, reward: { key: 'muschelkette', name: 'Muschelkette', slot: 'hals' } });
+    expect(islandOf(iphone).wardrobe).toEqual({ items: [], worn: { kopf: null, hals: null } });
+
+    // Ein freies Feld in Philipps Ecke: Dort baut er einen Holzweg.
+    const island = islandOf(iphone);
+    const taken = new Set(island.objects.map((object) => object.fieldKey));
+    const free = island.fields.find((field) => field.ownerPersonId === island.viewerPersonId && zoneOf(indexCatalog(gameCatalog), field.key) === 'ecke' && !taken.has(field.key))!;
+    expect(iphone.game.build({ fieldId: free.id, blueprintKey: 'holzweg' })).toMatchObject({ type: 'gebaut' });
+    expect(wishOf()?.claimable).toBe(true);
+    expect(iphone.game.claimEventReward(wishOf()!.stateId)).toMatchObject({ type: 'abgeholt', rewards: [{ type: 'accessoire', key: 'muschelkette' }] });
+    expect(iphone.game.dress('hals', 'muschelkette')).toEqual({ type: 'angezogen' });
+    await iphone.sync();
+    await android.sync();
+
+    for (const phone of [iphone, android]) {
+      expect(islandOf(phone).wardrobe.items).toEqual([expect.objectContaining({ key: 'muschelkette', worn: true })]);
+      expect(islandOf(phone).appearance.accessories).toEqual({ kopf: null, hals: 'muschelkette' });
+    }
+    expect(iphone.outbox()).toBe(0);
   });
 
   it('levelaufstieg-ausstehend: Vor dem Pull wartet Momo auf Anna; danach feiern beide Geräte Level 4 genau einmal, Philipp beim nächsten sichtbaren Moment (#200)', { timeout: 30_000 }, async () => {
