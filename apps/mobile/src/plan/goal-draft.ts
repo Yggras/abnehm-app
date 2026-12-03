@@ -26,6 +26,23 @@ export type GoalDraft = Readonly<{
   weeklySportTargetMinutes: number | null;
 }>;
 
+/** Die Felder des Entwurfs, die als Personenfelder synchronisiert werden (Spezifikation 1, Abschnitt 2). */
+export type PersonBodyFields = Pick<
+  GoalDraft,
+  'calculationSex' | 'birthDate' | 'heightCm' | 'activityLevel' | 'pregnantOrBreastfeeding' | 'knownEatingDisorder'
+>;
+
+/** Die Personenfelder eines Entwurfs für den Person-Upsert, beim Erstplan und bei der Neuberechnung. */
+export function personFieldsOf(draft: GoalDraft): PersonBodyFields {
+  const { calculationSex, birthDate, heightCm, activityLevel, pregnantOrBreastfeeding, knownEatingDisorder } = draft;
+  return { calculationSex, birthDate, heightCm, activityLevel, pregnantOrBreastfeeding, knownEatingDisorder };
+}
+
+/** Ob `other` in jedem Feld von `fields` denselben Wert hat (flacher Vergleich). */
+export function sameFields<T extends object>(fields: T, other: Readonly<Record<keyof T, unknown>>): boolean {
+  return (Object.keys(fields) as (keyof T)[]).every((key) => other[key] === fields[key]);
+}
+
 /**
  * Eingabe des Zielrechners zu einem Entwurf am Berechnungstag. `weightTrendG` ist das Basisgewicht der
  * Prognose; die Zielversion speichert keine Prognose, beim Speichern ist es daher `null`.

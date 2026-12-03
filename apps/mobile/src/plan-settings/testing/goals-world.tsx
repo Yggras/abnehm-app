@@ -1,7 +1,7 @@
 import { Stack } from 'expo-router';
 
 import type { Clock } from '@abnehm/clock';
-import type { LatestWeight } from '@abnehm/contracts/ports';
+import type { LatestWeight, WeightRecorder } from '@abnehm/contracts/ports';
 
 import { fakeWeightTrendReader } from '../../area-ports/testing/fakes';
 import { ClockProvider } from '../../clock/clock-context';
@@ -13,8 +13,9 @@ import { MessageHostProvider } from '../../shell/MessageHost';
 
 // Test-Welt der Einstellungsseiten von Ziele & Onboarding (Spezifikation 1, Abschnitt 10): das echte
 // Plan-Modul über einer SQLite-Datei mit den Migrationen der App (Test-Adapter der lokalen Datenbank,
-// `createPlanTodayWorld`), angemeldet wie im Composition Root. Das Basisgewicht der Prognose liefert der
-// Fixture-Adapter des `WeightTrendReader` aus #104.
+// `createPlanTodayWorld`), angemeldet wie im Composition Root. Das Basisgewicht der Prognose und das letzte
+// Tagesgewicht der Neuberechnung liefert der Fixture-Adapter des `WeightTrendReader` aus #104, Gewichtseinträge
+// nimmt dessen `WeightRecorder` an.
 
 export type GoalsWorld = PlanTodayWorld &
   Readonly<{
@@ -27,8 +28,14 @@ export type GoalsWorld = PlanTodayWorld &
     outbox(): (typeof outbox.$inferSelect)[];
   }>;
 
-export async function createGoalsWorld(clock: Clock, { latest = {} }: { latest?: Readonly<Record<string, LatestWeight>> } = {}): Promise<GoalsWorld> {
-  const world = await createPlanTodayWorld(clock);
+export async function createGoalsWorld(
+  clock: Clock,
+  {
+    latest = {},
+    weightRecorder,
+  }: Readonly<{ latest?: Readonly<Record<string, LatestWeight>>; weightRecorder?: (recorder: WeightRecorder) => WeightRecorder }> = {},
+): Promise<GoalsWorld> {
+  const world = await createPlanTodayWorld(clock, { weightRecorder });
   const ticks = new Set<() => void>();
   const stops = [
     appPlan.opened(world.plan),
