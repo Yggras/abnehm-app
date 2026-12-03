@@ -1,0 +1,175 @@
+# Gerätelauf KI-Foto (Spezifikation 2, Abschnitt 8; #163): Seed „solo“ öffnet das Protokoll. Hauptaufgabe: eine
+# KI-Schätzung prüfen, korrigieren und als Mahlzeit hinzufügen. Der iOS-Simulator hat keine Kamera; deshalb
+# hinterlegt der Link `foto?aufnahme=testbild` ein Testfoto (1.600 × 1.200 px), das die nächste Kamera wie eine
+# Aufnahme übernimmt (src/test-capabilities/test-photo.ts). Es läuft denselben Weg wie ein Kamerafoto: verkleinern,
+# hochladen, lokal löschen. Das E2E-Backend analysiert mit dem Fake (Bratkartoffeln, Spiegelei, Apfelschorle).
+# Der erste Tipp zeigt Kamerafreigabe und Kameraansicht. Danach: Skelett (sofern die Analyse lang genug dauert),
+# Fotoentwurf, Bestandteil prüfen und ändern, „Mahlzeit hinzufügen“, „Verwerfen“, „Braucht Internet“ ohne Netz
+# und die nicht erreichbare Analyse (Server 503). Die Bildschirmfotos sind die Vorlage der Impeccable-Kritik.
+# Einzeln mit `scripts/e2e-run --ablauf ki-foto`.
+appId: ${APP_ID}
+name: KI-Schätzung prüfen, korrigieren und als Mahlzeit hinzufügen
+---
+- launchApp:
+    clearState: true
+    clearKeychain: true
+    # Die Kamerafreigabe bleibt offen, damit der erste Tipp sie erfragt (Maestro erteilt sonst alle).
+    permissions:
+      camera: unset
+# Android: Das Zurücksetzen der Kamerafreigabe beim Start kann den ersten App-Prozess beenden (#160); deshalb
+# den Seed einmal wiederholen.
+- retry:
+    maxRetries: 2
+    commands:
+      - runFlow:
+          file: teilablaeufe/link.yaml
+          env:
+            LINK: seed?szenario=solo&ziel=/log
+      - extendedWaitUntil:
+          visible: "Abendessen hinzufügen"
+          timeout: 45000
+
+# Hinzufügen-Bildschirm und erster Tipp: Kamerafreigabe bzw. Kameraansicht ------------------------------
+- retry:
+    maxRetries: 2
+    commands:
+      - tapOn: "Abendessen hinzufügen"
+      - extendedWaitUntil:
+          visible: "Foto aufnehmen"
+          timeout: 15000
+- takeScreenshot: foto-1-hinzufuegen
+- tapOn: "Foto aufnehmen"
+- extendedWaitUntil:
+    visible: "Allow|Erlauben|While using the app|Beim Verwenden der App erlauben"
+    timeout: 10000
+- takeScreenshot: foto-2-freigabe
+- tapOn:
+    text: "Allow|Erlauben|OK|Beim Verwenden der App erlauben|While using the app|Nur dieses Mal|Only this time"
+    optional: true
+- extendedWaitUntil:
+    visible: "Abbrechen"
+    timeout: 10000
+- takeScreenshot: foto-3-kamera
+- tapOn: "Abbrechen"
+- tapOn: "Fertig"
+
+# Testfoto: Skelett und Fotoentwurf ------------------------------------------------------------------------
+- runFlow:
+    file: teilablaeufe/link.yaml
+    env:
+      LINK: foto?aufnahme=testbild
+- runFlow: teilablaeufe/foto-oeffnen.yaml
+- takeScreenshot: foto-4-analyse
+- extendedWaitUntil:
+    visible: "KI-Schätzung – bitte Mengen und Zutaten prüfen"
+    timeout: 70000
+- takeScreenshot: foto-5-entwurf
+- scrollUntilVisible:
+    element: "Verwerfen"
+    direction: DOWN
+- takeScreenshot: foto-6-entwurf-unten
+
+# Bestandteil prüfen und ändern: 180 g Bratkartoffeln werden 250 g -----------------------------------------
+- scrollUntilVisible:
+    element: ".*Bratkartoffeln.*"
+    direction: UP
+- tapOn: ".*Bratkartoffeln.*"
+- extendedWaitUntil:
+    visible: "Bestandteil prüfen"
+    timeout: 10000
+- takeScreenshot: foto-7-bestandteil
+- tapOn: "180"
+- eraseText: 10
+- inputText: "250"
+- hideKeyboard
+- tapOn: "Übernehmen"
+- extendedWaitUntil:
+    visible: ".*250 g.*"
+    timeout: 10000
+- takeScreenshot: foto-8-geaendert
+
+# Bestandteil ersetzen: Apfelschorle durch ein Suchergebnis aus dem BLS ------------------------------------
+- tapOn: ".*Apfelschorle.*"
+- tapOn: "Durch Suchergebnis ersetzen"
+- extendedWaitUntil:
+    visible: "Apfelschorle ersetzen"
+    timeout: 10000
+- tapOn: "Lebensmittel suchen"
+- inputText: "Apfelsaft"
+- hideKeyboard
+- takeScreenshot: foto-9-ersetzen-suche
+- tapOn:
+    text: "Apfelsaft.*BLS"
+    index: 0
+- extendedWaitUntil:
+    visible: "Bestandteil prüfen"
+    timeout: 10000
+- tapOn: "Übernehmen"
+- takeScreenshot: foto-10-ersetzt
+
+# Mahlzeit hinzufügen: zurück im Protokoll mit Meldung und Foto-/KI-Symbol --------------------------------
+- scrollUntilVisible:
+    element: "Mahlzeit hinzufügen"
+    direction: DOWN
+- tapOn: "Mahlzeit hinzufügen"
+- extendedWaitUntil:
+    visible: ".*kcal zum Abendessen hinzugefügt"
+    timeout: 10000
+- takeScreenshot: foto-11-protokoll
+
+# Verwerfen: kein Eintrag, zurück zum Hinzufügen-Bildschirm ------------------------------------------------
+- runFlow:
+    file: teilablaeufe/link.yaml
+    env:
+      LINK: foto?aufnahme=testbild
+- runFlow: teilablaeufe/foto-oeffnen.yaml
+- extendedWaitUntil:
+    visible: "KI-Schätzung – bitte Mengen und Zutaten prüfen"
+    timeout: 70000
+- scrollUntilVisible:
+    element: "Verwerfen"
+    direction: DOWN
+- tapOn: "Verwerfen"
+- extendedWaitUntil:
+    visible: "Foto aufnehmen"
+    timeout: 10000
+- tapOn: "Fertig"
+
+# Analyse nicht erreichbar (Server 503): Problem mit Lösungsweg -------------------------------------------
+- runFlow:
+    file: teilablaeufe/link.yaml
+    env:
+      LINK: fehler?server=unavailable
+- runFlow:
+    file: teilablaeufe/link.yaml
+    env:
+      LINK: foto?aufnahme=testbild
+- runFlow: teilablaeufe/foto-oeffnen.yaml
+- extendedWaitUntil:
+    visible: "Die Analyse ist gerade nicht erreichbar.*"
+    timeout: 70000
+- takeScreenshot: foto-12-nicht-erreichbar
+- tapOn: "Lebensmittel suchen"
+- tapOn: "Fertig"
+
+# Ohne Netz: „Foto aufnehmen“ deaktiviert mit Grund ------------------------------------------------------
+- runFlow:
+    file: teilablaeufe/link.yaml
+    env:
+      LINK: fehler?transport=offline
+- retry:
+    maxRetries: 2
+    commands:
+      - tapOn: "Protokoll"
+      - extendedWaitUntil:
+          visible: "Abendessen hinzufügen"
+          timeout: 10000
+- tapOn: "Abendessen hinzufügen"
+- extendedWaitUntil:
+    visible: "Braucht Internet. Such das Essen oder leg es selbst an."
+    timeout: 15000
+- takeScreenshot: foto-13-offline
+- runFlow:
+    file: teilablaeufe/link.yaml
+    env:
+      LINK: fehler
