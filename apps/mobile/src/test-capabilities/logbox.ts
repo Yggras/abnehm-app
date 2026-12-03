@@ -9,7 +9,10 @@ import { LogBox } from 'react-native';
 // E2E-Build, gibt es keine LogBox (gleiche Quelle); `ignoreAllLogs` ist dort ein leerer Stub
 // (`react-native/Libraries/LogBox/LogBox.js`, Zweig ohne `__DEV__`, react-native 0.88.0).
 
-/** Kennung der Testfähigkeit; der Release-Test sucht sie als Marker im Produktions-Bundle. */
+/**
+ * Kennung der Testfähigkeit und zugleich der Status, den der Eingang nach dem Link meldet (`inbox.ts`); der
+ * Release-Test sucht sie als Marker im Produktions-Bundle.
+ */
 export const logBoxMarker = 'logbox_aus';
 
 export type TestLogBox = Readonly<{

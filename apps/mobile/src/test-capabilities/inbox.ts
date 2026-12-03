@@ -5,7 +5,7 @@ import type { DeviceSuitePhase, DeviceSuiteReport } from './device-suite/suite';
 import type { HealthConnectOutcome } from '../health';
 import type { FaultController, FaultPlan } from './faults';
 import type { TestPhotos } from './test-photo';
-import type { TestLogBox } from './logbox';
+import { logBoxMarker, type TestLogBox } from './logbox';
 import type { TestFoodProducts, TestFoodProductMode } from './food-products';
 import type { TestHealth } from './health';
 import type { TestHealthScenario } from './health-scenarios';
@@ -39,7 +39,7 @@ export type TestStatus =
   /** Das Testfoto liegt für die nächste Kamera bereit (#163). */
   | Readonly<{ type: 'foto_hinterlegt' }>
   /** Die LogBox ist bis zum Neustart ausgeblendet (#354). */
-  | Readonly<{ type: 'logbox_aus' }>
+  | Readonly<{ type: typeof logBoxMarker }>
   | Readonly<{ type: 'ungueltig'; capability: TestLinkPath }>;
 
 export type SeedHandler = (run: SeedRun) => Promise<SeedOutcome>;
@@ -148,7 +148,7 @@ export function createTestInbox({ faults, clock, notifications, deviceSuite, hea
           return setStatus({ type: 'foto_hinterlegt' });
         case 'logbox':
           logBox.silence();
-          return setStatus({ type: 'logbox_aus' });
+          return setStatus({ type: logBoxMarker });
         case 'seed':
           queue.push({ scenario: link.scenario, installation: link.installation, target: link.target });
           void drain();

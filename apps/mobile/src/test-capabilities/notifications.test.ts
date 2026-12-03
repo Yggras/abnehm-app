@@ -1,11 +1,8 @@
 import { Instant } from '@abnehm/contracts/base';
 
-import { deviceClock } from '../clock/device-clock';
-import { createAppTestClock } from './clock';
-import { createFaultController } from './faults';
-import { createTestInbox } from './inbox';
 import { parseTestLink } from './links';
 import { createFakeNotificationPort, createNotificationTestControl, FakeNotificationError, type NotificationOperation } from './notifications';
+import { testInboxWith } from './testing/test-inbox';
 
 // Nachweis für #125: Fake-Mitteilungs-Port mit steuerbarer Erlaubnis und steuerbaren Fehlern, sein
 // Umschalter in Test-Artefakten und der Deep Link `mitteilungen`.
@@ -120,7 +117,7 @@ describe('Deep Link `mitteilungen`', () => {
   test('der Eingang stellt den Port sofort um und meldet den Stand', async () => {
     const notifications = createNotificationTestControl();
     const port = notifications.port(createFakeNotificationPort({ permission: 'granted' }));
-    const inbox = createTestInbox({ faults: createFaultController(), clock: createAppTestClock(deviceClock), notifications, deviceSuite: () => Promise.reject(new Error('nicht im Test')), health: { apply: () => Promise.resolve(null) }, foodProducts: { apply: () => undefined }, photos: { apply: () => undefined }, logBox: { silence: () => undefined } });
+    const inbox = testInboxWith({ notifications });
 
     inbox.receive(parseTestLink('abnehmapp-dev://mitteilungen?erlaubnis=verweigert')!);
 

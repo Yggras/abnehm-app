@@ -4,28 +4,16 @@ import { deviceClock } from '../clock/device-clock';
 import { createAppTestClock } from './clock';
 import type { DeviceSuitePhase, DeviceSuiteReport } from './device-suite/suite';
 import { createFaultController } from './faults';
-import { createTestInbox, type TestInboxOptions } from './inbox';
+import type { TestInboxOptions } from './inbox';
 import { parseTestLink } from './links';
-import { createNotificationTestControl } from './notifications';
 import type { SeedOutcome, SeedRun } from './seed/seed-flow';
+import { testInboxWith } from './testing/test-inbox';
 
 // Nachweis für #112 und #114: Deep Links der Testfähigkeiten und ihr Eingang.
 
 const passed = (phase: DeviceSuitePhase): DeviceSuiteReport => ({ phase, results: [{ key: 'rollback', title: 'Transaktionsrollback samt Outbox', error: null }] });
 
-function inboxWith(options: Partial<TestInboxOptions> = {}) {
-  return createTestInbox({
-    faults: createFaultController(),
-    clock: createAppTestClock(deviceClock),
-    notifications: createNotificationTestControl(),
-    deviceSuite: async (phase) => passed(phase),
-    health: { apply: () => Promise.resolve(null) },
-    foodProducts: { apply: () => undefined },
-    photos: { apply: () => undefined },
-    logBox: { silence: () => undefined },
-    ...options,
-  });
-}
+const inboxWith = (options: Partial<TestInboxOptions> = {}) => testInboxWith({ deviceSuite: async (phase) => passed(phase), ...options });
 
 describe('Link `produkt` (#160)', () => {
   it('stellt den Fake der Produktquelle und hinterlegt optional einen Barcode für den nächsten Scanner', () => {

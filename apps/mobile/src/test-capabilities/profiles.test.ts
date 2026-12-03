@@ -3,10 +3,9 @@ import { Instant, TimeZone } from '@abnehm/contracts/base';
 import type { SessionStore, StoredSession } from '../auth/app-auth';
 import { createAppTestClock, type AppTestClock } from './clock';
 import { createFaultController, faultyFetch, faultySessionStore, type FaultController } from './faults';
-import { createTestInbox } from './inbox';
 import { parseTestLink } from './links';
-import { createNotificationTestControl } from './notifications';
 import { applyRuntimeProfile, runtimeProfiles, type RuntimeProfileKey } from './profiles';
+import { testInboxWith } from './testing/test-inbox';
 
 // Nachweis für #113: Jedes Laufzeitprofil bildet seinen Zeit-, Transport-, Auth-, Storage- oder
 // Serverfehler deterministisch über die Test-Adapter der App-Sitzung ab, erreichbar über den Link
@@ -108,7 +107,7 @@ describe('Link `profil`', () => {
   it('der Eingang stellt das Profil sofort und meldet Plan und Ablesung', () => {
     const faults = createFaultController();
     const clock = fixedClock();
-    const inbox = createTestInbox({ faults, clock, notifications: createNotificationTestControl(), deviceSuite: () => Promise.reject(new Error('nicht im Test')), health: { apply: () => Promise.resolve(null) }, foodProducts: { apply: () => undefined }, photos: { apply: () => undefined }, logBox: { silence: () => undefined } });
+    const inbox = testInboxWith({ faults, clock });
 
     inbox.receive(parseTestLink('abnehmapp-dev://profil?name=server-nicht-verfuegbar')!);
 

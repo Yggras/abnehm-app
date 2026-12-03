@@ -8,12 +8,12 @@ import { Text } from 'react-native';
 import type { AppSession } from '../session/app-session';
 import type { SessionGate } from '../session/session-gate';
 import type { AppTestClock } from './clock';
-import { createFaultController } from './faults';
-import { createTestInbox, type TestInbox } from './inbox';
+import type { TestInbox } from './inbox';
 import { parseTestLink } from './links';
 import { createNotificationTestControl } from './notifications';
 import type { SeedRun } from './seed/seed-flow';
 import { notificationNoticeMs, TestCapabilityHost } from './TestCapabilityHost';
+import { testInboxWith } from './testing/test-inbox';
 
 // Nachweis für #155: Der Seed-Link öffnet sein Ziel (etwa `ziel=/log`) auch nach der ersten Anmeldung.
 // Dort steht die Sitzungs-Weiche erst auf der Anmeldung, und `Stack.Protected` leitet danach von der
@@ -109,7 +109,7 @@ test('der Stand des Mitteilungs-Ports steht nach dem Link kurz da und gibt dann 
   jest.useFakeTimers();
   try {
     const notifications = createNotificationTestControl();
-    const realInbox = createTestInbox({ faults: createFaultController(), clock: {} as AppTestClock, notifications, deviceSuite: () => Promise.reject(new Error('nicht im Test')), health: { apply: () => Promise.resolve(null) }, foodProducts: { apply: () => undefined }, photos: { apply: () => undefined }, logBox: { silence: () => undefined } });
+    const realInbox = testInboxWith({ clock: {} as AppTestClock, notifications });
     await renderRouter(
       {
         _layout: () => (

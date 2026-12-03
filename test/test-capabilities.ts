@@ -211,6 +211,8 @@ export const testCapabilities: readonly TestCapability[] = [
       'apps/mobile/src/test-capabilities/inbox.ts',
       'apps/mobile/src/test-capabilities/links.ts',
       'apps/mobile/src/test-capabilities/TestCapabilityHost.tsx',
+      // Nur für Tests: Eingang mit neutralen Adaptern (#354); keine App-Datei importiert ihn.
+      'apps/mobile/src/test-capabilities/testing/test-inbox.ts',
     ],
     entries: {},
     markers: ['Seed fehlgeschlagen'],

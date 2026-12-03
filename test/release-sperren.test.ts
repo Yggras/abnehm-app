@@ -544,6 +544,24 @@ describe('Testfoto der KI-Fotoerfassung (#163)', () => {
   });
 });
 
+// LogBox-Schalter (#354) --------------------------------------------------------------------------------
+//
+// Der Marker steht im Modul der Fähigkeit und ist zugleich der Status, den der Eingang meldet; so greift die
+// allgemeine Markerprüfung unten am Modul selbst.
+
+describe('LogBox-Schalter (#354)', () => {
+  it('ist zentral registriert, mit Modul, Link und Marker aus dem Modul', () => {
+    const marker = 'logbox_aus';
+    expect(read('apps/mobile/src/test-capabilities/logbox.ts')).toContain(`logBoxMarker = '${marker}'`);
+    expect(read('apps/mobile/src/test-capabilities/inbox.ts')).toContain('setStatus({ type: logBoxMarker })');
+    expect(testCapabilities.find(({ key }) => key === 'logbox')).toMatchObject({
+      modules: ['apps/mobile/src/test-capabilities/logbox.ts'],
+      entries: { deepLinks: ['logbox'] },
+      markers: [marker],
+    });
+  });
+});
+
 describe('Produktions-Bundle der App', () => {
   describe.each(testCapabilities.map((capability) => [capability.key, capability] as const))('%s', (_, capability: TestCapability) => {
     it('enthält kein Modul der Fähigkeit', () => {
