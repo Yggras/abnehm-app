@@ -2,7 +2,7 @@ import { bodyInputLimits } from '@abnehm/contracts/goal-calculator';
 import type { EntityId, LocalDate } from '@abnehm/contracts/base';
 import type { LatestWeight, Pace } from '@abnehm/contracts/ports';
 
-import { sameFields, type GoalDraft, type PersonBodyFields } from './goal-draft';
+import { personFieldsOf, sameFields, type GoalDraft, type PersonBodyFields } from './goal-draft';
 import type { GoalChangeCheck, GoalChangeIntent, GoalVersionView } from './goal-settings';
 
 // Bereich „Körperdaten & Neuberechnung“ der Einstellungsseite „Ziele“ (Spezifikation 1, Abschnitt 10;
@@ -16,6 +16,9 @@ import type { GoalChangeCheck, GoalChangeIntent, GoalVersionView } from './goal-
 // - Erzwingt der Sicherheits-Check den Haltemodus, entfallen Tempo und eigenes Budget.
 // - Endet der erzwungene Haltemodus, hält die Person ihr Gewicht weiter (Grund `gewaehlt`), bis sie
 //   ausdrücklich ein Tempo wählt.
+// - Liegt das Zielgewicht nicht unter dem neuen Gewicht, setzt der Zielrechner den Haltemodus mit Grund
+//   `gewaehlt` (Spezifikation 1, Abschnitt 3); das sperrt die Übernahme nicht. Nur ein ausdrücklich
+//   gewähltes Tempo verlangt ein Zielgewicht darunter.
 
 /** Was der Bereich bearbeitet: die Personenfelder des Entwurfs und das aktuelle Gewicht. */
 export type RecalculationBody = PersonBodyFields & Pick<GoalDraft, 'weightG'>;
@@ -41,6 +44,8 @@ export type RecalculationComparison = Readonly<{
   paceOffered: boolean;
   /** Das Zielgewicht braucht eine Eingabe: beim Ende des erzwungenen Haltemodus oder wenn es nicht mehr passt. */
   goalWeightAsked: boolean;
+  /** Das Zielgewicht liegt nicht unter dem neuen Gewicht; ab morgen gilt deshalb der Haltemodus (Grund `gewaehlt`). */
+  holdsAtGoalWeight: boolean;
   /** Ein eigenes Budget oder eines aus einem Budgetvorschlag liegt außerhalb der neuen Grenzen; es gilt das berechnete. */
   ownBudgetDropped: boolean;
   /** Das Gewicht fehlt im Gewichtsverlauf oder weicht vom letzten Tagesgewicht ab: Übernehmen legt einen Eintrag an. */
@@ -92,32 +97,38 @@ export function recalculationStartOf({
 }>): RecalculationStart {
   const lastDayWeight = latest?.lastDayWeight ?? null;
   const lastDayWeightG = lastDayWeight === null ? null : onWeightStep(lastDayWeight.dayWeightG);
-  const { goalWeightG: _goal, pace: _pace, manualBudgetKcal: _budget, waterTargetMl: _water, weeklySportTargetMinutes: _sport, ...body } = base;
   const forcedBefore = previous.values.maintenanceReason === 'sicherheits_check';
-  /** Ohne Tempo hält die Person ihr Gewicht; das verlangt keine weitere Wahl. */
-  const checkDraft = (draft: GoalDraft) => check(draft, { holding: draft.pace === null });
+  /**
+   * Nur ein ausdrücklich gewähltes Tempo beendet einen Haltemodus und verlangt dann ein Zielgewicht unter dem
+   * Gewicht; sonst gilt die Regel des Zielrechners.
+   */
+  const checkDraft = (draft: GoalDraft, paceChosen: boolean) => check(draft, { holding: draft.pace === null || !paceChosen });
 
   return {
-    body: { ...body, weightG: lastDayWeightG },
+    body: { ...personFieldsOf(base), weightG: lastDayWeightG },
     lastWeighedOn: lastDayWeight?.localDate ?? null,
     previous,
     weightEntryId,
     compare({ pace: chosenPace, goalWeightG, ...input }) {
       // Erst die neuen Angaben, dann das Tempo (es hängt am erzwungenen Haltemodus), zuletzt das Budget.
       const withBody: GoalDraft = { ...base, ...input, goalWeightG: goalWeightG ?? base.goalWeightG };
-      const forced = checkDraft(withBody).forced;
+      const forced = checkDraft(withBody, false).forced;
       const paceOffered = forcedBefore && !forced;
+      const paceChosen = paceOffered && chosenPace !== undefined;
       const withPace: GoalDraft = { ...withBody, pace: forced ? null : paceOffered ? (chosenPace ?? null) : base.pace };
-      const budgetCheck = checkDraft(withPace);
+      const budgetCheck = checkDraft(withPace, paceChosen);
       const budgetFits = !forced && !budgetCheck.manualBudgetInvalid;
       const draft: GoalDraft = budgetFits ? withPace : { ...withPace, manualBudgetKcal: null };
-      const result = draft === withPace ? budgetCheck : checkDraft(draft);
+      const result = draft === withPace ? budgetCheck : checkDraft(draft, paceChosen);
+      const holdsAtGoalWeight =
+        !forced && !paceChosen && result.result.type === 'berechnet' && result.result.hints.includes('goal_weight_not_below_current');
       const recordsWeight = lastDayWeightG === null || input.weightG !== lastDayWeightG;
       return {
         draft,
         check: result,
         paceOffered,
-        goalWeightAsked: paceOffered || goalWeightG !== undefined || result.goalWeightProblem !== null || result.goalWeightNotBelowCurrent,
+        goalWeightAsked: paceOffered || holdsAtGoalWeight || goalWeightG !== undefined || result.goalWeightProblem !== null || result.goalWeightNotBelowCurrent,
+        holdsAtGoalWeight,
         ownBudgetDropped: base.manualBudgetKcal !== null && !forced && !budgetFits,
         recordsWeight,
         changed: recordsWeight || !sameFields(draft, base),

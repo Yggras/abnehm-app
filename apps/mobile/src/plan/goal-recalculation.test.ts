@@ -156,8 +156,17 @@ describe('Vergleich', () => {
     const recalculation = await start();
 
     expect(recalculation.compare(inputOf(recalculation))).toMatchObject({ goalWeightAsked: false });
+    // Unter dem Zielgewicht: Der Zielrechner setzt den Haltemodus (Spezifikation 1, Abschnitt 3), die Übernahme bleibt möglich.
     const lighter = recalculation.compare(inputOf(recalculation, { weightG: 75_000 }));
-    expect(lighter).toMatchObject({ goalWeightAsked: true, check: { goalWeightNotBelowCurrent: true, valid: false } });
+    expect(lighter).toMatchObject({
+      goalWeightAsked: true,
+      holdsAtGoalWeight: true,
+      check: { goalWeightNotBelowCurrent: false, valid: true, result: { maintenanceReason: 'gewaehlt', pace: null } },
+    });
+    expect(recalculation.compare(inputOf(recalculation, { weightG: 75_000, goalWeightG: 72_000 }))).toMatchObject({
+      holdsAtGoalWeight: false,
+      check: { valid: true, result: { maintenanceReason: null, pace: 'entspannt' } },
+    });
     // Größer: Die Grenze bei BMI 18,5 steigt über das Zielgewicht von 76 kg (18,5 × 2,1² ≈ 81,6 kg).
     const taller = recalculation.compare(inputOf(recalculation, { heightCm: 210, weightG: 100_000 }));
     expect(taller).toMatchObject({ goalWeightAsked: true, check: { goalWeightProblem: 'below_limit', valid: false } });
@@ -198,6 +207,20 @@ describe('Sicherheitsangaben und Haltemodus', () => {
 
     const withPace = recalculation.compare(inputOf(recalculation, { pregnantOrBreastfeeding: false, pace: 'entspannt' }));
     expect(withPace).toMatchObject({ draft: { pace: 'entspannt' }, check: { valid: true, result: { maintenanceReason: null, calorieBudget: { kcal: 1_620 } } } });
+  });
+
+  it('ein ausdrücklich gewähltes Tempo verlangt ein Zielgewicht unter dem Gewicht', async () => {
+    const { start } = await setup({ plan: { pregnantOrBreastfeeding: true, goalWeightG: 80_000 } });
+    const recalculation = await start();
+
+    expect(recalculation.compare(inputOf(recalculation, { pregnantOrBreastfeeding: false }))).toMatchObject({
+      holdsAtGoalWeight: true,
+      check: { valid: true, result: { maintenanceReason: 'gewaehlt' } },
+    });
+    expect(recalculation.compare(inputOf(recalculation, { pregnantOrBreastfeeding: false, pace: 'entspannt' }))).toMatchObject({
+      holdsAtGoalWeight: false,
+      check: { goalWeightNotBelowCurrent: true, valid: false },
+    });
   });
 
   it('ohne Ende des erzwungenen Haltemodus wirkt ein Tempo nicht', async () => {

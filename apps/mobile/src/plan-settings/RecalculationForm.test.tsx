@@ -156,6 +156,19 @@ describe('Aktuelles Gewicht', () => {
     expect(world.goalVersions()[1]).toMatchObject({ validFrom: '2026-10-15', weightG: 78_500, calorieBudgetMilliKcal: 1_600_000 });
   });
 
+  test('unter dem Zielgewicht gilt ab morgen der Haltemodus, mit Hinweis und Feld für ein neues Zielgewicht', async () => {
+    await open();
+
+    await typeInto('Aktuelles Gewicht', '75');
+
+    expect(screen.getByText('Dein Zielgewicht liegt nicht unter deinem Gewicht von 75,0 kg. Ab morgen hältst du deshalb dein Gewicht. Für ein neues Ziel gib ein niedrigeres Zielgewicht ein.')).toBeOnTheScreen();
+    expect(field('Zielgewicht')).toHaveProp('value', '76,0');
+    expect(row('Haltemodus: an (selbst gewählt), bisher aus')).toBeOnTheScreen();
+    await user.press(save());
+
+    expect(world.goalVersions()[1]).toMatchObject({ validFrom: '2026-10-15', weightG: 75_000, maintenanceReason: 'gewaehlt', pace: null });
+  });
+
   test('ein Wiederholen nach einem Fehler erzeugt keine Dublette', async () => {
     // Der Eintrag entsteht, aber die Antwort geht verloren, wie bei einem Abbruch nach dem Commit.
     let failOnce = true;

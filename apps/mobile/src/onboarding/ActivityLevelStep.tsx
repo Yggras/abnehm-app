@@ -1,14 +1,13 @@
 import { useState } from 'react';
 
-import { ActivityLevel } from '@abnehm/contracts/person';
-
-import { ListGroup, ListRow, Notice, Text } from '../design';
+import { Notice, Text } from '../design';
+import { ActivityLevelChoice } from './body-fields';
 import { activityTexts as texts } from './goal-texts';
 import { preselectedActivityLevel } from './goals';
 import { useOnboarding } from './OnboardingContext';
 import { OnboardingFrame } from './OnboardingFrame';
 import { stepTitles } from './steps';
-import { activityLevelParts, onboardingTexts } from './texts';
+import { onboardingTexts } from './texts';
 
 export type ActivityLevelStepProps = {
   /** Zurück zu Schritt 4; die Wahl bleibt im Entwurf. */
@@ -36,17 +35,7 @@ export function ActivityLevelStep({ onBack, onNext }: ActivityLevelStepProps) {
     <OnboardingFrame step="aktivitaetsstufe" title={stepTitles.aktivitaetsstufe} onBack={onBack} primary={{ label: onboardingTexts.next, onPress: next }}>
       <Text>{texts.intro}</Text>
       {/* Je Stufe eine Karte: eine Zeile des Design-Systems mit Einzelauswahl, ausgewählt mit Häkchen (#95). */}
-      {ActivityLevel.options.map((level) => (
-        <ListGroup key={level}>
-          <ListRow
-            title={activityLevelParts[level].level}
-            subtitle={activityLevelParts[level].everyday}
-            accessibilityLabel={`${activityLevelParts[level].level}, ${activityLevelParts[level].everyday}`}
-            selected={selected === level}
-            onPress={() => setDraft(onboarding.updateDraft({ activityLevel: level }))}
-          />
-        </ListGroup>
-      ))}
+      <ActivityLevelChoice value={selected} onChange={(level) => setDraft(onboarding.updateDraft({ activityLevel: level }))} />
       <Notice tone="neutral" icon="info" text={texts.doubt} />
     </OnboardingFrame>
   );

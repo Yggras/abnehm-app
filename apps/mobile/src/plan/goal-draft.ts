@@ -39,8 +39,8 @@ export function personFieldsOf(draft: GoalDraft): PersonBodyFields {
 }
 
 /** Ob `other` in jedem Feld von `fields` denselben Wert hat (flacher Vergleich). */
-export function sameFields<T extends object>(fields: T, other: object): boolean {
-  return (Object.keys(fields) as (keyof T & string)[]).every((key) => (other as Record<string, unknown>)[key] === fields[key]);
+export function sameFields<T extends object>(fields: T, other: Readonly<Record<keyof T, unknown>>): boolean {
+  return (Object.keys(fields) as (keyof T)[]).every((key) => other[key] === fields[key]);
 }
 
 /**

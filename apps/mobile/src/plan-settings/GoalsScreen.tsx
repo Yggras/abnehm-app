@@ -29,7 +29,7 @@ import { goalTexts as texts, kcalText, kgText, litreText, paceNames, paceRates, 
  */
 export function GoalsScreen({ target }: RouteScreenProps<'settings'>) {
   const state = useGoalSettings();
-  const [editing, setEditing] = useState<'goals' | 'body' | null>(null);
+  const [editing, setEditing] = useState<GoalsEditor | null>(null);
   const done = () => setEditing(null);
   return (
     // Je Ansicht ein eigener Bildschirmrahmen: Ein Wechsel beginnt oben, statt die Scrollposition der Übersicht
@@ -55,9 +55,12 @@ export function GoalsScreen({ target }: RouteScreenProps<'settings'>) {
   );
 }
 
+/** Bearbeitung der Seite: „Ziele ändern“ (#147) oder „Körperdaten & Neuberechnung“ (#148). */
+type GoalsEditor = 'goals' | 'body';
+
 const kcalOf = kcalOfMilliKcal;
 
-function Overview({ settings, current, onEdit }: { settings: GoalSettings; current: GoalVersionView; onEdit: (form: 'goals' | 'body') => void }) {
+function Overview({ settings, current, onEdit }: { settings: GoalSettings; current: GoalVersionView; onEdit: (editor: GoalsEditor) => void }) {
   return (
     <>
       {settings.upcoming === null ? null : <Upcoming current={current} upcoming={settings.upcoming.view} />}

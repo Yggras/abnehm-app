@@ -9,7 +9,7 @@ import { Chip, ProblemMessage, space, Text, TextField, type TextFieldHandle } fr
 import { thousandthsWithOneDecimal as kg } from '../shell/texts';
 import { gramsOfKgText } from '../trackers/kg-text';
 import { bodyFieldProblems, type BodyDataProblem } from './body-data';
-import { BirthDateField, heightOfText } from './BirthDateField';
+import { BirthDateField, heightOfText } from './body-fields';
 import { useOnboarding } from './OnboardingContext';
 import { OnboardingFrame } from './OnboardingFrame';
 import { stepTitles } from './steps';

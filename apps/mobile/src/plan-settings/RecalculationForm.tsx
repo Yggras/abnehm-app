@@ -3,13 +3,13 @@ import { StyleSheet, View } from 'react-native';
 
 import type { LocalDate } from '@abnehm/contracts/base';
 import type { GoalCalculation, GoalForecast, GoalInputError } from '@abnehm/contracts/goal-calculator';
-import { ActivityLevel, CalculationSex } from '@abnehm/contracts/person';
+import { CalculationSex, type ActivityLevel } from '@abnehm/contracts/person';
 import { kcalOfMilliKcal } from '@abnehm/contracts/plan';
 import { Pace } from '@abnehm/contracts/ports';
 
-import { Button, Chip, ListGroup, ListRow, Notice, ProblemMessage, space, Text, TextField } from '../design';
-import { BirthDateField, heightOfText } from '../onboarding/BirthDateField';
-import { activityLevelParts } from '../onboarding/texts';
+import { Button, Chip, ListGroup, Notice, ProblemMessage, space, Text, TextField } from '../design';
+import { ActivityLevelChoice, BirthDateField, heightOfText, SafetyQuestions } from '../onboarding/body-fields';
+import { activityTexts } from '../onboarding/goal-texts';
 import { useAppPlan, type GoalVersionView, type RecalculationComparison, type RecalculationStart } from '../plan';
 import { SectionTitle } from '../settings/SectionTitle';
 import { useMessageHost } from '../shell/MessageHost';
@@ -182,20 +182,9 @@ export function RecalculationForm({ recalculation, onDone }: RecalculationFormPr
 
       <View style={styles.section}>
         <SectionTitle>{texts.activity}</SectionTitle>
-        <ListGroup>
-          {ActivityLevel.options.map((level) => (
-            <ListRow
-              key={level}
-              title={activityLevelParts[level].level}
-              subtitle={activityLevelParts[level].everyday}
-              accessibilityLabel={`${activityLevelParts[level].level}, ${activityLevelParts[level].everyday}`}
-              selected={form.activityLevel === level}
-              onPress={() => change({ activityLevel: level })}
-            />
-          ))}
-        </ListGroup>
+        <ActivityLevelChoice value={form.activityLevel} onChange={(activityLevel) => change({ activityLevel })} />
         <Text variant="caption" tone="inkMuted">
-          {texts.activityDoubt}
+          {activityTexts.doubt}
         </Text>
       </View>
 
@@ -204,29 +193,7 @@ export function RecalculationForm({ recalculation, onDone }: RecalculationFormPr
         <Text variant="caption" tone="inkMuted">
           {texts.safetyIntro}
         </Text>
-        {([
-          ['pregnantOrBreastfeeding', texts.pregnant],
-          ['knownEatingDisorder', texts.eatingDisorder],
-        ] as const).map(([key, question]) => (
-          <View key={key} style={styles.group}>
-            <Text variant="label">{question.question}</Text>
-            <View style={styles.chips}>
-              {[true, false].map((value) => {
-                const label = value ? texts.yes : texts.no;
-                return (
-                  <Chip
-                    key={label}
-                    label={label}
-                    accessibilityLabel={`${question.name}: ${label}`}
-                    selection="single"
-                    selected={form[key] === value}
-                    onPress={() => change({ [key]: value })}
-                  />
-                );
-              })}
-            </View>
-          </View>
-        ))}
+        <SafetyQuestions answers={form} onAnswer={(key, value) => change({ [key]: value })} />
         {comparison?.check.forced ? <Notice tone="hint" text={goalTexts.maintenanceForced(reference?.safetyTriggers ?? [])} /> : null}
       </View>
 
@@ -254,6 +221,7 @@ export function RecalculationForm({ recalculation, onDone }: RecalculationFormPr
             problem={goalWeightProblem}
           />
           {comparison?.check.goalWeightNotBelowCurrent ? <Notice tone="hint" text={goalTexts.goalNotBelow(comparison.draft.weightG)} /> : null}
+          {comparison?.holdsAtGoalWeight ? <Notice tone="hint" text={texts.holdsAtGoalWeight(comparison.draft.weightG)} /> : null}
         </View>
       ) : null}
 
