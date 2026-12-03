@@ -8,7 +8,7 @@ import { policies } from '../src/authorization/authorization.ts';
 import { createTestBackend } from './support/app.ts';
 import { signUp, type Device } from './support/auth-client.ts';
 import { authorizationCases, httpOutcome, personWithSession, type AuthorizationWorld, type Outcome } from './support/authorization.ts';
-import { deleteOp, installationB, pullRaw, push, pushRaw, testWaterEntity, upsertOp, water } from './support/sync.ts';
+import { deleteOp, installationB, personUpsert, pullRaw, push, pushRaw, testWaterEntity, upsertOp, water } from './support/sync.ts';
 
 // Push und Pull über das Negativtest-Gerüst der Autorisierung (#98, #99). Die Endpunkte verlangen eine
 // Sitzung; jede einzelne Operation läuft durch die Regel ihrer Ressource. Installationskennung und
@@ -82,9 +82,9 @@ const cases = {
   'Push: eigene Person ändern': authorizationCases({
     policy: policies.resource('person', 'upsert'),
     arrange,
-    attempt: (world, device) => operationOutcome(world, device, upsertOp(world.annaPersonId, personUpsert(world.annaPersonId), { entityType: 'person' })),
+    attempt: (world, device) => operationOutcome(world, device, upsertOp(world.annaPersonId, personUpsert(world.annaPersonId, 'Neu'), { entityType: 'person' })),
     manipulierte_id: (world) =>
-      operationOutcome(world, world.actor, upsertOp(world.foreignPersonId, personUpsert(world.foreignPersonId), { entityType: 'person' })),
+      operationOutcome(world, world.actor, upsertOp(world.foreignPersonId, personUpsert(world.foreignPersonId, 'Neu'), { entityType: 'person' })),
   }),
   'Pull: eigenen Eintrag lesen': authorizationCases({
     policy: policies.resource('water_entry', 'lesen'),
@@ -93,30 +93,12 @@ const cases = {
     // Fremde Installationskennung und geschmiedetes Seitentoken ab Position 0 liefern nichts Fremdes.
     manipulierte_id: async (world) => {
       const viaInstallation = await pullOutcome(world, world.actor, world.foreignEntry, { installationId: installationB });
-      const token = `v1.${world.annaPersonId}.999999.0`;
+      const token = `v2.${world.annaPersonId}.999999.${'0'.repeat(12)}.0.0.0`;
       const viaToken = await pullRaw(world.backend, world.actor, { pageToken: token });
       return viaInstallation === 'verweigert' && !JSON.stringify(viaToken.body).includes(world.foreignEntry) ? 'verweigert' : 'erlaubt';
     },
   }),
 };
-
-function personUpsert(id: string) {
-  return {
-    id,
-    displayName: 'Neu',
-    calculationSex: null,
-    birthDate: null,
-    heightCm: null,
-    activityLevel: null,
-    pregnantOrBreastfeeding: null,
-    knownEatingDisorder: null,
-    disclaimerAcceptedAt: null,
-    onboardingStatus: 'begonnen',
-    onboardingCompletedAt: null,
-    goalWeightReachedG: null,
-    goalWeightReachedAt: null,
-  };
-}
 
 for (const [name, list] of Object.entries(cases)) {
   describe(name, () => {
