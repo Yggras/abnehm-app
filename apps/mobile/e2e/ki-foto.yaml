@@ -93,7 +93,7 @@ name: KI-Schätzung prüfen, korrigieren und als Mahlzeit hinzufügen
 - tapOn:
     text: "Done"
     optional: true
-- hideKeyboard
+# Kein `hideKeyboard`: Unter Android wirkt es wie „Zurück“ und schließt das Sheet.
 - scrollUntilVisible:
     element: "Übernehmen"
     direction: DOWN
