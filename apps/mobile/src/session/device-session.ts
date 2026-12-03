@@ -70,7 +70,7 @@ import { appTodayRefresh } from '../shell/today-refresh';
 import { createHttpSyncTransport, createLocalCommandRegistry, createSyncEngine, createSyncRegistry, createSyncWriter, foundationLocalCommands, foundationSyncEntities, type SyncEngine } from '../sync';
 import { startSyncTriggers } from '../sync/triggers';
 import { installationId, observeOutbox, observePendingSignature } from '../sync/device-metadata';
-import { appSportWeeks, appTrackers, appWeightDetail, createTrackers, sportEntryEntity, trackerDailyGoals, waterEntryEntity, weightEntryEntity } from '../trackers';
+import { appSportWeeks, appTrackers, appWaterDays, appWeightDetail, createTrackers, sportEntryEntity, trackerDailyGoals, waterEntryEntity, weightEntryEntity } from '../trackers';
 import { createAppSession, type AppSession } from './app-session';
 import { followSessionGate, type SessionGateSource } from './session-gate';
 import { followPersonTimeZone } from './time-zone-follower';
@@ -196,7 +196,7 @@ function deviceState() {
         photoAnalysis: createHttpPhotoAnalysis({ baseUrl, fetch: session.auth.fetch, files: devicePhotoFiles }) });
       // Tracker-Modul (Spezifikation 3): Quick-Command `water.quick_add`, die Beiträge `trackers.water`,
       // `trackers.sport` und `trackers.weight`, die Bildschirme des Bereichs (`appTrackers`) und die Lesemodelle
-      // des Gewicht- und des Sport-Detailbildschirms (`appWeightDetail`, `appSportWeeks`).
+      // des Gewicht-, Sport- und Wasser-Detailbildschirms (`appWeightDetail`, `appSportWeeks`, `appWaterDays`).
       const trackers = createTrackers({ database, clock: appClock, writer: syncWriter, persistence, newId });
       // Ports zwischen Bereichen (Spezifikation 0, Abschnitt 3): vollständig geprüft, jede Rückgabe gegen ihr
       // Vertragsschema validiert. Die konsumierenden Module bekommen nur diese Ports.
@@ -251,6 +251,7 @@ function deviceState() {
         weightTodayOpened(trackers.weightToday(ports.planReader, appTodayRefresh)),
         appWeightDetail.opened(trackers.weightDetail(ports.planReader, appTodayRefresh)),
         appSportWeeks.opened((week) => trackers.sportWeek(ports.planReader, appTodayRefresh, week)),
+        appWaterDays.opened((localDate) => trackers.waterDay(ports.planReader, appTodayRefresh, localDate)),
         sportTodayOpened(trackers.sportToday(ports.planReader, appTodayRefresh)),
         appGameService.opened(game), momoTodayOpened(game.momoCharacter), appWirContributions.opened(game.wirContributions),
         appPartner.opened(partner), partnerTodayOpened(partner.todayCard),

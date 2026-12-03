@@ -300,7 +300,15 @@ export function seedMealFavorite(options: { id: string; personId: string; at: st
 }
 
 /** Manuell erfasster Wassereintrag (Spezifikation 3), seit #171 beim Sync angemeldet. */
-export function seedWaterEntry(options: { id: string; personId: string; amountMl: number; loggedAt: string; localDate: string }): SeedEntity {
+export function seedWaterEntry(options: {
+  id: string;
+  personId: string;
+  amountMl: number;
+  loggedAt: string;
+  localDate: string;
+  /** Bearbeitet, etwa auf einen anderen Tag verschoben (#172): Anlage und letzte Änderung; sonst beides `loggedAt`. */
+  edited?: Readonly<{ createdAt: string; updatedAt: string }>;
+}): SeedEntity {
   return {
     table: 'water_entry',
     entityType: 'water_entry',
@@ -312,7 +320,8 @@ export function seedWaterEntry(options: { id: string; personId: string; amountMl
       origin: 'manuell',
       logged_at: options.loggedAt,
       ...seedDay(options.localDate),
-      ...seedCreated(options.loggedAt),
+      ...seedCreated(options.edited?.createdAt ?? options.loggedAt),
+      ...(options.edited === undefined ? {} : { updated_at: options.edited.updatedAt }),
     },
   };
 }

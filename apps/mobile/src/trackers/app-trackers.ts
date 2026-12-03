@@ -6,6 +6,7 @@ import { followSource, type Source } from '../shell/followed-source';
 import { createOpenedModule, useOpenedModule, type OpenedModule } from '../shell/opened-module';
 import type { SportWeekState } from './sport-week';
 import type { Trackers } from './trackers';
+import type { WaterDayState } from './water-day';
 import type { WeightDetailState } from './weight-detail';
 
 // Das Tracker-Modul des geöffneten Kontos für die Bildschirme des Bereichs. Die App-Sitzung meldet es
@@ -47,10 +48,30 @@ export const appSportWeeks = createOpenedModule<SportWeeks>();
 
 /** Der jüngste Stand der Woche von `week` (`null`: die laufende); ohne geöffnetes Konto lädt sie. */
 export function useSportWeek(week: LocalDate | null): SportWeekState {
-  const weeks = useOpenedModule(appSportWeeks);
-  // Der Stand gehört zum Lesemodell eines Kontos. Beim Blättern bleibt die bisherige Woche stehen, bis die
+  return useDaySource(appSportWeeks, week, { type: 'loading' });
+}
+
+/** Die Tage des Wasser-Detailbildschirms: zu einem Tag (`null`: heute) der beobachtbare Tag. */
+export type WaterDays = (localDate: LocalDate | null) => Source<WaterDayState>;
+
+/**
+ * Lesemodell des Wasser-Detailbildschirms für das geöffnete Konto. Der Composition Root meldet es mit dem
+ * `PlanReader` dieses Kontos an
+ * (`appWaterDays.opened((localDate) => trackers.waterDay(planReaderOf(database), appTodayRefresh, localDate))`).
+ */
+export const appWaterDays = createOpenedModule<WaterDays>();
+
+/** Der jüngste Stand des Tags `localDate` (`null`: heute); ohne geöffnetes Konto lädt er. */
+export function useWaterDay(localDate: LocalDate | null): WaterDayState {
+  return useDaySource(appWaterDays, localDate, { type: 'loading' });
+}
+
+/** Der jüngste Stand eines Lesemodells zu einem Tag, etwa einer Sportwoche oder eines Wassertags. */
+function useDaySource<S extends Readonly<{ type: string }>>(module: OpenedModule<(day: LocalDate | null) => Source<S>>, day: LocalDate | null, loading: S): S {
+  const sources = useOpenedModule(module);
+  // Der Stand gehört zum Lesemodell eines Kontos. Beim Blättern bleibt der bisherige Stand stehen, bis der
   // neue gelesen ist; ein anderes oder kein Konto zeigt nie den Stand des vorigen.
-  const [latest, setLatest] = useState<Readonly<{ weeks: SportWeeks; state: SportWeekState }> | null>(null);
-  useEffect(() => weeks?.(week).subscribe((state) => setLatest({ weeks, state })), [weeks, week]);
-  return latest !== null && latest.weeks === weeks ? latest.state : { type: 'loading' };
+  const [latest, setLatest] = useState<Readonly<{ sources: typeof sources; state: S }> | null>(null);
+  useEffect(() => sources?.(day).subscribe((state) => setLatest({ sources, state })), [sources, day]);
+  return latest !== null && latest.sources === sources ? latest.state : loading;
 }

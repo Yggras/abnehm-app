@@ -116,10 +116,13 @@ test('„Rückgängig“ löscht die Buchung genau einmal, auch bei Doppeltipp',
   expect(screen.queryByRole('button', { name: 'Rückgängig' })).not.toBeOnTheScreen();
 });
 
-test('die Fläche öffnet den Detailbildschirm capture.water', async () => {
+test('die Fläche öffnet den Detailbildschirm capture.water und zeigt das mit einem Pfeil (#172)', async () => {
   await renderToday();
+  const area = screen.getByRole('button', { name: 'Wasser: 0,0 l von 2,5 l, Noch offen. Details öffnen' });
 
-  await user.press(screen.getByRole('button', { name: 'Wasser: 0,0 l von 2,5 l, Noch offen. Details öffnen' }));
+  // Impeccable-Kritik von #171: Die Fläche verriet nicht, dass sie die Details öffnet.
+  expect(within(area).getByTestId('icon-chevron', { includeHiddenElements: true })).toBeTruthy();
+  await user.press(area);
 
   expect(openTarget).toHaveBeenCalledWith({ type: 'capture.water' });
 });
