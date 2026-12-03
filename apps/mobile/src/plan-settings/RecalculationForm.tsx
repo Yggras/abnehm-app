@@ -1,15 +1,14 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { readingOf, startOfLocalDate } from '@abnehm/clock';
-import { LocalDate } from '@abnehm/contracts/base';
-import type { GoalCalculation, GoalInputError } from '@abnehm/contracts/goal-calculator';
+import type { LocalDate } from '@abnehm/contracts/base';
+import type { GoalCalculation, GoalForecast, GoalInputError } from '@abnehm/contracts/goal-calculator';
 import { ActivityLevel, CalculationSex } from '@abnehm/contracts/person';
 import { kcalOfMilliKcal } from '@abnehm/contracts/plan';
 import { Pace } from '@abnehm/contracts/ports';
 
-import { useClock } from '../clock/clock-context';
-import { Button, Chip, DateTimePicker, ListGroup, ListRow, Notice, ProblemMessage, space, Text, TextField } from '../design';
+import { Button, Chip, ListGroup, ListRow, Notice, ProblemMessage, space, Text, TextField } from '../design';
+import { BirthDateField, heightOfText } from '../onboarding/BirthDateField';
 import { activityLevelParts } from '../onboarding/texts';
 import { useAppPlan, type GoalVersionView, type RecalculationComparison, type RecalculationStart } from '../plan';
 import { SectionTitle } from '../settings/SectionTitle';
@@ -19,15 +18,6 @@ import { gramsOfKgText } from '../trackers/kg-text';
 import { ValueRow } from './BudgetDerivation';
 import { LeaveGuard } from './LeaveGuard';
 import { goalTexts, kcalText, kgText, recalculationTexts as texts } from './texts';
-
-/** Frühestes wählbares Geburtsdatum, wie in Onboarding-Schritt 3 (Designwert ohne Beleg). */
-const earliestBirthDate = LocalDate.parse('1900-01-01');
-
-/** Ganze Zentimeter ohne Vorzeichen; den Bereich prüft der Zielrechner. */
-function heightOfText(text: string): number | null {
-  const trimmed = text.trim();
-  return /^\d{1,3}$/.test(trimmed) ? Number(trimmed) : null;
-}
 
 /** Die Eingaben des Bereichs; Größe, Gewicht und Zielgewicht als Text der Felder. */
 type Form = Readonly<{
@@ -59,7 +49,8 @@ function formOf({ body }: RecalculationStart): Form {
 }
 
 export type RecalculationFormProps = {
-  start: RecalculationStart;
+  /** Ausgangslage aus dem Lesemodell der Seite, bei jeder Ablesung neu. */
+  recalculation: RecalculationStart;
   onDone: () => void;
 };
 
@@ -70,14 +61,12 @@ export type RecalculationFormProps = {
  * das Plan-Modul die Zielversion an, samt Gewichtseintrag, wenn das Gewicht fehlte oder sich geändert hat.
  * Was neu berechnet wird und was bleibt, entscheidet das Plan-Modul (`RecalculationStart.compare`).
  */
-export function RecalculationForm({ start, onDone }: RecalculationFormProps) {
+export function RecalculationForm({ recalculation, onDone }: RecalculationFormProps) {
   const plan = useAppPlan();
-  const clock = useClock();
-  const now = clock.read();
   const { showMessage } = useMessageHost();
-  const [form, setForm] = useState(() => formOf(start));
+  const [form, setForm] = useState(() => formOf(recalculation));
   // Je Neuberechnung einmal erzeugt: Ein Wiederholen nach einem Fehler trifft denselben Gewichtseintrag.
-  const [weightEntryId] = useState(() => start.weightEntryId);
+  const [weightEntryId] = useState(() => recalculation.weightEntryId);
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const change = (patch: Partial<Form>) => {
@@ -91,7 +80,7 @@ export function RecalculationForm({ start, onDone }: RecalculationFormProps) {
   const comparison =
     heightCm === null || weightG === null || goalWeightG === null
       ? null
-      : start.compare({
+      : recalculation.compare({
           calculationSex: form.calculationSex,
           birthDate: form.birthDate,
           heightCm,
@@ -113,14 +102,14 @@ export function RecalculationForm({ start, onDone }: RecalculationFormProps) {
   // Ohne Gewicht im Verlauf erklärt der Hinweis das leere Feld; erst ein geleertes Feld ist ein Problem.
   const weightProblem =
     form.weightText.trim() === ''
-      ? start.body.weightG === null ? undefined : texts.weightMissing
+      ? recalculation.body.weightG === null ? undefined : texts.weightMissing
       : weightG === null || errors.some((error) => error.startsWith('weight')) ? texts.weightInvalid : undefined;
   const goalWeightProblem =
     comparison?.check.goalWeightProblem === 'below_limit' && reference !== null
       ? goalTexts.goalWeightBelowLimit(reference.goalWeight.range.min)
       : goalWeightG === null || (comparison !== null && comparison.check.goalWeightProblem !== null) ? goalTexts.goalWeightInvalid : undefined;
   const weightHint = [
-    start.lastWeighedOn === null ? texts.neverWeighed : texts.lastWeighed(start.lastWeighedOn),
+    recalculation.lastWeighedOn === null ? texts.neverWeighed : texts.lastWeighed(recalculation.lastWeighedOn),
     comparison?.recordsWeight === true && weightProblem === undefined ? texts.weightRecorded : null,
   ]
     .filter((part) => part !== null)
@@ -167,22 +156,9 @@ export function RecalculationForm({ start, onDone }: RecalculationFormProps) {
             ))}
           </View>
         </View>
-        <View style={styles.group}>
-          {/* Sichtbar beschriftet: Der native Picker auf iOS zeigt nur das Datum. */}
-          <Text variant="label" importantForAccessibility="no">
-            {texts.birthDate}
-          </Text>
-          <DateTimePicker
-            label={texts.birthDate}
-            mode="date"
-            value={startOfLocalDate(form.birthDate, now.timeZone)}
-            onChange={(instant) => change({ birthDate: LocalDate.parse(readingOf(instant, now.timeZone).localDate) })}
-            timeZone={now.timeZone}
-            minimum={startOfLocalDate(earliestBirthDate, now.timeZone)}
-            maximum={now.instant}
-          />
+        <BirthDateField value={form.birthDate} onChange={(birthDate) => change({ birthDate })}>
           {errors.includes('underage') ? <ProblemMessage text={texts.underage} /> : null}
-        </View>
+        </BirthDateField>
         <TextField
           label={texts.height}
           kind="number"
@@ -272,7 +248,7 @@ export function RecalculationForm({ start, onDone }: RecalculationFormProps) {
             label={goalTexts.goalWeight}
             kind="number"
             unit="kg"
-            value={form.goalWeightText ?? (comparison === null ? '' : thousandthsWithOneDecimal(comparison.draft.goalWeightG ?? 0))}
+            value={form.goalWeightText ?? goalWeightTextOf(comparison?.draft.goalWeightG ?? null)}
             onChangeText={(goalWeightText) => change({ goalWeightText })}
             hint={reference === null ? undefined : goalTexts.goalWeightHint(reference.goalWeight.suggestion, reference.goalWeight.range.min)}
             problem={goalWeightProblem}
@@ -281,7 +257,7 @@ export function RecalculationForm({ start, onDone }: RecalculationFormProps) {
         </View>
       ) : null}
 
-      {result === null || comparison === null ? null : <Comparison previous={start.previous} result={result} comparison={comparison} />}
+      {result === null || comparison === null ? null : <Comparison previous={recalculation.previous} result={result} comparison={comparison} />}
 
       {failure === null ? null : <Notice tone="problem" cause="technik" text={failure} />}
 
@@ -317,6 +293,9 @@ function Comparison({ previous, result, comparison }: { previous: GoalVersionVie
     ...(comparison.draft.goalWeightG === before.goalWeightG
       ? []
       : [{ title: goalTexts.goalWeight, after: kgText(result.goalWeight.goalWeightG), before: kgText(before.goalWeightG) }]),
+    ...(result.forecast === null && previous.forecast === null
+      ? []
+      : [{ title: texts.forecast, after: forecastText(result.forecast), before: forecastText(previous.forecast) }]),
   ];
   return (
     <View style={styles.section}>
@@ -334,6 +313,16 @@ function Comparison({ previous, result, comparison }: { previous: GoalVersionVie
       {result.budgetRaisedToLowerBound ? <Notice tone="hint" text={goalTexts.raised} /> : null}
     </View>
   );
+}
+
+/** Zielgewicht als Text des Felds; ein Entwurf aus einer Zielversion hat immer eines. */
+function goalWeightTextOf(goalWeightG: number | null): string {
+  return goalWeightG === null ? '' : thousandthsWithOneDecimal(goalWeightG);
+}
+
+/** Prognose als „etwa Dezember 2026“; ohne Tempo gibt es keine. */
+function forecastText(forecast: GoalForecast | null): string {
+  return forecast === null ? texts.noForecast : goalTexts.forecast(forecast.year, forecast.month);
 }
 
 const styles = StyleSheet.create({

@@ -1,27 +1,19 @@
 import { useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { readingOf, startOfLocalDate } from '@abnehm/clock';
 import { LocalDate } from '@abnehm/contracts/base';
 import { CalculationSex } from '@abnehm/contracts/person';
 
 import { useClock } from '../clock/clock-context';
-import { Chip, DateTimePicker, ProblemMessage, space, Text, TextField, type TextFieldHandle } from '../design';
+import { Chip, ProblemMessage, space, Text, TextField, type TextFieldHandle } from '../design';
 import { thousandthsWithOneDecimal as kg } from '../shell/texts';
 import { gramsOfKgText } from '../trackers/kg-text';
 import { bodyFieldProblems, type BodyDataProblem } from './body-data';
+import { BirthDateField, heightOfText } from './BirthDateField';
 import { useOnboarding } from './OnboardingContext';
 import { OnboardingFrame } from './OnboardingFrame';
 import { stepTitles } from './steps';
 import { bodyDataTexts as texts, onboardingTexts } from './texts';
-
-/** Ganze Zentimeter ohne Vorzeichen; den Bereich prüft der Zielrechner. */
-const heightInput = /^\d{1,3}$/;
-
-function heightOfText(text: string): number | null {
-  const trimmed = text.trim();
-  return heightInput.test(trimmed) ? Number(trimmed) : null;
-}
 
 /** Ein Wert für den Entwurf: nur positive Zahlen, sonst wird das Feld dort gelöscht. */
 const positiveOrUndefined = (value: number | null) => (value !== null && value > 0 ? value : undefined);
@@ -33,9 +25,6 @@ const positiveOrUndefined = (value: number | null) => (value !== null && value >
 function pickerStart(today: LocalDate): LocalDate {
   return LocalDate.parse(`${String(Number(today.slice(0, 4)) - 30).padStart(4, '0')}-01-01`);
 }
-
-/** Frühestes wählbares Geburtsdatum (Designwert ohne Beleg). */
-const earliestBirthDate = LocalDate.parse('1900-01-01');
 
 export type BodyDataStepProps = {
   /** Gültig und volljährig: weiter zu Schritt 4. */
@@ -116,20 +105,7 @@ export function BodyDataStep({ onNext, onUnderage }: BodyDataStepProps) {
         {sexProblem === undefined ? null : <ProblemMessage text={sexProblem} />}
       </View>
 
-      <View style={styles.group}>
-        {/* Sichtbar beschriftet: Der native Picker auf iOS zeigt nur das Datum. */}
-        <Text variant="label" importantForAccessibility="no">
-          {texts.birthDate}
-        </Text>
-        <DateTimePicker
-          label={texts.birthDate}
-          mode="date"
-          value={startOfLocalDate(birthDate, now.timeZone)}
-          onChange={(instant) => change({ birthDate: readingOf(instant, now.timeZone).localDate }, ['birth_date_missing'])}
-          timeZone={now.timeZone}
-          minimum={startOfLocalDate(earliestBirthDate, now.timeZone)}
-          maximum={now.instant}
-        />
+      <BirthDateField value={birthDate} onChange={(next) => change({ birthDate: next }, ['birth_date_missing'])}>
         {birthDateProblem !== undefined ? (
           <ProblemMessage text={birthDateProblem} />
         ) : draft.birthDate === undefined ? (
@@ -137,7 +113,7 @@ export function BodyDataStep({ onNext, onUnderage }: BodyDataStepProps) {
             {texts.birthDateUnset}
           </Text>
         ) : null}
-      </View>
+      </BirthDateField>
 
       <TextField
         label={texts.height}

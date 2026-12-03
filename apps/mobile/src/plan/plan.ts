@@ -22,7 +22,7 @@ import type { Refresh, Source } from '../shell/followed-source';
 import { updateOwnPerson, type SyncWriter } from '../sync';
 import { createBudgetSuggestions, type BudgetSuggestionCheck, type BudgetSuggestionReaders, type BudgetSuggestionView } from './budget-suggestion';
 import { createDailyGoalMaterialization } from './daily-goals';
-import { calculatorInput, keptSuggestedBudget, previewGoals, type GoalDraft } from './goal-draft';
+import { calculatorInput, keptSuggestedBudget, personFieldsOf, previewGoals, sameFields, type GoalDraft } from './goal-draft';
 import type { GoalRecalculation } from './goal-recalculation';
 import { goalSettingsSource, readGoalVersionsAround, upcomingGoalOf, type GoalSettingsState, type GoalVersionField } from './goal-settings';
 import { goalVersionEntity, weeklyPlanVersionEntity } from './plan-entities';
@@ -224,14 +224,7 @@ export function createPlan(dependencies: PlanDependencies): Plan {
       if (recorded.type === 'contract_error') return { type: 'startgewicht_abgelehnt', error: recorded.error };
 
       database.transaction((tx) => {
-        updateOwnPerson(tx, writer, {
-          calculationSex: draft.calculationSex,
-          birthDate: draft.birthDate,
-          heightCm: draft.heightCm,
-          activityLevel: draft.activityLevel,
-          pregnantOrBreastfeeding: draft.pregnantOrBreastfeeding,
-          knownEatingDisorder: draft.knownEatingDisorder,
-        }, at);
+        updateOwnPerson(tx, writer, personFieldsOf(draft), at);
         const goalSaved = saveGoalVersion(tx, personId, goal.version, at);
         const weeklyPlanSaved = saveWeeklyPlan(tx, personId, weeklyPlan, at);
         // „Erstplan speichern“ ist ein Auslöser: Die heutigen Tagesziele entstehen mit den Fassungen und
@@ -284,15 +277,8 @@ export function createPlan(dependencies: PlanDependencies): Plan {
       }
       return database.transaction((tx) => {
         const person = requireOwnPerson(tx);
-        const body = {
-          calculationSex: draft.calculationSex,
-          birthDate: draft.birthDate,
-          heightCm: draft.heightCm,
-          activityLevel: draft.activityLevel,
-          pregnantOrBreastfeeding: draft.pregnantOrBreastfeeding,
-          knownEatingDisorder: draft.knownEatingDisorder,
-        };
-        if ((Object.keys(body) as (keyof typeof body)[]).some((field) => person[field] !== body[field])) updateOwnPerson(tx, writer, body, at);
+        const fields = personFieldsOf(draft);
+        if (!sameFields(fields, person)) updateOwnPerson(tx, writer, fields, at);
         return changeGoalsIn(tx, EntityId.parse(person.id), draft, clockReading);
       });
     },

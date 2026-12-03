@@ -1,5 +1,5 @@
 import type { LocalDate } from '@abnehm/contracts/base';
-import type { SafetyTrigger } from '@abnehm/contracts/goal-calculator';
+import { bodyInputLimits, type SafetyTrigger } from '@abnehm/contracts/goal-calculator';
 import type { ActivityLevel } from '@abnehm/contracts/person';
 import type { Pace } from '@abnehm/contracts/ports';
 import type { BudgetSource, BudgetSuggestionDirection } from '@abnehm/contracts/plan';
@@ -118,8 +118,9 @@ export const goalTexts = {
 
 /**
  * Bereich „Körperdaten & Neuberechnung“ der Seite „Ziele“ (Spezifikation 1, Abschnitt 10; #148). Fragen,
- * Erklärung zum Berechnungsgeschlecht, Eingabegrenzen und die Erklärung des erzwungenen Haltemodus teilt er
- * wörtlich mit den Onboarding-Schritten 3–5. Der Vergleich nennt je Wert den neuen und darunter den bisherigen.
+ * Erklärung zum Berechnungsgeschlecht, Eingabegrenzen und die Erklärung des erzwungenen Haltemodus übernimmt er
+ * wörtlich aus den Onboarding-Schritten 3 und 4. Alle übrigen Sätze sind Designwerte (nicht belegt), ebenso
+ * die Darstellung des Vergleichs: je Wert der neue und darunter der bisherige, gleiche als „unverändert“.
  */
 export const recalculationTexts = {
   section: 'Körperdaten & Neuberechnung',
@@ -140,7 +141,7 @@ export const recalculationTexts = {
   lastWeighed: (localDate: LocalDate) => `Dein letztes Tagesgewicht vom ${longDateText(localDate)}.`,
   neverWeighed: 'Du hast noch kein Gewicht eingetragen. Gib dein aktuelles ein, damit die App neu rechnen kann.',
   weightRecorded: 'Beim Übernehmen speichert die App es als neuen Gewichtseintrag.',
-  underage: 'Mit diesem Geburtsdatum bist du jünger als 18 Jahre. Für Minderjährige berechnet die App kein Kalorienbudget.',
+  underage: `Mit diesem Geburtsdatum bist du jünger als ${bodyInputLimits.minimumAgeYears} Jahre. Für Minderjährige berechnet die App kein Kalorienbudget.`,
   activity: 'Aktivitätsstufe',
   activityDoubt: 'Im Zweifel die niedrigere Stufe: So überschätzt die App deinen Bedarf nicht.',
   safety: 'Sicherheits-Check',
@@ -153,6 +154,8 @@ export const recalculationTexts = {
   comparison: 'Neu berechnet',
   comparisonIntro: 'Darunter steht jeweils dein bisheriger Wert.',
   unchanged: 'unverändert',
+  forecast: 'Zielgewicht erreicht',
+  noForecast: 'keine Prognose',
   ownBudgetDropped: 'Dein eigenes Budget liegt außerhalb der neuen Grenzen. Ab morgen gilt deshalb das berechnete.',
   nothingChanged: 'Ändere eine Angabe, um neu zu berechnen.',
   failed: 'Das hat nicht geklappt. Versuch es bitte noch einmal.',

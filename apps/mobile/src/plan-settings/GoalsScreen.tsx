@@ -46,7 +46,7 @@ export function GoalsScreen({ target }: RouteScreenProps<'settings'>) {
       ) : editing === 'goals' ? (
         <GoalForm settings={state.settings} base={state.settings.draft} onDone={done} />
       ) : editing === 'body' && state.settings.recalculation !== null ? (
-        <RecalculationForm start={state.settings.recalculation} onDone={done} />
+        <RecalculationForm recalculation={state.settings.recalculation} onDone={done} />
       ) : (
         <Overview settings={state.settings} current={state.settings.current} onEdit={setEditing} />
       )}

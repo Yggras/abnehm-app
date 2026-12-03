@@ -1,9 +1,8 @@
 import { bodyInputLimits } from '@abnehm/contracts/goal-calculator';
 import type { EntityId, LocalDate } from '@abnehm/contracts/base';
-import type { ActivityLevel, CalculationSex } from '@abnehm/contracts/person';
 import type { LatestWeight, Pace } from '@abnehm/contracts/ports';
 
-import type { GoalDraft } from './goal-draft';
+import { sameFields, type GoalDraft, type PersonBodyFields } from './goal-draft';
 import type { GoalChangeCheck, GoalChangeIntent, GoalVersionView } from './goal-settings';
 
 // Bereich „Körperdaten & Neuberechnung“ der Einstellungsseite „Ziele“ (Spezifikation 1, Abschnitt 10;
@@ -18,16 +17,8 @@ import type { GoalChangeCheck, GoalChangeIntent, GoalVersionView } from './goal-
 // - Endet der erzwungene Haltemodus, hält die Person ihr Gewicht weiter (Grund `gewaehlt`), bis sie
 //   ausdrücklich ein Tempo wählt.
 
-/** Was der Bereich bearbeitet: Körperdaten samt aktuellem Gewicht, Aktivitätsstufe und Sicherheitsangaben. */
-export type RecalculationBody = Readonly<{
-  calculationSex: CalculationSex;
-  birthDate: LocalDate;
-  heightCm: number;
-  weightG: number;
-  activityLevel: ActivityLevel;
-  pregnantOrBreastfeeding: boolean;
-  knownEatingDisorder: boolean;
-}>;
+/** Was der Bereich bearbeitet: die Personenfelder des Entwurfs und das aktuelle Gewicht. */
+export type RecalculationBody = PersonBodyFields & Pick<GoalDraft, 'weightG'>;
 
 export type RecalculationInput = RecalculationBody &
   Readonly<{
@@ -104,7 +95,7 @@ export function recalculationStartOf({
   const { goalWeightG: _goal, pace: _pace, manualBudgetKcal: _budget, waterTargetMl: _water, weeklySportTargetMinutes: _sport, ...body } = base;
   const forcedBefore = previous.values.maintenanceReason === 'sicherheits_check';
   /** Ohne Tempo hält die Person ihr Gewicht; das verlangt keine weitere Wahl. */
-  const checkOf = (draft: GoalDraft) => check(draft, { holding: draft.pace === null });
+  const checkDraft = (draft: GoalDraft) => check(draft, { holding: draft.pace === null });
 
   return {
     body: { ...body, weightG: lastDayWeightG },
@@ -112,14 +103,15 @@ export function recalculationStartOf({
     previous,
     weightEntryId,
     compare({ pace: chosenPace, goalWeightG, ...input }) {
-      const first: GoalDraft = { ...base, ...input, goalWeightG: goalWeightG ?? base.goalWeightG };
-      const forced = checkOf(first).forced;
+      // Erst die neuen Angaben, dann das Tempo (es hängt am erzwungenen Haltemodus), zuletzt das Budget.
+      const withBody: GoalDraft = { ...base, ...input, goalWeightG: goalWeightG ?? base.goalWeightG };
+      const forced = checkDraft(withBody).forced;
       const paceOffered = forcedBefore && !forced;
-      const paced: GoalDraft = { ...first, pace: forced ? null : paceOffered ? (chosenPace ?? null) : base.pace };
-      const budgetCheck = checkOf(paced);
+      const withPace: GoalDraft = { ...withBody, pace: forced ? null : paceOffered ? (chosenPace ?? null) : base.pace };
+      const budgetCheck = checkDraft(withPace);
       const budgetFits = !forced && !budgetCheck.manualBudgetInvalid;
-      const draft: GoalDraft = budgetFits ? paced : { ...paced, manualBudgetKcal: null };
-      const result = draft === paced ? budgetCheck : checkOf(draft);
+      const draft: GoalDraft = budgetFits ? withPace : { ...withPace, manualBudgetKcal: null };
+      const result = draft === withPace ? budgetCheck : checkDraft(draft);
       const recordsWeight = lastDayWeightG === null || input.weightG !== lastDayWeightG;
       return {
         draft,
@@ -128,7 +120,7 @@ export function recalculationStartOf({
         goalWeightAsked: paceOffered || goalWeightG !== undefined || result.goalWeightProblem !== null || result.goalWeightNotBelowCurrent,
         ownBudgetDropped: base.manualBudgetKcal !== null && !forced && !budgetFits,
         recordsWeight,
-        changed: recordsWeight || !sameDraft(draft, base),
+        changed: recordsWeight || !sameFields(draft, base),
       };
     },
   };
@@ -138,8 +130,4 @@ export function recalculationStartOf({
 function onWeightStep(weightG: number): number {
   const { step } = bodyInputLimits.weightG;
   return Math.round(weightG / step) * step;
-}
-
-function sameDraft(a: GoalDraft, b: GoalDraft): boolean {
-  return (Object.keys(a) as (keyof GoalDraft)[]).every((key) => a[key] === b[key]);
 }

@@ -90,6 +90,7 @@ describe('Vergleich und Übernahme ab morgen', () => {
     expect(row('Untergrenze: 1.514 kcal, unverändert')).toBeOnTheScreen();
     expect(row('Tempo: entspannt, unverändert')).toBeOnTheScreen();
     expect(row('Haltemodus: aus, unverändert')).toBeOnTheScreen();
+    expect(row('Zielgewicht erreicht: etwa Dezember 2026, unverändert')).toBeOnTheScreen();
     expect(world.goalVersions()).toHaveLength(1);
 
     await user.press(save());
@@ -242,6 +243,8 @@ describe('Sicherheitsangaben und Haltemodus', () => {
     expect(row('Haltemodus: aus, bisher an (Sicherheits-Check)')).toBeOnTheScreen();
     expect(row('Tempo: entspannt, bisher Gewicht halten')).toBeOnTheScreen();
     expect(row('Kalorienbudget pro Tag: 1.620 kcal, bisher 2.120 kcal')).toBeOnTheScreen();
+    // 80 kg Trend − 76 kg Ziel bei 0,5 kg pro Woche: 8 Wochen ab morgen, also etwa Dezember 2026.
+    expect(row('Zielgewicht erreicht: etwa Dezember 2026, bisher keine Prognose')).toBeOnTheScreen();
     await user.press(save());
 
     expect(world.goalVersions()[1]).toMatchObject({ validFrom: '2026-10-15', maintenanceReason: null, pace: 'entspannt', calorieBudgetMilliKcal: 1_620_000 });
