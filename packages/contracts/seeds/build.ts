@@ -156,6 +156,9 @@ export function changedOnServer(state: SeedState, { changes, createdAt }: { chan
   return { server, devices: state.devices };
 }
 
+/** Spalten, die eine Löschmarkierung ohne Nutzlast auf dem Gerät leert, wie der Adapter der App (`cleared`, #211). */
+const tombstoneCleared: Readonly<Record<string, SeedRow>> = { challenge_requirement: { required_count: null } };
+
 /** Partner-Projektionen, die das Gerät nur als Lesecache führt (#106). */
 const partnerCacheTables: readonly string[] = ['partner_summary', 'partner_daily_goal_status'];
 /** Projektionen, deren Anlage- und Änderungszeit auf dem Gerät ihr Datenstand ist: der Partnercache und der Inselfortschritt (#184). */
@@ -166,7 +169,8 @@ const dataAsOfTables: readonly string[] = [...partnerCacheTables, 'island_progre
  * danach steht der Cursor auf der letzten Position. Wie die Adapter der App:
  *
  * - Eine Fassung übernimmt das Gerät mit allen Spalten des Servers (`applyCanonical`).
- * - Eine Löschmarkierung setzt nur `deleted_at` und Serverversion einer bekannten Zeile (`applyTombstone`).
+ * - Eine Löschmarkierung setzt nur `deleted_at` und Serverversion einer bekannten Zeile (`applyTombstone`); den
+ *   festgeschriebenen Challenge-Anteil leert sie dazu (#211).
  * - Der Partnercache und der Inselfortschritt führen Anlage- und Änderungszeit einer Projektion als ihren
  *   Datenstand. Gelöschte Partnerprojektionen löscht der Cache ganz; die beschreibt `uncoupledState`, hier
  *   sind sie nicht vorgesehen.
@@ -197,7 +201,9 @@ export function pulledBy(state: SeedState, installation: SeedKey, personId: stri
     const known = local.some((row) => row.id === current.id);
     if (entry.operation === 'delete') {
       if (known) {
-        rows[table] = local.map((row) => (row.id === current.id ? { ...row, deleted_at: current.deleted_at ?? null, server_version: current.server_version ?? null } : row));
+        rows[table] = local.map((row) =>
+          row.id === current.id ? { ...row, ...tombstoneCleared[table], deleted_at: current.deleted_at ?? null, server_version: current.server_version ?? null } : row,
+        );
       }
       continue;
     }

@@ -217,8 +217,20 @@ export const seedIds = {
   encouragement: { philippHeute: [id('0055', 1), id('0055', 2), id('0055', 3)] },
   /** Annas offene Einladung in `einladung-nach-entkopplung` (#120). */
   invitation: { annasEinladung: id('0056', 1) },
-  /** Philipps Challenge-Vorschläge in `challenge-vorgeschlagen` und `challenge-verfallen` (#210). */
-  challenge: { philippsVorschlag: id('0057', 1), philippsVerfallenerVorschlag: id('0057', 2) },
+  /**
+   * Philipps Challenge-Vorschläge in `challenge-vorgeschlagen` und `challenge-verfallen` (#210), die aktive Challenge
+   * in `gekoppelt` und die gestarteten Challenges der Szenarien `challenge-aktiv`, `-geschafft`, `-abgelaufen` und
+   * `-beendet` (#211).
+   */
+  challenge: {
+    philippsVorschlag: id('0057', 1),
+    philippsVerfallenerVorschlag: id('0057', 2),
+    gutGetrunken: id('0057', 3),
+    fastGeschafft: id('0057', 4),
+    geschafft: id('0057', 5),
+    abgelaufen: id('0057', 6),
+    beendet: id('0057', 7),
+  },
 } as const;
 
 /**

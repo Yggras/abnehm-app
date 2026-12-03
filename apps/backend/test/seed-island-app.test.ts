@@ -45,7 +45,8 @@ import { notificationSettingEntity } from '../../mobile/src/notifications/notifi
 import { encouragementEntity } from '../../mobile/src/partner/encouragement.ts';
 import { planReaderOf } from '../../mobile/src/plan/plan-reader.ts';
 import { pendingOperations } from '../../mobile/src/sync/outbox.ts';
-import { challengeLocalCommands, challengeSyncEntities, type ChallengeStage } from '../../mobile/src/island/challenges.ts';
+import { challengeLocalCommands, challengeSyncEntities, type ChallengeResult, type ChallengeStage } from '../../mobile/src/island/challenges.ts';
+import { evaluateChallenge } from '../src/island/challenge-outcomes.ts';
 
 // Nachweis für #180: die Szenarien `solo-energie` und `rollenwahl-offen` (Spezifikation 4, Abschnitt 13)
 // auf Postgres und den Geräten, deren Engine, Adapter und Spieldienst auf echtem SQLite (better-sqlite3)
@@ -63,7 +64,15 @@ const registry = createSyncRegistry([
   ...foundationSyncEntities, ...islandSyncEntities, ...challengeSyncEntities, goalVersionEntity, weeklyPlanVersionEntity, dailyGoalEntity, dailyGoalCompletionEntity, energyBookingEntity, waterEntryEntity, weightEntryEntity, nutritionEntryEntity, mealPhotoEntity, ownFoodEntity, foodFavoriteEntity, notificationSettingEntity, encouragementEntity,
 ]);
 
-type Phone = Readonly<{ database: LocalDatabase; game: GameService; stage(): IslandStage; challenges(): ChallengeStage; outbox(): number; sync(): Promise<void> }>;
+type Phone = Readonly<{
+  database: LocalDatabase;
+  game: GameService;
+  stage(): IslandStage;
+  challenges(): ChallengeStage;
+  history(): readonly ChallengeResult[];
+  outbox(): number;
+  sync(): Promise<void>;
+}>;
 
 async function phone(backend: TestBackend, manifest: SeedManifest, key: SeedKey): Promise<Phone> {
   const installation = manifest.installations.find((candidate) => candidate.key === key)!;
@@ -103,11 +112,14 @@ async function phone(backend: TestBackend, manifest: SeedManifest, key: SeedKey)
   cleanups.push(game.observeStage((next) => (stage = next)));
   let challenges: ChallengeStage | null = null;
   cleanups.push(game.observeChallenges((next) => (challenges = next)));
+  let history: readonly ChallengeResult[] = [];
+  cleanups.push(game.observeChallengeHistory((next) => (history = next)));
   return {
     database,
     game,
     stage: () => stage!,
     challenges: () => challenges!,
+    history: () => history,
     outbox: () => database.read((tx) => pendingOperations(tx, 100)).length,
     async sync() {
       expect(await engine.sync()).toEqual({ push: expect.stringMatching(/^(done|nothing_to_do)$/), pull: 'done' });
@@ -144,7 +156,10 @@ async function runSyncSteps(manifest: SeedManifest, { phones }: World) {
   }
 }
 
-describe.each(['solo-energie', 'rollenwahl-offen', 'haelfte-voll', 'challenge-vorgeschlagen', 'challenge-verfallen', 'challenge-passt-nicht', 'momo-schrank'] as const)('Szenario %s', { timeout: 30_000 }, (scenario) => {
+describe.each([
+  'solo-energie', 'rollenwahl-offen', 'haelfte-voll', 'challenge-vorgeschlagen', 'challenge-verfallen', 'challenge-passt-nicht',
+  'challenge-aktiv', 'challenge-geschafft', 'challenge-abgelaufen', 'challenge-beendet', 'momo-schrank',
+] as const)('Szenario %s', { timeout: 30_000 }, (scenario) => {
   const manifest = seedManifests[scenario];
 
   it('stellt Postgres und die Geräte exakt her, wiederholbar; nach den benannten Schritten gilt der Sollzustand', async () => {
@@ -368,6 +383,50 @@ describe('Challenges auf den geseedeten Geräten (#210)', () => {
     await philipp.sync();
     expect(philipp.outbox()).toBe(0);
     expect(philipp.challenges()).toMatchObject({ type: 'frei', unfitToday: ['ernaehrung_im_blick'] });
+  });
+});
+
+// Nachweis für #211: die gestarteten Challenges der Szenarien auf den geseedeten Geräten. Stand und Stufe der laufenden
+// sind die des Servers: Ein Auswerten zur Uhr des Manifests ändert nichts.
+describe('Gestartete Challenges auf den geseedeten Geräten (#211)', { timeout: 30_000 }, () => {
+  async function evaluatedAgain(world: World, manifest: SeedManifest) {
+    const at = new Date(manifest.clock.instant);
+    return world.backend.database.db.transaction(async (tx) => [
+      ...(await evaluateChallenge(tx, EntityId.parse(seedIds.person.philipp), at)),
+      ...(await evaluateChallenge(tx, EntityId.parse(seedIds.person.anna), at)),
+    ]);
+  }
+
+  it('gekoppelt: „Gut getrunken“ läuft; Philipp 4 von 6, Anna 5 von 6, gemeinsam „gut unterwegs“', async () => {
+    const world = await seeded(seedManifests.gekoppelt);
+    const [philipp, anna] = [world.phones['philipp-iphone']!, world.phones['anna-android']!];
+    const challengeId = seedIds.challenge.gutGetrunken;
+    expect(philipp.challenges()).toMatchObject({ type: 'aktiv', challengeId, templateKey: 'gut_getrunken', proposedBySelf: true, ownCount: 4, ownRequired: 6, stage: 'gut_unterwegs', endsAt: '2026-10-17T08:00:00.000Z' });
+    expect(anna.challenges()).toMatchObject({ type: 'aktiv', challengeId, proposedBySelf: false, ownCount: 5, ownRequired: 6, stage: 'gut_unterwegs' });
+    expect(await evaluatedAgain(world, seedManifests.gekoppelt)).toEqual([]);
+  });
+
+  it('challenge-aktiv: Annas Anteil ist voll, Philipp fehlt eines: gemeinsam „fast geschafft“', async () => {
+    const world = await seeded(seedManifests['challenge-aktiv']);
+    const [philipp, anna] = [world.phones['philipp-iphone']!, world.phones['anna-android']!];
+    expect(philipp.challenges()).toMatchObject({ type: 'aktiv', ownCount: 5, ownRequired: 6, stage: 'fast_geschafft' });
+    expect(anna.challenges()).toMatchObject({ type: 'aktiv', ownCount: 6, ownRequired: 6, stage: 'fast_geschafft' });
+    expect(await evaluatedAgain(world, seedManifests['challenge-aktiv'])).toEqual([]);
+  });
+
+  it.each([
+    ['challenge-geschafft', { templateKey: 'gut_getrunken', outcome: 'geschafft', stage: 'geschafft', decoKey: 'trinkbrunnen', endedAt: '2026-10-13T19:20:00.000Z' }],
+    ['challenge-abgelaufen', { templateKey: 'gemeinsam_dranbleiben', outcome: 'abgelaufen', stage: 'fast_geschafft', decoKey: null, endedAt: '2026-10-13T16:00:00.000Z' }],
+    ['challenge-beendet', { templateKey: 'gut_getrunken', outcome: 'beendet', stage: 'gestartet', decoKey: null, endedAt: '2026-10-12T06:00:00.000Z' }],
+  ] as const)('%s: keine Challenge läuft, das Ergebnis steht im Verlauf; jede Person kann wieder vorschlagen', async (scenario, result) => {
+    const { phones } = await seeded(seedManifests[scenario]);
+    for (const phone of Object.values(phones)) {
+      expect(phone.challenges()).toMatchObject({ type: 'frei' });
+      expect(phone.history()).toEqual([expect.objectContaining(result)]);
+      const deko = islandOf(phone).storage.filter((object) => object.origin === 'challenge').map((object) => object.catalogKey);
+      expect(deko).toEqual(result.decoKey === null ? [] : [result.decoKey]);
+    }
+    expect(phones['philipp-iphone']!.game.proposeChallenge('aktive_woche')).toBe('vorgemerkt');
   });
 });
 
