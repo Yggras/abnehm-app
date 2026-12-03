@@ -11,7 +11,8 @@ import { onboardingTexts } from './texts';
 type Action = Readonly<{ label: string; onPress: () => void; disabled?: boolean; loading?: boolean }>;
 
 export type OnboardingFrameProps = {
-  step: OnboardingFlowStep;
+  /** Schritt des Onboardings für „Schritt x von 11“; ohne, etwa auf dem Anmeldebildschirm, kein Fortschritt. */
+  step?: OnboardingFlowStep;
   /** Überschrift des Schritts. */
   title: string;
   /** Zurück zum vorigen Schritt; ohne, etwa in Schritt 1, gibt es kein Zurück. System-Zurück folgt ihm. */
@@ -40,10 +41,11 @@ function useKeyboardVisible(): boolean {
  * Rahmen aller elf Onboarding-Schritte (Spezifikation 1, Abschnitt 9): oben Zurück und Fortschritt
  * „Schritt x von 11“, darunter Überschrift und Inhalt, unten die Hauptaktion. Die Hauptaktion bleibt
  * über der Tastatur sichtbar; die Nebenaktion weicht dann, damit auf dem iPhone SE noch die Felder
- * Platz haben. Der Inhalt scrollt, auch bei Schriftfaktor 2,0.
+ * Platz haben. Der Inhalt scrollt, auch bei Schriftfaktor 2,0. Ohne `step` trägt derselbe Rahmen die
+ * Anmeldung außerhalb des Onboardings (#140), dann ohne Fortschritt.
  */
 export function OnboardingFrame({ step, title, onBack, primary, secondary, children }: OnboardingFrameProps) {
-  const number = stepNumber(step);
+  const number = step === undefined ? null : stepNumber(step);
   const keyboardVisible = useKeyboardVisible();
   const shownSecondary = keyboardVisible ? undefined : secondary;
   useEffect(() => {
@@ -64,9 +66,9 @@ export function OnboardingFrame({ step, title, onBack, primary, secondary, child
         Gewichtsfeld unter ihr. Mit `padding` stehen beide darüber.
       */}
       <KeyboardAvoidingView behavior="padding" style={styles.screen}>
-        <View style={styles.bar}>
+        {onBack === undefined && number === null ? null : <View style={styles.bar}>
           {onBack === undefined ? null : <IconButton icon="back" accessibilityLabel={shellTexts.back} onPress={onBack} />}
-          <View style={styles.progress}>
+          {number === null ? null : <View style={styles.progress}>
             <Text variant="label" tone="inkMuted" accessible={false} importantForAccessibility="no">
               {onboardingTexts.progress(number, stepCount)}
             </Text>
@@ -77,8 +79,8 @@ export function OnboardingFrame({ step, title, onBack, primary, secondary, child
               valueText={onboardingTexts.progress(number, stepCount)}
               legend={false}
             />
-          </View>
-        </View>
+          </View>}
+        </View>}
         <ScrollView testID={screenScrollId} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <Text variant="display" accessibilityRole="header">
             {title}
