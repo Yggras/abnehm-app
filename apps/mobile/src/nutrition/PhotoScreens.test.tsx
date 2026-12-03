@@ -257,7 +257,8 @@ describe('KI-Foto: Fehlertexte mit Lösungsweg (#163)', () => {
     [
       'photo_analysis_limit_reached',
       { type: 'rejected', code: 'photo_analysis_limit_reached' },
-      'Für heute sind alle Fotoanalysen verbraucht. Morgen geht es wieder; bis dahin such das Essen oder leg es selbst an.',
+      // Tageslimit oder noch laufende Analyse: derselbe Code des Servers.
+      'Gerade läuft noch eine Analyse, oder für heute sind alle verbraucht. Versuch es gleich noch einmal, sonst morgen; bis dahin such das Essen oder leg es selbst an.',
       'neutral',
     ],
     [

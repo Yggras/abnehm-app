@@ -27,11 +27,11 @@ export function CameraDenied({
   return (
     <View style={styles.denied}>
       <Text>{permission.canAskAgain ? hint : denied}</Text>
-      {permission.canAskAgain ? <Button label={nutritionTexts.barcode.allowCamera} block onPress={onRequest} /> : null}
+      {permission.canAskAgain ? <Button label={nutritionTexts.camera.allowCamera} block onPress={onRequest} /> : null}
       {/* Bei jeder Ablehnung führt ein Weg zu den Systemeinstellungen, auch wenn das System noch einmal fragen dürfte. */}
       <Button
         variant={permission.canAskAgain ? 'text' : 'primary'}
-        label={nutritionTexts.barcode.openSettings}
+        label={nutritionTexts.camera.openSettings}
         icon="gear"
         block
         onPress={() => void notifications.openSettings()}

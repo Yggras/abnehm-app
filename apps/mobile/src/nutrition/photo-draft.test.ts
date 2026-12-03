@@ -8,6 +8,7 @@ import {
   componentTotals,
   confirmationComponents,
   draftTotals,
+  isPhotoDraftExpired,
   photoDraftOf,
   removeComponent,
   renameComponent,
@@ -123,6 +124,12 @@ describe('Fotoentwurf (#163)', () => {
     expect(names(added)).toEqual(['Bratkartoffeln', 'Spiegelei', 'Apfelschorle', 'Orangensaft']);
     expect(new Set(added.components.map(({ key }) => key)).size).toBe(4);
     expect(draftTotals(added).milliKcal).toBe(548_500);
+  });
+
+  it('ab expiresAt nimmt der Server den Entwurf nicht mehr an', () => {
+    const draft = photoDraftOf(analysis);
+    expect(isPhotoDraftExpired(draft, Instant.parse('2026-10-15T10:23:59.999Z'))).toBe(false);
+    expect(isPhotoDraftExpired(draft, Instant.parse('2026-10-15T10:24:00.000Z'))).toBe(true);
   });
 
   it('liefert die Bestandteile für „Mahlzeit hinzufügen“: KI ohne Referenz, Ersatz mit Referenz', () => {

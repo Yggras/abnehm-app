@@ -9,7 +9,7 @@ import {
   type PortionConversion,
 } from '@abnehm/contracts/nutrition';
 
-import { parseDecimalMilli } from './amount-input';
+import { baseDisplayMilli, parseDecimalMilli } from './amount-input';
 import type { OffProduct } from './food-product-source';
 import { conversionFields, type ConversionUnit, type OwnFoodField, type OwnFoodProblem } from './own-food-fields';
 import { milliText } from './texts';
@@ -149,7 +149,7 @@ export function checkPortionDraft(unit: ConversionUnit, baseUnit: BaseUnit, draf
 
 /** Eine Basismenge (mg bzw. ml) als Formulartext in g bzw. ml. */
 function baseAmountText(baseUnit: BaseUnit, amount: number): string {
-  return milliText(baseUnit === 'g' ? amount : amount * 1_000);
+  return milliText(baseDisplayMilli(baseUnit, amount));
 }
 
 /** Menge in g bzw. ml als Basismenge (mg bzw. ml): größer 0 und höchstens 5 kg bzw. 5 l, ml ganzzahlig. */

@@ -49,7 +49,8 @@ function failureOf(state: FlowState<PhotoAnalysisResult, PhotoAnalysisErrorCode>
   }
 }
 
-const byPhoto = (photo: CapturedPhoto) => photo.uri;
+/** Schlüssel des Online-Ablaufs: jedes Foto ist eine eigene Analyse. */
+const photoFlowKey = (photo: CapturedPhoto) => photo.uri;
 
 export function PhotoCapture({
   nutrition,
@@ -80,7 +81,7 @@ export function PhotoCapture({
 }) {
   const { showMessage } = useMessageHost();
   const [step, setStep] = useState<'kamera' | 'analyse'>(testPhoto === null ? 'kamera' : 'analyse');
-  const analysis = useOnlineFlow((photo: CapturedPhoto) => nutrition.analyzePhoto(photo), byPhoto);
+  const analysis = useOnlineFlow((photo: CapturedPhoto) => nutrition.analyzePhoto(photo), photoFlowKey);
   const { start } = analysis;
   const result = analysis.state.type === 'ok' ? analysis.state.value : null;
   // Änderungen der Person am Entwurf; bis zur ersten gilt der Entwurf der Analyse.
@@ -130,7 +131,7 @@ export function PhotoCapture({
         onChange={setEdited}
         meal={meal}
         target={target}
-        nutrition={nutrition}
+        prefillAmount={nutrition.prefillAmount}
         search={search}
         onConfirm={() => {
           let values;

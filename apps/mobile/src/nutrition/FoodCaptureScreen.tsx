@@ -1,6 +1,6 @@
 import type { LocalDate, MealKey } from '@abnehm/contracts/base';
 import { foodRefKey, foodValuesOf, sameFoodValues, type CaptureMethod, type DisplayUnit, type FoodValues } from '@abnehm/contracts/nutrition';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { useClock } from '../clock/clock-context';
@@ -27,6 +27,7 @@ import { SearchHits } from './SearchHits';
 import type { QuickFood, QuickFoods } from './quick-foods';
 import { amountText, captureTargetText, nutritionTexts } from './texts';
 import { useLocalToday } from './use-day-log';
+import { useNutritionOnline } from './use-online';
 
 // Hinzufügen-Bildschirm (Spezifikation 2, Abschnitt 6) für die Route `capture.food`: feste Plätze in
 // der Reihenfolge Suche, „Barcode scannen“, „Foto aufnehmen“, Mahlzeitenfavoriten, „Zuletzt verwendet“,
@@ -123,7 +124,7 @@ function AddSlots({
   // Kamera, Analyse und Fotoentwurf (#163); ohne Netz ist „Foto aufnehmen“ deaktiviert. In Test-Artefakten
   // ersetzt ein per Link `foto?aufnahme=testbild` hinterlegtes Testfoto die Kamera, gelesen beim Tippen.
   const [photo, setPhoto] = useState<{ testPhoto: (() => Promise<CapturedPhoto>) | null } | null>(null);
-  const online = useOnline(nutrition);
+  const online = useNutritionOnline(nutrition);
   // Jede Änderung an einem eigenen Lebensmittel zählt hoch; danach liest die Suche neu.
   const [ownFoodChanges, setOwnFoodChanges] = useState(0);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `ownFoodChanges` löst das erneute Lesen aus.
@@ -445,13 +446,6 @@ function QuickList({
       ) : null}
     </View>
   );
-}
-
-/** Ob das Gerät Internet hat, laut Ernährungsmodul; `null`, solange der Stand unbekannt ist. */
-function useOnline(nutrition: Nutrition): boolean | null {
-  const [online, setOnline] = useState<boolean | null>(null);
-  useEffect(() => nutrition.observeOnline(setOnline), [nutrition]);
-  return online;
 }
 
 function CaptureSkeleton() {

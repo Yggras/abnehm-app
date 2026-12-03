@@ -48,7 +48,7 @@ export type MealPhotoAnalysis = Readonly<{
   discard(draftId: EntityId): Promise<void>;
 }>;
 
-/** Zeitüberschreitung der Analyse (Spezifikation 2, Abschnitt 8; Designwert, nicht belegt). */
+/** Zeitüberschreitung der Analyse: 60 s laut Spezifikation 2, Abschnitt 8, die sie selbst als Designwert ohne Beleg führt („Further Notes“). */
 export const photoAnalysisTimeoutMs = 60_000;
 
 /** Längste Wartezeit beim Verwerfen; danach bleibt der Entwurf dem Aufräumjob (Designwert, nicht belegt). */

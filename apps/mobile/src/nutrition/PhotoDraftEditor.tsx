@@ -12,6 +12,7 @@ import {
   addComponent,
   changeAmount,
   componentTotals,
+  isPhotoDraftExpired,
   draftTotals,
   removeComponent,
   renameComponent,
@@ -38,7 +39,7 @@ export function PhotoDraftEditor({
   onChange,
   meal,
   target,
-  nutrition,
+  prefillAmount,
   search,
   onConfirm,
   onDiscard,
@@ -48,7 +49,8 @@ export function PhotoDraftEditor({
   meal: MealKey;
   /** Mahlzeit und Tag, wie sie der Hinzufügen-Bildschirm nennt; das Sheet eines Bestandteils wiederholt sie. */
   target: string;
-  nutrition: Nutrition;
+  /** Vorbelegung eines Suchergebnisses, wenn seine Einheit nicht zur Schätzung passt (`Nutrition.prefillAmount`). */
+  prefillAmount: Nutrition['prefillAmount'];
   search: FoodSearch;
   onConfirm: () => void;
   onDiscard: () => void;
@@ -59,7 +61,7 @@ export function PhotoDraftEditor({
   const totals = draftTotals(draft);
   const kcal = roundKcal(totals.milliKcal);
   // Abgelaufen nimmt der Server den Entwurf nicht mehr an; die Einträge entstehen dann ohne Foto (`photo_draft_expired`).
-  const expired = Date.parse(clock.read().instant) >= Date.parse(draft.expiresAt);
+  const expired = isPhotoDraftExpired(draft, clock.read().instant);
   const opened = draft.components.find((component) => component.key === open) ?? null;
   const full = draft.components.length >= photoMealMaxEntries;
 
@@ -67,7 +69,7 @@ export function PhotoDraftEditor({
   const choose = (hit: FoodSearchHit) => {
     if (picker === null) return;
     const choice = { ref: hit.ref, snapshot: hit.snapshot };
-    const prefill = hit.prefill ?? nutrition.prefillAmount(hit.ref, hit.snapshot);
+    const prefill = hit.prefill ?? prefillAmount(hit.ref, hit.snapshot);
     if (picker.type === 'ersetzen') {
       onChange(replaceComponent(draft, picker.key, choice, prefill));
       setOpen(picker.key);

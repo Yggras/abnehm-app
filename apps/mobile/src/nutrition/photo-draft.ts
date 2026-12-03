@@ -10,6 +10,7 @@ import {
   type PhotoAnalysisResult,
 } from '@abnehm/contracts/nutrition';
 
+import { baseDisplayMilli } from './amount-input';
 import type { AmountPrefill } from './amount-prefill';
 import type { PhotoMealComponent } from './meal-photos';
 
@@ -34,11 +35,6 @@ export type PhotoDraft = Readonly<{
 /** Ein Lebensmittel aus der Suche: Referenz und aktuelle Fassung. */
 export type DraftChoice = Readonly<{ ref: FoodRef; snapshot: NutritionSnapshot }>;
 
-/** Anzeigemenge in Tausendsteln der Basiseinheit zu einer Basismenge: mg sind Tausendstel g, ml ganze ml. */
-function baseDisplayMilli(snapshot: Pick<NutritionSnapshot, 'baseUnit'>, baseAmount: number): number {
-  return snapshot.baseUnit === 'g' ? baseAmount : baseAmount * 1_000;
-}
-
 /** Der Entwurf zu einer Fotoanalyse: jeder Bestandteil als KI-Schätzung mit der geschätzten Menge in g bzw. ml. */
 export function photoDraftOf(result: PhotoAnalysisResult): PhotoDraft {
   return {
@@ -49,7 +45,7 @@ export function photoDraftOf(result: PhotoAnalysisResult): PhotoDraft {
       foodRef: null,
       snapshot: photoDraftSnapshot(component),
       displayUnit: component.baseUnit,
-      displayAmountMilli: baseDisplayMilli(component, component.baseAmount),
+      displayAmountMilli: baseDisplayMilli(component.baseUnit, component.baseAmount),
     })),
     nextKey: result.components.length,
   };
@@ -57,6 +53,14 @@ export function photoDraftOf(result: PhotoAnalysisResult): PhotoDraft {
 
 function update(draft: PhotoDraft, key: string, change: (component: DraftComponent) => DraftComponent): PhotoDraft {
   return { ...draft, components: draft.components.map((component) => (component.key === key ? change(component) : component)) };
+}
+
+/**
+ * Ob der Server den Entwurf zu diesem Zeitpunkt nicht mehr annimmt (`photo_draft_expired`): Die Mahlzeit entsteht
+ * dann ohne Foto. Den Zeitpunkt liest der Aufrufer von der Uhr.
+ */
+export function isPhotoDraftExpired(draft: Pick<PhotoDraft, 'expiresAt'>, now: Instant): boolean {
+  return Date.parse(now) >= Date.parse(draft.expiresAt);
 }
 
 /** Benennt einen Bestandteil um; Werte und Referenz bleiben. Den Namen prüft das Eingabefeld. */
@@ -82,7 +86,7 @@ export function replaceComponent(draft: PhotoDraft, key: string, choice: DraftCh
     const current = entryAmount(component.snapshot, component.displayUnit, component.displayAmountMilli);
     const kept =
       current.type === 'menge' && component.snapshot.baseUnit === choice.snapshot.baseUnit
-        ? { displayUnit: choice.snapshot.baseUnit, displayAmountMilli: baseDisplayMilli(choice.snapshot, current.amount.baseAmount) }
+        ? { displayUnit: choice.snapshot.baseUnit, displayAmountMilli: baseDisplayMilli(choice.snapshot.baseUnit, current.amount.baseAmount) }
         : prefill;
     return { key, foodRef: choice.ref, snapshot: choice.snapshot, ...kept };
   });

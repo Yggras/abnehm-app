@@ -218,6 +218,9 @@ export function conversionProblemText(unit: ConversionUnit, problem: OwnFoodProb
   return ownFoodProblemText(conversionFields[unit].amount, problem, baseUnit);
 }
 
+/** Grund und Weg, wenn die Fotoanalyse kein Netz hat (#35); als Unterzeile von „Foto aufnehmen“ und als Hinweis. */
+const needsInternet = 'Braucht Internet. Such das Essen oder leg es selbst an.';
+
 export const nutritionTexts = {
   log: 'Protokoll',
   capture: 'Essen',
@@ -320,15 +323,18 @@ export const nutritionTexts = {
     unitName: (unit: ConversionUnit) => conversionTexts[unit].name,
     back: 'Zurück',
   },
+  /** Kamerafreigabe in Scanner und Fotoaufnahme (`CameraDenied`). */
+  camera: {
+    allowCamera: 'Kamera erlauben',
+    openSettings: 'Einstellungen öffnen',
+  },
   /** Barcode-Scan und seine Folgezustände (Spezifikation 2, Abschnitt 5; #160). */
   barcode: {
     title: 'Barcode scannen',
     hint: 'Halte den Barcode in den Rahmen. Der Scan startet von selbst.',
     camera: 'Kamerabild zum Scannen',
     permissionHint: 'Zum Scannen braucht die App die Kamera. Bilder werden nicht gespeichert.',
-    allowCamera: 'Kamera erlauben',
     denied: 'Die Kamera ist für die App ausgeschaltet. Erlaube sie in den Einstellungen oder such das Lebensmittel.',
-    openSettings: 'Einstellungen öffnen',
     cameraFailed: 'Die Kamera lässt sich gerade nicht starten. Such das Lebensmittel oder leg es selbst an.',
     resolving: 'Produkt wird gesucht …',
     barcode: (code: string) => `Barcode ${code}`,
@@ -348,7 +354,7 @@ export const nutritionTexts = {
   /** KI-Fotoerfassung: Kamera, Analyse und Fotoentwurf (Spezifikation 2, Abschnitt 8; #163). */
   photoCapture: {
     /** Grund und Weg, wenn „Foto aufnehmen“ ohne Netz deaktiviert ist (#35). */
-    needsInternet: 'Braucht Internet. Such das Essen oder leg es selbst an.',
+    needsInternet,
     camera: 'Kamerabild für das Foto',
     hint: 'Fotografier den Teller von oben, mit allem darauf.',
     shutter: 'Auslösen',
@@ -370,10 +376,12 @@ export const nutritionTexts = {
       photo_invalid_image: 'Das Foto ließ sich nicht verarbeiten. Nimm es noch einmal auf oder such das Essen.',
       photo_no_food_detected: 'Auf dem Foto ist kein Essen zu erkennen. Fotografier den Teller von oben oder such das Essen.',
       photo_analysis_failed: 'Die Analyse hat nicht geklappt. Nimm ein neues Foto auf oder such das Essen.',
-      photo_analysis_limit_reached: 'Für heute sind alle Fotoanalysen verbraucht. Morgen geht es wieder; bis dahin such das Essen oder leg es selbst an.',
+      /** Derselbe Code für das Tageslimit und eine noch laufende Analyse (`analysis-limiter.ts` im Backend). */
+      photo_analysis_limit_reached:
+        'Gerade läuft noch eine Analyse, oder für heute sind alle verbraucht. Versuch es gleich noch einmal, sonst morgen; bis dahin such das Essen oder leg es selbst an.',
       photo_analysis_unavailable: 'Die Analyse ist gerade nicht erreichbar. Versuch es gleich mit einem neuen Foto oder such das Essen.',
       photo_draft_expired: 'Der Entwurf ist abgelaufen. Die Mahlzeit wird ohne Foto gespeichert.',
-      offline: 'Braucht Internet. Such das Essen oder leg es selbst an.',
+      offline: needsInternet,
       failed: 'Das hat nicht geklappt. Nimm ein neues Foto auf oder such das Essen.',
     },
     draft: {
