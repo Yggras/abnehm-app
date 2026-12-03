@@ -33,6 +33,10 @@ name: KI-Schätzung prüfen, korrigieren und als Mahlzeit hinzufügen
 - retry:
     maxRetries: 2
     commands:
+      - scrollUntilVisible:
+          element: "Abendessen hinzufügen"
+          direction: DOWN
+          centerElement: true
       - tapOn: "Abendessen hinzufügen"
       - extendedWaitUntil:
           visible: "Foto aufnehmen"
@@ -164,6 +168,10 @@ name: KI-Schätzung prüfen, korrigieren und als Mahlzeit hinzufügen
       - extendedWaitUntil:
           visible: "Abendessen hinzufügen"
           timeout: 10000
+- scrollUntilVisible:
+    element: "Abendessen hinzufügen"
+    direction: DOWN
+    centerElement: true
 - tapOn: "Abendessen hinzufügen"
 - extendedWaitUntil:
     visible: "Braucht Internet. Such das Essen oder leg es selbst an."
