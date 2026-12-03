@@ -1,9 +1,9 @@
 import type { LocalDate } from '@abnehm/contracts/base';
-import type { MomoAppearance } from '@abnehm/contracts/island';
+import type { CommonStage, MomoAppearance } from '@abnehm/contracts/island';
 import { fieldKey, type ArtKey, type FieldKind, type Season } from '@abnehm/game-rules/catalog';
 
 import { opacity, size, type ColorToken } from '../design';
-import { artOf } from './art';
+import { artOf, scaffoldArt } from './art';
 
 // Szenenmodell der Inselansicht (Spezifikation 4, Abschnitt 7): eine reine Funktion von Inselzustand,
 // betrachtender Person, Modus, lokaler Uhrzeit und Zoom auf eine geordnete Zeichenliste. Der
@@ -25,12 +25,22 @@ export type SceneObject = Readonly<{ id: string; fieldKey: string; art: ArtKey; 
 /** Ein noch gesperrtes Gebiet mit seinen Rasterzellen; es liegt unter Nebel. */
 export type FogArea = Readonly<{ area: string; cells: readonly Cell[] }>;
 
+/** Ein Wahrzeichen auf seinem Bauplatz; `size` wächst mit jedem fertigen Ausbau ab 1 (#208). */
+export type SceneLandmark = Readonly<{ site: string; art: ArtKey; size: number }>;
+
+/** Gerüst des aktiven Gemeinschaftsprojekts auf seinem Bauplatz; es wächst mit der gemeinsamen Stufe (#208). */
+export type SceneScaffold = Readonly<{ site: string; stage: CommonStage }>;
+
 /** Inselzustand, wie ihn die Inselansicht zeichnet. */
 export type IslandSceneInput = Readonly<{
   fields: readonly SceneField[];
   fog: readonly FogArea[];
   objects: readonly SceneObject[];
   momo: MomoAppearance;
+  /** Wahrzeichen der fertigen Gemeinschaftsprojekte (#208). */
+  landmarks: readonly SceneLandmark[];
+  /** Gerüst des aktiven Projekts; `null`, wenn der Katalog der App seinen Bauplatz nicht kennt. */
+  scaffold: SceneScaffold | null;
 }>;
 
 /** Lokale Uhrzeit der betrachtenden Person: Tag und Minute des Tages aus einer Ablesung der Uhr (`minutesOfDay`). */
@@ -58,6 +68,11 @@ export type IslandSceneRequest = Readonly<{
   selectedField?: string | null;
   /** Das eben gebaute Objekt; es erscheint mit Feder (#192). */
   appearing?: string | null;
+  /**
+   * Verwandlungsszene (#204): Momo blendet von `from` in die aktuelle Form über, danach zieht der Nebel über den
+   * eben freigeschalteten Gebieten `lifting` ab. Deren Felder stehen schon in `island.fields`.
+   */
+  transformation?: Readonly<{ from: MomoAppearance; lifting: readonly FogArea[] }> | null;
 }>;
 
 /** Färbung eines Felds in der Bereichsansicht. */
@@ -77,8 +92,14 @@ export type SceneItem =
   | Readonly<{ layer: 'felder'; type: 'feld'; field: string; polygon: Polygon; tone: ColorToken; tint: AreaTint | null }>
   /** `at` ist die Mitte des Felds; dort steht das Objekt mittig (Design-System › Insel). `appearing`: eben gebaut. */
   | Readonly<{ layer: 'objekte'; type: 'objekt'; id: string; field: string; at: Point; art: ArtKey; appearing: boolean }>
-  | Readonly<{ layer: 'objekte'; type: 'momo'; field: string; at: Point; appearance: MomoAppearance }>
-  | Readonly<{ layer: 'nebel'; type: 'nebel'; area: string; cells: readonly Polygon[]; tone: ColorToken; opacity: number }>
+  /** Wahrzeichen eines fertigen Projekts mittig auf seinem Bauplatz; `size` wächst je Ausbau, gezeichnet von `landmarkDrawing` (#208). */
+  | Readonly<{ layer: 'objekte'; type: 'wahrzeichen'; field: string; at: Point; art: ArtKey; size: number }>
+  /** Gerüst des aktiven Projekts; `art` ist die Grafik seiner gemeinsamen Stufe (#208). */
+  | Readonly<{ layer: 'objekte'; type: 'geruest'; field: string; at: Point; art: ArtKey }>
+  /** `from`: die alte Form während der Verwandlung (#204), sonst `null`. */
+  | Readonly<{ layer: 'objekte'; type: 'momo'; field: string; at: Point; appearance: MomoAppearance; from: MomoAppearance | null }>
+  /** `lifting`: Nebel über einem eben freigeschalteten Gebiet, der nach der Verwandlung abzieht (#204). */
+  | Readonly<{ layer: 'nebel'; type: 'nebel'; area: string; cells: readonly Polygon[]; tone: ColorToken; opacity: number; lifting: boolean }>
   /** Blatt, das mit `phase` (0–1) über der Insel schwebt, im Laub der Jahreszeit; bei reduzierter Bewegung still. */
   | Readonly<{ layer: 'overlays'; type: 'partikel'; at: Point; phase: number; tone: ColorToken }>
   | Readonly<{ layer: 'overlays'; type: 'abend'; tone: ColorToken; opacity: number }>
@@ -106,6 +127,8 @@ export type IslandScene = Readonly<{
   foliage: ColorToken;
   /** Mitte der Lichtung: Momos Platz, auf den die Ansicht startet. */
   focus: Point;
+  /** Mitte der eben freigeschalteten Gebiete während der Verwandlung; dorthin schwenkt die Ansicht (#204). */
+  reveal: Point | null;
   /** Ausdehnung aller Felder samt Erdschicht. */
   bounds: Rect;
   /** Umkehrabbildung derselben Projektion: was ein Punkt der Szene trifft, `null` im Wasser. */
@@ -123,7 +146,7 @@ const selectionOpacity = 0.5;
 /** Eine Zelle mit Land: ein Feld der Insel oder ein Stück eines gesperrten Gebiets. */
 type Ground = Cell & Readonly<{ key: string; field: SceneField | null; fogArea: string | null }>;
 
-export function islandScene({ island, viewerPersonId, mode, localTime, zoom, selectedField = null, appearing = null }: IslandSceneRequest): IslandScene {
+export function islandScene({ island, viewerPersonId, mode, localTime, zoom, selectedField = null, appearing = null, transformation = null }: IslandSceneRequest): IslandScene {
   const project = projection(zoom);
   const season = seasonOf(localTime.localDate);
   const daytime = daytimeOf(localTime.minutesOfDay);
@@ -187,23 +210,37 @@ export function islandScene({ island, viewerPersonId, mode, localTime, zoom, sel
     const item: SceneItem = { layer: 'objekte', type: 'objekt', id: object.id, field: field.key, at: project.center(field), art: object.art, appearing: object.id === appearing };
     return [{ cell: field, item }];
   });
+  // Wahrzeichen vor ihrem Gerüst: Beim Ausbau steht das Gerüst um das vorhandene Wahrzeichen (#208).
+  for (const landmark of island.landmarks) {
+    const field = fieldsByKey.get(landmark.site);
+    if (field === undefined) continue;
+    standing.push({ cell: field, item: { layer: 'objekte', type: 'wahrzeichen', field: field.key, at: project.center(field), art: landmark.art, size: landmark.size } });
+  }
+  const scaffoldField = island.scaffold === null ? undefined : fieldsByKey.get(island.scaffold.site);
+  if (scaffoldField !== undefined && island.scaffold !== null) {
+    standing.push({ cell: scaffoldField, item: { layer: 'objekte', type: 'geruest', field: scaffoldField.key, at: project.center(scaffoldField), art: scaffoldArt(island.scaffold.stage) } });
+  }
   if (place !== null) {
     const { field } = place;
-    standing.push({ cell: field, item: { layer: 'objekte', type: 'momo', field: field.key, at: project.center(field), appearance: island.momo } });
+    standing.push({
+      cell: field,
+      item: { layer: 'objekte', type: 'momo', field: field.key, at: project.center(field), appearance: island.momo, from: transformation?.from ?? null },
+    });
   }
   standing.sort((a, b) => depth(a.cell) - depth(b.cell) || a.cell.x - b.cell.x);
 
-  const fog = island.fog.map(
-    ({ area, cells }): SceneItem => ({
-      layer: 'nebel',
-      type: 'nebel',
-      area,
-      cells: cells.map((cell) => project.diamond(cell)),
-      // „Weiß mit opacity-fog“ (Design-System › Insel); das Weiß der App ist `surface-card`.
-      tone: 'surfaceCard',
-      opacity: opacity.fog,
-    }),
-  );
+  const fogOf = (lifting: boolean) => ({ area, cells }: FogArea): SceneItem => ({
+    layer: 'nebel',
+    type: 'nebel',
+    area,
+    cells: cells.map((cell) => project.diamond(cell)),
+    // „Weiß mit opacity-fog“ (Design-System › Insel); das Weiß der App ist `surface-card`.
+    tone: 'surfaceCard',
+    opacity: opacity.fog,
+    lifting,
+  });
+  const lifting = transformation?.lifting ?? [];
+  const fog = [...island.fog.map(fogOf(false)), ...lifting.map(fogOf(true))];
 
   const foliage: ColorToken = season === 'herbst' ? 'islandFoliageAutumn' : 'islandFoliage';
   const fields = island.fields;
@@ -248,6 +285,7 @@ export function islandScene({ island, viewerPersonId, mode, localTime, zoom, sel
     daytime,
     foliage,
     focus: place === null ? { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 } : project.point(place.middle),
+    reveal: lifting.length === 0 ? null : centerOf(boundsOf(lifting.flatMap(({ cells }) => cells.map((cell) => project.diamond(cell))))),
     bounds,
     items: [...water, ...sides, ...fieldItems, ...standing.map(({ item }) => item), ...fog, ...particles, ...evening, ...buildable, ...selection],
     hitAt(point) {
@@ -261,14 +299,16 @@ export function islandScene({ island, viewerPersonId, mode, localTime, zoom, sel
 }
 
 /**
- * Momos Trefferfläche bei Zoom 1: ein Quadrat von 44 × 44 dp um die Figur, die mittig 12 dp über der
- * Feldmitte steht (Vorzeichnung in `IslandArt.tsx`: von 28 dp darüber bis 4 dp darunter). 44 × 44 pt ist
- * laut Apple HIG die Standardgröße von Bedienelementen auf iOS, das Minimum 28 × 28 pt
+ * Momos Trefferfläche bei Zoom 1: ein Rechteck von 44 × 46 dp um die Figur, deren Mitte 19 dp über der
+ * Feldmitte liegt. Das Momo-Rig steht dort in einem Rahmen von 40 dp mit dem Bodenpunkt auf der
+ * Feldmitte (`IslandArt.tsx`, #187); Kopf, Krone und Strohhütchen reichen bis etwa 40 dp darüber, das
+ * Rechteck von 42 dp darüber bis 4 dp darunter. 44 × 44 pt ist laut Apple HIG die Standardgröße von
+ * Bedienelementen auf iOS, das Minimum 28 × 28 pt
  * (https://developer.apple.com/design/human-interface-guidelines/accessibility, „Mobility“).
  * Vorher deckte die Fläche nur die Figur ab; ein Tipp an Momos Kopfkante traf im Android-Emulator das Feld
  * dahinter (Impeccable-Kritik zu #184).
  */
-const momoHit = { lift: 12, half: 22 } as const;
+const momoHit = { lift: 19, halfWidth: 22, halfHeight: 23 } as const;
 
 /** Isometrische Projektion 2:1: Feld `island-tile` breit und halb so hoch, jeweils mal Zoom. */
 function projection(zoom: number) {
@@ -284,7 +324,7 @@ function projection(zoom: number) {
     onMomo(cell: Cell, point: Point): boolean {
       const { x, y } = top(cell);
       const figure = { x, y: y + halfHeight - momoHit.lift * zoom };
-      return Math.abs(point.x - figure.x) <= momoHit.half * zoom && Math.abs(point.y - figure.y) <= momoHit.half * zoom;
+      return Math.abs(point.x - figure.x) <= momoHit.halfWidth * zoom && Math.abs(point.y - figure.y) <= momoHit.halfHeight * zoom;
     },
     /** Raute eines Felds im Uhrzeigersinn ab der oberen Ecke. */
     diamond(cell: Cell): Polygon {
@@ -333,6 +373,10 @@ function wavePoints(bounds: Rect, margin: number): Point[] {
     const angle = ((index + 0.5) / waveCount) * 2 * Math.PI;
     return { x: center.x + radius.x * Math.cos(angle), y: center.y + radius.y * Math.sin(angle) };
   });
+}
+
+function centerOf(rect: Rect): Point {
+  return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
 }
 
 function boundsOf(polygons: readonly Polygon[]): Rect {

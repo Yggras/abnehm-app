@@ -82,6 +82,35 @@ const backendTypesOnly = {
   message: 'Die App nutzt vom Backend nur Typen (Hono RPC), nie Laufzeitcode.',
 };
 
+/** Importgrenze eines Partner-Projectors, der nur die Tabellen `ownTables` seines Bereichs lesen darf. */
+function projectorBoundary(file, ownTables) {
+  return {
+    files: [file],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            testOnlyClock,
+            testOnlyFixtures,
+            testOnlySeeds,
+            noDevelopmentBackend,
+            {
+              group: ['../db/schema/index.ts'],
+              allowImportNames: ownTables,
+              message: 'Ein Projector liest nur die Tabellen seines Bereichs, keine fremden Bereichstabellen.',
+            },
+            {
+              regex: '^\\.\\.?/(?!db/schema/index\\.ts$|partner-projections/projector\\.ts$)',
+              message: 'Ein Projector bekommt fremde Module als Reader-Port injiziert, statt sie zu importieren.',
+            },
+          ],
+        },
+      ],
+    },
+  };
+}
+
 export default defineConfig([
   globalIgnores([
     '**/node_modules/',
@@ -144,6 +173,10 @@ export default defineConfig([
     files: ['apps/backend/src/**'],
     rules: { 'no-restricted-imports': ['error', { patterns: [testOnlyClock, testOnlyFixtures, testOnlySeeds, noDevelopmentBackend] }] },
   },
+  // Partner-Projectors (Spezifikation 0, Abschnitt 5): nur die Tabellen ihres Bereichs und der Projector-Vertrag;
+  // alles andere, etwa der `PlanReader`, kommt als injizierter Reader-Port. Tracker seit #181, Ernährung seit #167.
+  projectorBoundary('apps/backend/src/trackers/partner-summaries.ts', ['sportEntry', 'waterEntry', 'weightEntry']),
+  projectorBoundary('apps/backend/src/nutrition/partner-summary.ts', ['nutritionEntry']),
   {
     // Development-Backend (#112): darf die Seed-Manifeste nutzen, aber weder Testuhr noch Vertrags-Fixtures.
     files: ['apps/backend/dev/**'],
@@ -257,8 +290,9 @@ export default defineConfig([
               'apps/mobile/src/local-db/expo-connection.ts',
               'apps/mobile/src/local-db/migrate.ts',
               'apps/mobile/src/local-db/CatalogProvider.tsx',
+              'apps/mobile/src/local-db/installation-memory.ts',
             ],
-            message: 'Die lokale Datenbank läuft über `LocalDatabases`, Kataloge über `CatalogProvider` aus apps/mobile/src/local-db/.',
+            message: 'Die lokale Datenbank läuft über `LocalDatabases`, Kataloge über `CatalogProvider`, der Installationsspeicher über `installationMemory` aus apps/mobile/src/local-db/.',
           },
           {
             modules: ['better-sqlite3', 'drizzle-orm/better-sqlite3'],
@@ -272,6 +306,13 @@ export default defineConfig([
             message: 'Online-Abläufe laufen über die Hooks aus apps/mobile/src/online/.',
           },
           {
+            // Spezifikation 2, Abschnitt 8 (#163): Verkleinern und Löschen des Fotos nur im Geräte-Adapter der
+            // Fotoanalyse; das Testfoto der Testfähigkeiten schreibt seine Datei ebenfalls in den Cache.
+            modules: ['expo-image-manipulator', 'expo-file-system'],
+            allowedIn: ['apps/mobile/src/nutrition/device-photo-files.ts', 'apps/mobile/src/test-capabilities/test-photo.ts'],
+            message: 'Fotodateien laufen über `PhotoFiles` (apps/mobile/src/nutrition/device-photo-files.ts).',
+          },
+          {
             modules: ['expo-secure-store'],
             allowedIn: ['apps/mobile/src/auth/secure-session-store.ts'],
             message: 'Die Sitzung liegt nur über das Auth-Modul in SecureStore (apps/mobile/src/auth/).',
@@ -281,6 +322,18 @@ export default defineConfig([
             modules: ['expo-notifications'],
             allowedIn: ['apps/mobile/src/notifications/expo-port.ts'],
             message: 'Mitteilungen laufen über den Mitteilungs-Port aus apps/mobile/src/notifications/.',
+          },
+          {
+            // Spezifikation 3, Abschnitt 2 (#195): Bibliothekstypen bleiben im Adapter, hinaus gehen nur normalisierte Datensätze.
+            modules: ['react-native-health-connect'],
+            allowedIn: ['apps/mobile/src/health/health-connect.ts', 'apps/mobile/src/health/device-platform.android.ts'],
+            message: 'Health Connect läuft über den Health-Plattform-Adapter aus apps/mobile/src/health/.',
+          },
+          {
+            // Spezifikation 3, Abschnitt 2 (#193): wie Health Connect; Bibliothekstypen bleiben im Adapter.
+            modules: ['@kingstinct/react-native-healthkit', '@react-native-healthkit/core', 'react-native-nitro-modules'],
+            allowedIn: ['apps/mobile/src/health/healthkit.ts', 'apps/mobile/src/health/device-platform.ts', 'apps/mobile/src/app-config.test.ts'],
+            message: 'HealthKit läuft über den Health-Plattform-Adapter aus apps/mobile/src/health/.',
           },
         ],
       ],

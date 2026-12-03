@@ -10,32 +10,65 @@ import { testCapabilities } from '../build-capabilities';
 import { deviceClock } from '../clock/device-clock';
 import { createDailyGoalPersistence, createDailyGoalRegistry, createDaysChangedDispatcher, dailyGoalCommands, dailyGoalCompletionEntity } from '../daily-goals';
 import { energyBookingEntity } from '../energy';
-import { createHealthImport, unavailableHealthPlatform } from '../health';
+import { createHealthImport } from '../health';
+import { deviceHealthPlatform } from '../health/device-platform';
 import { appHealthImport } from '../health/app-health';
+import { HealthStep } from '../health/HealthStep';
+import { deviceHaptics } from '../haptics/device-haptics';
 import { appGameService } from '../island/app-game-service';
+import { challengeLocalCommands, challengeSyncEntities } from '../island/challenges';
 import { createGameService } from '../island/game-service';
-import { buildObjectCommand } from '../island/build-object';
+import { islandEventCommands } from '../island/island-events';
+import { momoWardrobeCommands } from '../island/momo-wardrobe';
+import { communityProjectCommands } from '../island/community-project';
+import { islandObjectCommands } from '../island/object-commands';
 import { islandSyncEntities } from '../island/island-entities';
 import { sharedActionCommands } from '../island/shared-action-commands';
+import { composeAreaPorts } from '../area-ports';
 import { createDeviceLocalDatabases } from '../local-db/device-databases';
+import { installationMemory } from '../local-db/installation-memory';
 import { createLogout, syncBeforeLogout, type Logout } from '../logout';
-import { appNutrition, createNutrition, mealPhotoEntity, nutritionEntryEntity, confirmPhotoDraftCommand, ownFoodEntity } from '../nutrition';
+import {
+  appNutrition,
+  confirmPhotoDraftCommand,
+  createHttpMealPhotoImages,
+  createHttpPhotoAnalysis,
+  createNutrition,
+  foodFavoriteEntity,
+  intakeReaderOf,
+  mealPhotoEntity,
+  nutritionDailyGoals,
+  nutritionEntryEntity,
+  ownFoodEntity,
+} from '../nutrition';
+import { deviceFoodProductSource } from '../nutrition/device-food-products';
+import { devicePhotoFiles } from '../nutrition/device-photo-files';
 import { createOnboarding, type Onboarding } from '../onboarding/onboarding';
-import { createNotifications, NotificationsStep, type AppNotifications } from '../notifications';
+import { createNotifications, NotificationsStep, type AppNotifications, type NotificationPort } from '../notifications';
 import { expoNotificationPort } from '../notifications/expo-port';
+import { appNotificationSettings } from '../notifications/app-notification-settings';
+import { createNotificationSettings } from '../notifications/notification-setting';
+import { notificationSettingEntity } from '../notifications/notification-setting-entity';
+import { createPushInstallationTransport } from '../notifications/push-installation-transport';
+import { startPushRegistration } from '../notifications/push-registration';
 import { createDeviceInvitationFlows } from '../online';
-import { appPartner, createPartner } from '../partner';
-import { createPlan, followDailyGoalTriggers, goalVersionEntity, planCommands, planReaderOf, weeklyPlanVersionEntity } from '../plan';
-import { followOwnDisplayName, type AccountPorts } from '../settings';
+import { appPartner, createHttpPartnerPhotos, createPartner, encouragementEntity, sendEncouragementCommand } from '../partner';
+import { PartnerStep } from '../partner/PartnerStep';
+import { appGoalSettings, appPlan, budgetSuggestionEntity, createPlan, dailyGoalEntity, followDailyGoalTriggers, goalVersionEntity, planCommands, planReaderOf, weeklyPlanVersionEntity } from '../plan';
+// Direkt aus den Fachdateien, nicht über `../settings`: Das Sammelmodul exportiert Bildschirme, die über
+// `useSessionGate` wieder diese Datei laden (Importzyklus).
+import type { AccountPorts } from '../settings/AccountProvider';
+import { followOwnDisplayName } from '../settings/own-display-name';
 import { appQuickCommands } from '../shell/app-quick-commands';
 import { appOnboardingRegistry } from '../shell/onboarding-registry';
 import { appTodayRegistry, followTodayContribution, followTodayPerson } from '../shell/app-today';
 import { appWirContributions } from '../shell/app-wir';
+import { runOnForegroundEntry } from '../shell/foreground-entry';
 import { appTodayRefresh } from '../shell/today-refresh';
 import { createHttpSyncTransport, createLocalCommandRegistry, createSyncEngine, createSyncRegistry, createSyncWriter, foundationLocalCommands, foundationSyncEntities, type SyncEngine } from '../sync';
 import { startSyncTriggers } from '../sync/triggers';
 import { installationId, observeOutbox, observePendingSignature } from '../sync/device-metadata';
-import { appTrackers, appWeightDetail, createTrackers, sportEntryEntity, waterEntryEntity, weightEntryEntity } from '../trackers';
+import { appSportWeeks, appTrackers, appWeightDetail, createTrackers, sportEntryEntity, trackerDailyGoals, waterEntryEntity, weightEntryEntity } from '../trackers';
 import { createAppSession, type AppSession } from './app-session';
 import { followSessionGate, type SessionGateSource } from './session-gate';
 import { followPersonTimeZone } from './time-zone-follower';
@@ -53,8 +86,8 @@ const newId = () => EntityId.parse(uuid.v4());
 /** Der Kopf von „Heute“ ist ab dem Start registriert und folgt der geöffneten Kontodatenbank. */
 const todayPersonOpened = followTodayPerson(appTodayRegistry, appClock);
 const syncRegistry = createSyncRegistry([
-  ...foundationSyncEntities, goalVersionEntity, weeklyPlanVersionEntity, dailyGoalCompletionEntity, energyBookingEntity, nutritionEntryEntity, mealPhotoEntity, ownFoodEntity, waterEntryEntity,
-  weightEntryEntity, sportEntryEntity, ...islandSyncEntities,
+  ...foundationSyncEntities, goalVersionEntity, weeklyPlanVersionEntity, budgetSuggestionEntity, dailyGoalEntity, dailyGoalCompletionEntity, energyBookingEntity, nutritionEntryEntity, mealPhotoEntity, ownFoodEntity, foodFavoriteEntity, waterEntryEntity,
+  weightEntryEntity, sportEntryEntity, ...islandSyncEntities, ...challengeSyncEntities, notificationSettingEntity, encouragementEntity,
 ]);
 /** Mini-Tracker `trackers.water`; sein Wasserziel liest er über den `PlanReader` aus Spezifikation 1 (#128). */
 const waterTodayOpened = followTodayContribution(appTodayRegistry, 'tracker', 'trackers.water');
@@ -64,16 +97,25 @@ const weightTodayOpened = followTodayContribution(appTodayRegistry, 'tracker', '
 const sportTodayOpened = followTodayContribution(appTodayRegistry, 'tracker', 'trackers.sport');
 /** Momo auf „Heute“ (Spezifikation 4): Laichkugel und Rollenwahl (#180), nach dem Schlüpfen Momo mit Level (#184). */
 const momoTodayOpened = followTodayContribution(appTodayRegistry, 'momo', 'momo.character');
+/** Die drei Tagesziele im Momo-Bereich auf „Heute“ (Spezifikation 1, #136). */
+const dailyGoalsTodayOpened = followTodayContribution(appTodayRegistry, 'ziele', 'momo.daily_goals');
+/** Kalorienbudget, Haltemodus und Hinweis der Ernährungskarte auf „Heute“ (Spezifikation 1, #136). */
+const budgetTodayOpened = followTodayContribution(appTodayRegistry, 'ziele', 'nutrition.budget');
 /** Partner-Karte `partner` auf „Heute“ (Spezifikation 5, #121): solo Einladen, gekoppelt Name und grober Stand. */
 const partnerTodayOpened = followTodayContribution(appTodayRegistry, 'partner', 'partner');
 const syncWriter = createSyncWriter({ registry: syncRegistry, clock: appClock, newId });
 /**
- * Health-Plattform des Geräts (Spezifikation 3, Abschnitt 6; #183). Bis HealthKit (#193) und Health Connect
- * (#195) ihre Adapter liefern, ist Health nicht verfügbar; in Test-Artefakten übernimmt ab dem Link `health`
- * die Attrappe.
+ * Health-Plattform des Geräts (Spezifikation 3, Abschnitt 6; #183): iOS HealthKit (#193), Android Health
+ * Connect (#195). In Test-Artefakten übernimmt ab dem Link `health` die Attrappe.
  */
-const devicePlatform = unavailableHealthPlatform(Platform.OS === 'ios' ? 'apple_health' : 'health_connect');
+const devicePlatform = deviceHealthPlatform(appClock);
 const healthPlatform = testCapabilities?.adapters.healthPlatform(devicePlatform) ?? devicePlatform;
+/**
+ * Open Food Facts für den Barcode-Scan (Spezifikation 2, Abschnitt 3; #160). In Test-Artefakten übernimmt ab
+ * dem Link `produkt` der Fake der `FoodProductSource`.
+ */
+const deviceFoodProducts = deviceFoodProductSource(onError);
+const foodProducts = testCapabilities?.adapters.foodProducts(deviceFoodProducts) ?? deviceFoodProducts;
 /** Ob die App im Vordergrund ist, laut React Native; meldet jede Änderung. */
 function observeAppForeground(listener: (active: boolean) => void) {
   const subscription = AppState.addEventListener('change', (state) => listener(state === 'active'));
@@ -131,53 +173,98 @@ function deviceState() {
     // Kontobezogene Beobachter an der geöffneten Datenbank; beim Sperren lösen sie sich wieder.
     onAccountOpened(database) {
       const dispatcher = createDaysChangedDispatcher({ database, observers: [], onError });
-      const persistence = createDailyGoalPersistence({
-        registry: createDailyGoalRegistry({ bausteine: [], checkIns: [] }), clock: appClock, writer: syncWriter, dispatcher,
+      // Baustein-Auswertung und Tages-Check-in (Spezifikation 0, Abschnitt 3): Die Ernährung registriert
+      // „Ernährung erfasst“, „Im Kalorienbudget“ und den Check-in `ernaehrung` (#166), das Tracker-Modul
+      // Wasserziel, Sporteinheit, Gewogen und die Check-ins `wasser`, `sport` und `gewicht` (#178).
+      const dailyGoalRegistry = createDailyGoalRegistry({
+        bausteine: [...nutritionDailyGoals.bausteine, ...trackerDailyGoals.bausteine],
+        checkIns: [...nutritionDailyGoals.checkIns, ...trackerDailyGoals.checkIns],
       });
-      // Ernährung (Spezifikation 2): Protokoll und Erfassen sprechen nur mit diesem Modul.
-      const nutrition = createNutrition({ database, clock: appClock, writer: syncWriter, persistence, newId });
+      const persistence = createDailyGoalPersistence({ registry: dailyGoalRegistry, clock: appClock, writer: syncWriter, dispatcher });
+      // Ernährung (Spezifikation 2): Protokoll und Erfassen sprechen nur mit diesem Modul; eigene Mahlzeitenfotos
+      // ruft es online mit der Sitzung des Auth-Moduls ab (#164).
+      const nutrition = createNutrition({ database, clock: appClock, writer: syncWriter, persistence, newId,
+        photoImages: createHttpMealPhotoImages({ baseUrl, fetch: session.auth.fetch }),
+        // In Test-Artefakten überlagert vom Transport-Fehlermodus wie beim Partnerbereich (#114).
+        observeOnline: adapters?.network(observeDeviceOnline) ?? observeDeviceOnline,
+        // Barcodes fragt die App direkt bei Open Food Facts ab, ohne Sitzung (#160); in Test-Artefakten ab dem
+        // Link `produkt` über den Fake.
+        foodProducts,
+        // KI-Fotoanalyse mit der Sitzung des Auth-Moduls (#163); das Foto wird vorher verkleinert und danach lokal gelöscht.
+        photoAnalysis: createHttpPhotoAnalysis({ baseUrl, fetch: session.auth.fetch, files: devicePhotoFiles }) });
       // Tracker-Modul (Spezifikation 3): Quick-Command `water.quick_add`, die Beiträge `trackers.water`,
-      // `trackers.sport` und `trackers.weight`, die Bildschirme des Bereichs (`appTrackers`) und das Lesemodell
-      // des Gewicht-Detailbildschirms (`appWeightDetail`). Die Ports `weightRecorder` und `weightTrendReader`
-      // gibt der Composition Root an `composeAreaPorts` weiter, sobald alle Pflichtports angemeldet sind.
+      // `trackers.sport` und `trackers.weight`, die Bildschirme des Bereichs (`appTrackers`) und die Lesemodelle
+      // des Gewicht- und des Sport-Detailbildschirms (`appWeightDetail`, `appSportWeeks`).
       const trackers = createTrackers({ database, clock: appClock, writer: syncWriter, persistence, newId });
+      // Ports zwischen Bereichen (Spezifikation 0, Abschnitt 3): vollständig geprüft, jede Rückgabe gegen ihr
+      // Vertragsschema validiert. Die konsumierenden Module bekommen nur diese Ports.
+      const ports = composeAreaPorts(database, {
+        planReader: planReaderOf,
+        intakeReader: intakeReaderOf,
+        weightRecorder: () => trackers.weightRecorder,
+        weightTrendReader: () => trackers.weightTrendReader,
+      });
       // Health-Import (Spezifikation 3, Abschnitt 6): schreibt nur über den Importbefehl des Tracker-Moduls und
       // läuft beim App-Start, bei Rückkehr in den Vordergrund, nach dem Verbinden und auf „Jetzt abrufen“.
       const health = createHealthImport({ database, platform: healthPlatform, trackers, clock: appClock, onError });
       // Plan-Modul (Spezifikation 1): Seine Materialisierung legt fehlende Tage im Nachholfenster an, bevor
       // der Persistenzdienst auswertet (#131). Das Startgewicht des Erstplans läuft über den `WeightRecorder`
       // des Tracker-Moduls.
-      const plan = createPlan({ database, clock: appClock, writer: syncWriter, persistence, weightRecorder: trackers.weightRecorder, newId });
+      const plan = createPlan({ database, clock: appClock, writer: syncWriter, persistence, weightRecorder: ports.weightRecorder, newId });
       persistence.registerMissingDaysHook(plan.materializeMissingDays);
-      // Momo, Insel & Challenges (Spezifikation 4): Spieldienst des Tabs „Momo“ samt Beiträgen an „Heute“ und „Wir“.
-      const game = createGameService({ database, writer: syncWriter, clock: appClock, newId });
+      // „Heute“-Beiträge des Plan-Moduls: werten mit derselben Registry aus wie der Persistenzdienst (#136).
+      const planToday = plan.today(dailyGoalRegistry);
+      // Momo, Insel & Challenges (Spezifikation 4): Spieldienst des Tabs „Momo“ samt Beiträgen an „Heute“ und „Wir“;
+      // die Vorschau der Challenge-Anteile liest den eigenen Wochenplan über den `PlanReader` (#210).
+      // Stimmungen folgen der Uhr im Takt von „Heute“; die Erfolgshaptik löst nur dieser Dienst aus (#188).
+      const game = createGameService({ database, writer: syncWriter, clock: appClock, newId, haptics: deviceHaptics, refresh: appTodayRefresh, planReader: ports.planReader });
+      const installation = installationId(database, appClock, newId);
       const engine = createSyncEngine({ database, registry: syncRegistry,
         transport: createHttpSyncTransport({ baseUrl, fetch: session.auth.fetch }), clock: appClock,
-        installationId: installationId(database, appClock, newId), onCanonicalChanges: persistence.onCanonicalChanges,
-        commands: createLocalCommandRegistry({ database, writer: syncWriter, commands: [...foundationLocalCommands, ...dailyGoalCommands, ...planCommands, ...sharedActionCommands, buildObjectCommand, confirmPhotoDraftCommand({ persistence })] }),
+        installationId: installation, onCanonicalChanges: persistence.onCanonicalChanges,
+        commands: createLocalCommandRegistry({ database, writer: syncWriter, commands: [...foundationLocalCommands, ...dailyGoalCommands, ...planCommands, ...sharedActionCommands, ...challengeLocalCommands, ...islandObjectCommands, ...communityProjectCommands, ...islandEventCommands, ...momoWardrobeCommands, confirmPhotoDraftCommand({ persistence }), sendEncouragementCommand] }),
       });
       activeEngine = engine;
       // Partnerbereich (Spezifikation 5): „Wir“ und die Partner-Karte lesen nur den widerrufbaren Partnercache.
       // Veraltet ist der Partnerstand offline oder 10 Minuten nach dem letzten vollständigen Pull (#121).
+      // Anfeuern schreibt die Anfeuerung samt Outbox-Operation (#123).
       const partner = createPartner({
-        database, clock: appClock, refresh: appTodayRefresh, sync: () => engine.sync(),
+        database, clock: appClock, refresh: appTodayRefresh, sync: () => engine.sync(), writer: syncWriter, newId,
+        // „Wir“ komponiert die Spiel-Beiträge, die `game.wirContributions` unten am Steckplatz anmeldet (#124).
+        wirContributions: appWirContributions.source,
+        // „Fotos von heute“ (#122): Fotoliste und Bildabruf online mit der Sitzung des Auth-Moduls (#165).
+        photos: createHttpPartnerPhotos({ baseUrl, fetch: session.auth.fetch }),
         // In Test-Artefakten überlagert vom Transport-Fehlermodus wie die Sync-Auslöser (#114).
         observeOnline: adapters?.network(observeDeviceOnline) ?? observeDeviceOnline,
       });
       void dispatcher.deliver();
       const stops = [
-        todayPersonOpened(database), timeZone.opened(database), gate?.opened(database), onboarding?.opened(database), ownDisplayName.opened(database),
+        todayPersonOpened(database), timeZone.opened(database), gate?.opened(database), onboarding?.opened(database, plan), ownDisplayName.opened(database),
         appNutrition.opened(nutrition),
         appQuickCommands.opened(database, trackers.quickCommands),
         appTrackers.opened(trackers),
         appHealthImport.opened(health),
         health.startForegroundTriggers({ initialActive: !backgroundOpening && AppState.currentState === 'active', observeForeground: observeAppForeground }),
-        waterTodayOpened(trackers.waterToday(planReaderOf(database), appTodayRefresh)),
-        weightTodayOpened(trackers.weightToday(planReaderOf(database), appTodayRefresh)),
-        appWeightDetail.opened(trackers.weightDetail(planReaderOf(database), appTodayRefresh)),
-        sportTodayOpened(trackers.sportToday(planReaderOf(database), appTodayRefresh)),
+        waterTodayOpened(trackers.waterToday(ports.planReader, appTodayRefresh)),
+        weightTodayOpened(trackers.weightToday(ports.planReader, appTodayRefresh)),
+        appWeightDetail.opened(trackers.weightDetail(ports.planReader, appTodayRefresh)),
+        appSportWeeks.opened((week) => trackers.sportWeek(ports.planReader, appTodayRefresh, week)),
+        sportTodayOpened(trackers.sportToday(ports.planReader, appTodayRefresh)),
         appGameService.opened(game), momoTodayOpened(game.momoCharacter), appWirContributions.opened(game.wirContributions),
         appPartner.opened(partner), partnerTodayOpened(partner.todayCard),
+        dailyGoalsTodayOpened(planToday.dailyGoals(appTodayRefresh)), budgetTodayOpened(planToday.budget(appTodayRefresh)),
+        // Einstellungsseite „Ziele“ (#147): das Plan-Modul für „Ziele ändern“ und sein Lesemodell mit dem
+        // Basisgewicht der Prognose aus dem `WeightTrendReader` des Tracker-Moduls.
+        appPlan.opened(plan), appGoalSettings.opened(plan.goalSettings(ports.weightTrendReader, appTodayRefresh)),
+        // Benachrichtigungseinstellung (Spezifikation 5, #132): die Seite „Benachrichtigungen“ spricht nur mit diesem Modul.
+        appNotificationSettings.opened(createNotificationSettings({ database, writer: syncWriter, clock: appClock })),
+        // Push-Installation (Spezifikation 5, Abschnitt 9; #139): nach erteilter Erlaubnis, bei jedem Start mit
+        // Erlaubnis und bei geänderter Erlaubnis im Vordergrund; die Kennung ist die des Syncs.
+        startPushRegistration({
+          database, clock: appClock, notifications: deviceNotifications(), port: deviceNotificationPort(),
+          transport: createPushInstallationTransport({ baseUrl, fetch: session.auth.fetch }),
+          installationKey: installation, platform: Platform.OS === 'ios' ? 'ios' : 'android', onError,
+        }),
         // Tagesziele sicherstellen: jetzt (App-Start), im Vordergrund und am lokalen Tageswechsel (#131).
         followDailyGoalTriggers({
           ensure: plan.ensureDailyGoals,
@@ -193,6 +280,12 @@ function deviceState() {
           observeTicks: appTodayRefresh,
           onError,
         }),
+        // Budgetvorschlag prüfen: beim App-Start und bei jeder Rückkehr in den Vordergrund, höchstens einmal je
+        // lokalem Tag; Gewichtstrend und Tagesaufnahme über die Ports der Spezifikationen 2 und 3 (#150).
+        runOnForegroundEntry(
+          { initialActive: !backgroundOpening && AppState.currentState === 'active', observeForeground: observeAppForeground },
+          () => void plan.checkBudgetSuggestion({ weightTrendReader: ports.weightTrendReader, intakeReader: ports.intakeReader }).catch(onError),
+        ),
       ];
       const publishStatus = () => syncStatusSource.publish(engine.status());
       const stopStatus = observeOutbox(database, publishStatus);
@@ -218,7 +311,7 @@ function deviceState() {
   // Die Weiche folgt dem Auth-Modul ab seiner Entstehung; vorher öffnet es keine Kontodatenbank.
   gate = followSessionGate(session.auth);
   // Onboarding (Spezifikation 1): Schritte 1–2 vor dem Konto, Einrichtung und Bestätigung an der Person.
-  onboarding = createOnboarding({ auth: session.auth, clock: appClock, writer: syncWriter, sync: () => activeEngine?.sync(), onError, newId });
+  onboarding = createOnboarding({ auth: session.auth, clock: appClock, writer: syncWriter, sync: () => activeEngine?.sync(), memory: installationMemory(), onError, newId });
   const logout = createLogout({
     auth: session.auth,
     revocations: session.revocations,
@@ -242,6 +335,13 @@ function deviceState() {
 }
 
 let notifications: AppNotifications | null = null;
+let notificationPort: NotificationPort | null = null;
+
+/** Der Mitteilungs-Port des Geräts; in Test-Artefakten mit dem Umschalter auf den Fake davor (#125). */
+function deviceNotificationPort(): NotificationPort {
+  notificationPort ??= testCapabilities?.adapters.notifications(expoNotificationPort) ?? expoNotificationPort;
+  return notificationPort;
+}
 
 /**
  * Mitteilungen des Geräts (Spezifikation 5, Abschnitt 8). Das Wurzel-Layout ruft das beim Start auf:
@@ -251,8 +351,7 @@ let notifications: AppNotifications | null = null;
  */
 export function deviceNotifications(): AppNotifications {
   if (notifications !== null) return notifications;
-  const port = testCapabilities?.adapters.notifications(expoNotificationPort) ?? expoNotificationPort;
-  const created = createNotifications({ port, onError });
+  const created = createNotifications({ port: deviceNotificationPort(), onError });
   AppState.addEventListener('change', (state) => {
     if (state === 'active') void created.refresh();
   });
@@ -261,8 +360,12 @@ export function deviceNotifications(): AppNotifications {
   return created;
 }
 
+/** Onboarding-Schritt 9 (Spezifikation 3): Verbinden mit Apple Health bzw. Health Connect und Prüfung der Quell-Apps (#189). */
+appOnboardingRegistry.register('tracker', 'health', HealthStep);
 /** Onboarding-Schritt 10 (Spezifikation 5): Erklärung und Systemdialog. */
 appOnboardingRegistry.register('partner', 'notifications', NotificationsStep);
+/** Onboarding-Schritt 11 (Spezifikation 5): Koppeln und danach die eigenen Freigaben (#129). */
+appOnboardingRegistry.register('partner', 'partner', PartnerStep);
 
 /** Das Onboarding-Modul des Geräts für die Routen `sitzung` und `onboarding`. */
 export function deviceOnboarding(): Onboarding {

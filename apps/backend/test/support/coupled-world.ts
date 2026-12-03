@@ -1,9 +1,9 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 
 import { and, eq } from 'drizzle-orm';
 
 import { createTestClock, type TestClock } from '@abnehm/clock/testing';
-import { Instant, TimeZone, type AreaKey } from '@abnehm/contracts/base';
+import { Instant, TimeZone, type AreaKey, type MealKey } from '@abnehm/contracts/base';
 
 import {
   policies,
@@ -33,7 +33,7 @@ import {
   waterEntry,
   weeklyPlanVersion,
 } from '../../src/db/schema/index.ts';
-import { createTestBackend, type TestBackend } from './app.ts';
+import { createTestBackend, type TestAppOptions, type TestBackend } from './app.ts';
 import { call, type Device } from './auth-client.ts';
 import { httpOutcome, personWithSession, resourceProbe } from './authorization.ts';
 
@@ -60,9 +60,9 @@ export type CoupledWorld = {
   islandId: string;
 };
 
-export async function coupledWorld(): Promise<CoupledWorld> {
+export async function coupledWorld(options: Omit<TestAppOptions, 'clock'> = {}): Promise<CoupledWorld> {
   const clock = createTestClock(worldStart);
-  const backend = await createTestBackend({ clock });
+  const backend = await createTestBackend({ ...options, clock });
   const anna = await personWithSession(backend, 'anna@example.test', 'Anna');
   const philipp = await personWithSession(backend, 'philipp@example.test', 'Philipp');
   return { backend, clock, anna, philipp, ...(await couple(backend, anna, philipp)) };
@@ -254,18 +254,25 @@ export const insert = {
     });
     return id;
   },
-  /** Geteiltes Mahlzeitenfoto mit einem Ernährungseintrag am Tag `localDate`. */
-  async mealPhoto(world: CoupledWorld, owner: WorldPerson, { shared = true, localDate = worldToday } = {}) {
+  /**
+   * Geteiltes Mahlzeitenfoto mit einem Ernährungseintrag am Tag `localDate`. Ohne Bilddateien: Für den
+   * Bildabruf entsteht ein Foto über die Fotoanalyse (`support/meal-photos.ts`).
+   */
+  async mealPhoto(
+    world: CoupledWorld,
+    owner: WorldPerson,
+    { shared = true, localDate = worldToday, capturedAt = now, meal = 'mittagessen' as MealKey } = {},
+  ) {
     const id = randomUUID();
     const db = world.backend.database.db;
-    await db.insert(mealPhoto).values({ id, personId: owner.personId, imageKey: `foto/${id}`, capturedAt: now, sharedWithPartner: shared, ...sync });
+    await db.insert(mealPhoto).values({ id, personId: owner.personId, imageKey: randomBytes(32).toString('base64url'), capturedAt, sharedWithPartner: shared, ...sync });
     await db.insert(nutritionEntry).values({
       id: randomUUID(),
       personId: owner.personId,
-      consumedAt: now,
+      consumedAt: capturedAt,
       ...day,
       localDate,
-      meal: 'mittagessen',
+      meal,
       captureMethod: 'foto',
       baseAmount: 300_000,
       displayUnit: 'g',

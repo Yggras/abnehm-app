@@ -8,6 +8,7 @@ import { promisify } from 'node:util';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { fakeMealVisionMarker } from '../apps/backend/dev/meal-vision/fake-analyzer.ts';
+import { fakeExpoPushMarker } from '../apps/backend/dev/push/fake-expo-push.ts';
 import { belongsTo, deepLinkHandler, testCapabilities, testCapabilityRoots, type TestCapability } from './test-capabilities.ts';
 
 // Release-Sperren (Spezifikation 0, Abschnitt 12 und Testing Decisions; #112): Für jede registrierte
@@ -172,7 +173,7 @@ describe('Registry der Testfähigkeiten', () => {
   it('jeder registrierte Deep Link wird ausschließlich im Deep-Link-Modul der Testfähigkeiten angenommen', () => {
     const handler = read(deepLinkHandler);
     const paths = testCapabilities.flatMap(({ entries }) => entries.deepLinks ?? []);
-    expect(paths.sort()).toEqual(['fehler', 'geraetetest', 'health', 'mitteilungen', 'profil', 'seed', 'uhr']);
+    expect(paths.sort()).toEqual(['fehler', 'foto', 'geraetetest', 'health', 'mitteilungen', 'momo-galerie', 'produkt', 'profil', 'seed', 'uhr']);
     for (const path of paths) expect(handler, path).toContain(`'${path}'`);
     expect(testCapabilities.some(({ modules }) => belongsTo(deepLinkHandler, modules))).toBe(true);
   });
@@ -319,6 +320,51 @@ describe('Fake der Fotoanalyse (#161)', () => {
   });
 });
 
+// Fake des Expo-Push-Ports (#142) --------------------------------------------------------------------
+//
+// #112: „Spätere Tickets müssen neue Testfähigkeiten zentral registrieren und ihren eigenen negativen
+// Produktionsartefakt-Test ergänzen.“ Die allgemeinen Prüfungen laufen für `fake-expo-push` über die
+// Registry; dieser Block belegt zusätzlich, dass das produktive Backend nur den HTTP-Adapter kennt und
+// keine Konfiguration den Fake erreicht.
+
+describe('Fake des Expo-Push-Ports (#142)', () => {
+  const capability = testCapabilities.find(({ key }) => key === 'fake-expo-push')!;
+  const production = imageFiles('production');
+
+  it('ist zentral registriert, mit Modul und Marker', () => {
+    expect(capability).toMatchObject({ modules: ['apps/backend/dev/push/'], entries: {} });
+    expect(capability.markers).toEqual([fakeExpoPushMarker]);
+  });
+
+  it('das Produktions-Image enthält weder den Fake noch einen Verweis auf ihn, wohl aber den HTTP-Adapter', () => {
+    expect(production).toContain('apps/backend/src/notifications/expo-push.ts');
+    expect(production.filter((file) => belongsTo(file, capability.modules))).toEqual([]);
+    for (const file of production.filter((path) => /\.[cm]?[jt]s$/.test(path))) {
+      const content = read(file);
+      for (const reference of ['dev/push/', 'fake-expo-push.ts', 'createFakeExpoPush', ...capability.markers]) {
+        expect(content.includes(reference), `${file}: ${reference}`).toBe(false);
+      }
+    }
+  });
+
+  it('der produktive Prozess baut den Port nur aus dem HTTP-Adapter; keine Umgebungsvariable wählt einen anderen', () => {
+    const serve = read('apps/backend/src/serve.ts');
+    expect(serve).toContain('expoPush: createExpoPushClient({ accessToken: config.expoPush.accessToken })');
+    expect(read('apps/backend/src/config.ts')).not.toMatch(/EXPO_PUSH_(?:PORT|ADAPTER|FAKE)|expoPushAdapter/);
+    expect(read('apps/backend/src/main.ts')).not.toMatch(/expoPush/);
+  });
+
+  it('Gegenprobe: das Development-Image enthält den Fake', () => {
+    expect(imageFiles('development')).toContain('apps/backend/dev/push/fake-expo-push.ts');
+  });
+
+  it('kein Modul der App erreicht den Fake', () => {
+    for (const bundle of [...bundles.production, ...bundles.development, ...bundles.e2e]) {
+      expect(bundle.sources.filter((source) => belongsTo(source, capability.modules)), bundle.platform).toEqual([]);
+    }
+  });
+});
+
 // Steuerbare Serveruhr (#271) ------------------------------------------------------------------------
 //
 // Die allgemeinen Prüfungen laufen für `serveruhr` über die Registry. Dieser Block belegt zusätzlich,
@@ -366,7 +412,11 @@ describe('Health-Attrappe (#183)', () => {
   it('ist zentral registriert, mit Modulen, Link und Marker', () => {
     expect(read('apps/mobile/src/health/testing/fake-platform.ts')).toContain(`healthFakeMarker = '${healthFakeMarker}'`);
     expect(capability).toMatchObject({
-      modules: ['apps/mobile/src/health/testing/', 'apps/mobile/src/test-capabilities/health.ts'],
+      modules: [
+        'apps/mobile/src/health/testing/',
+        'apps/mobile/src/test-capabilities/health.ts',
+        'apps/mobile/src/test-capabilities/health-scenarios.ts',
+      ],
       entries: { deepLinks: ['health'] },
       markers: [healthFakeMarker],
     });
@@ -393,6 +443,104 @@ describe('Health-Attrappe (#183)', () => {
     const root = read('apps/mobile/src/session/device-session.ts');
     expect(root).toContain('testCapabilities?.adapters.healthPlatform(devicePlatform) ?? devicePlatform');
     expect(root).not.toMatch(/fake-platform|test-capabilities\/health/);
+  });
+});
+
+// Fake der Produktquelle (#160) ------------------------------------------------------------------------
+//
+// Die allgemeinen Prüfungen laufen für `fake-produktquelle` über die Registry. Dieser Block ist der eigene
+// negative Produktionsartefakt-Test, den #112 für neue Testfähigkeiten verlangt: Das Produktions-Bundle
+// enthält den Adapter für Open Food Facts, aber weder den Fake noch seine Modi noch den Link oder den
+// Test-Scan, und es gibt keinen Schalter, der ihn dort einschaltet.
+
+describe('Fake der Produktquelle (#160)', () => {
+  const capability = testCapabilities.find(({ key }) => key === 'fake-produktquelle')!;
+  const productFakeMarker = 'fake_produktquelle';
+  /** Zeichenfolgen nur des Fakes und seines Links, die auch ein minifiziertes Bundle behält. */
+  const fakeReferences = [productFakeMarker, 'zeitueberschreitung', 'nicht_gefunden', 'Naturjoghurt 3,5 %'];
+
+  it('ist zentral registriert, mit Modulen, Link und Marker', () => {
+    expect(read('apps/mobile/src/nutrition/testing/fake-food-product-source.ts')).toContain(`fakeFoodProductSourceMarker = '${productFakeMarker}'`);
+    expect(capability).toMatchObject({
+      modules: ['apps/mobile/src/nutrition/testing/fake-food-product-source.ts', 'apps/mobile/src/test-capabilities/food-products.ts'],
+      entries: { deepLinks: ['produkt'] },
+      markers: [productFakeMarker],
+    });
+  });
+
+  it('das Produktions-Bundle enthält den Adapter für Open Food Facts, aber weder Fake noch Modi noch Link', () => {
+    for (const bundle of bundles.production) {
+      expect(bundle.sources, bundle.platform).toEqual(
+        expect.arrayContaining(['apps/mobile/src/nutrition/food-product-source.ts', 'apps/mobile/src/nutrition/device-food-products.ts']),
+      );
+      expect(bundle.js.includes('/api/v3/product/'), bundle.platform).toBe(true);
+      expect(bundle.sources.filter((source) => belongsTo(source, capability.modules)), bundle.platform).toEqual([]);
+      for (const reference of fakeReferences) expect(bundle.js.includes(reference), `${bundle.platform}: ${reference}`).toBe(false);
+    }
+  });
+
+  it('Gegenprobe: Development- und E2E-Bundle enthalten den Fake samt Modi', () => {
+    for (const bundle of [...bundles.development, ...bundles.e2e]) {
+      expect(bundle.sources, bundle.platform).toEqual(expect.arrayContaining([...capability.modules]));
+      for (const reference of fakeReferences) expect(bundle.js.includes(reference), `${bundle.platform}: ${reference}`).toBe(true);
+    }
+  });
+
+  it('App-Code erreicht den Fake nur über die Grenze der Testfähigkeiten, ohne Schalter der Konfiguration', () => {
+    const root = read('apps/mobile/src/session/device-session.ts');
+    expect(root).toContain('testCapabilities?.adapters.foodProducts(deviceFoodProducts) ?? deviceFoodProducts');
+    expect(root).not.toMatch(/fake-food-product-source|test-capabilities\/food-products/);
+    // Die Produktquelle des Geräts kennt keine Umgebungsvariable außer der Kontaktadresse.
+    const device = read('apps/mobile/src/nutrition/device-food-products.ts');
+    expect(device.match(/process\.env\.[A-Z_]+/g)).toEqual(['process.env.EXPO_PUBLIC_OFF_CONTACT']);
+    expect(device).not.toMatch(/fake|testing/i);
+  });
+});
+
+// Testfoto der KI-Fotoerfassung (#163) ----------------------------------------------------------------
+//
+// Eigener negativer Produktionsartefakt-Test für `testfoto`: Das Produktions-Bundle enthält die Kamera und den
+// Geräte-Adapter der Fotoanalyse, aber weder das Testfoto noch den Link, der es hinterlegt.
+
+describe('Testfoto der KI-Fotoerfassung (#163)', () => {
+  const capability = testCapabilities.find(({ key }) => key === 'testfoto')!;
+  const marker = 'testfoto_aufnahme';
+  /** Zeichenfolgen nur der Testfähigkeit, die auch ein minifiziertes Bundle behält: Marker, Linkwert, Anfang des JPEG. */
+  const references = [marker, 'testbild', '/9j/2wBDAAoHBwgHBgoICAgL'];
+
+  it('ist zentral registriert, mit Modulen, Link und Marker', () => {
+    expect(read('apps/mobile/src/test-capabilities/test-photo.ts')).toContain(`testPhotoMarker = '${marker}'`);
+    expect(capability).toMatchObject({
+      modules: ['apps/mobile/src/test-capabilities/test-photo.ts', 'apps/mobile/src/test-capabilities/test-photo-jpeg.ts'],
+      entries: { deepLinks: ['foto'] },
+      markers: [marker],
+    });
+  });
+
+  it('das Produktions-Bundle enthält Kamera und Fotoanalyse, aber weder Testfoto noch Link', () => {
+    for (const bundle of bundles.production) {
+      expect(bundle.sources, bundle.platform).toEqual(
+        expect.arrayContaining(['apps/mobile/src/nutrition/PhotoCamera.tsx', 'apps/mobile/src/nutrition/device-photo-files.ts']),
+      );
+      expect(bundle.js.includes('photo-analysis'), bundle.platform).toBe(true);
+      expect(bundle.sources.filter((source) => belongsTo(source, capability.modules)), bundle.platform).toEqual([]);
+      for (const reference of references) expect(bundle.js.includes(reference), `${bundle.platform}: ${reference}`).toBe(false);
+    }
+  });
+
+  it('Gegenprobe: Development- und E2E-Bundle enthalten das Testfoto samt Link', () => {
+    for (const bundle of [...bundles.development, ...bundles.e2e]) {
+      expect(bundle.sources, bundle.platform).toEqual(expect.arrayContaining([...capability.modules]));
+      for (const reference of references) expect(bundle.js.includes(reference), `${bundle.platform}: ${reference}`).toBe(true);
+    }
+  });
+
+  it('der Hinzufügen-Bildschirm erreicht das Testfoto nur über die Grenze der Testfähigkeiten', () => {
+    const capture = read('apps/mobile/src/nutrition/FoodCaptureScreen.tsx');
+    expect(capture).toContain('testCapabilities?.takeTestPhoto() ?? null');
+    expect(capture).not.toMatch(/test-capabilities\/|test-photo/);
+    expect(read('apps/mobile/src/nutrition/PhotoCamera.tsx')).not.toMatch(/testCapabilities|test-photo/);
+    expect(read('apps/mobile/src/nutrition/device-photo-files.ts')).not.toMatch(/testCapabilities|test-capabilities|test-photo|fake/);
   });
 });
 
@@ -426,7 +574,7 @@ describe('Produktions-Bundle der App', () => {
   it.each(['development', 'e2e'] as const)('Gegenprobe: das %s-Bundle enthält jede Fähigkeit der App samt Markern', (artifact) => {
     const appCapabilities = testCapabilities.filter(({ modules }) => modules.some((module) => module.startsWith('apps/mobile/')));
     expect(appCapabilities.map(({ key }) => key).sort()).toEqual([
-      'fehler-adapter', 'geraetetest', 'health-attrappe', 'laufzeitprofile', 'mitteilungen', 'seed', 'serveruhr', 'testgeruest', 'testuhr', 'transport-fehlermodus',
+      'fake-produktquelle', 'fehler-adapter', 'geraetetest', 'health-attrappe', 'laufzeitprofile', 'mitteilungen', 'momo-galerie', 'seed', 'serveruhr', 'testfoto', 'testgeruest', 'testuhr', 'transport-fehlermodus',
     ]);
     for (const bundle of bundles[artifact]) {
       for (const capability of appCapabilities) {
@@ -461,6 +609,62 @@ describe('Seed-Szenarien der Tagesziele (#131)', () => {
   it('Gegenprobe: Development- und E2E-Bundle enthalten Modul und Schlüssel', () => {
     for (const bundle of [...bundles.development, ...bundles.e2e]) {
       expect(bundle.sources, bundle.platform).toContain('packages/contracts/seeds/tagesziele.ts');
+      for (const scenario of scenarios) expect(bundle.js.includes(scenario), `${bundle.platform}: ${scenario}`).toBe(true);
+    }
+  });
+});
+
+describe('Seed-Szenarien der Einstellungsseite „Ziele“ (#147)', () => {
+  const scenarios = ['solo-haltemodus-schwanger', 'solo-haltemodus-essstoerung', 'solo-haltemodus-untergewicht', 'solo-budget-angehoben', 'solo-ziele-ab-morgen'];
+  const module = 'packages/contracts/seeds/ziele-einstellungen.ts';
+  const seed = testCapabilities.find(({ key }) => key === 'seed')!;
+
+  it('sind als Marker der Fähigkeit seed registriert, ihr Modul liegt in deren Ordner', () => {
+    expect(seed.markers).toEqual(expect.arrayContaining(scenarios));
+    expect(belongsTo(module, seed.modules)).toBe(true);
+  });
+
+  it('fehlen samt Modul im Produktions-Bundle der App und im Produktions-Image des Backends', () => {
+    for (const bundle of bundles.production) {
+      expect(bundle.sources, bundle.platform).not.toContain(module);
+      for (const scenario of scenarios) expect(bundle.js.includes(scenario), `${bundle.platform}: ${scenario}`).toBe(false);
+    }
+    const production = imageFiles('production');
+    expect(production).not.toContain(module);
+    for (const file of production) for (const scenario of scenarios) expect(read(file).includes(scenario), `${file}: ${scenario}`).toBe(false);
+  });
+
+  it('Gegenprobe: Development- und E2E-Bundle enthalten Modul und Schlüssel', () => {
+    for (const bundle of [...bundles.development, ...bundles.e2e]) {
+      expect(bundle.sources, bundle.platform).toContain(module);
+      for (const scenario of scenarios) expect(bundle.js.includes(scenario), `${bundle.platform}: ${scenario}`).toBe(true);
+    }
+  });
+});
+
+describe('Seed-Szenarien „Budgetvorschlag fällig“ (#150)', () => {
+  const scenarios = ['budgetvorschlag-senken', 'budgetvorschlag-anheben'];
+  const module = 'packages/contracts/seeds/budgetvorschlag.ts';
+  const seed = testCapabilities.find(({ key }) => key === 'seed')!;
+
+  it('sind als Marker der Fähigkeit seed registriert, ihr Modul liegt in deren Ordner', () => {
+    expect(seed.markers).toEqual(expect.arrayContaining(scenarios));
+    expect(belongsTo(module, seed.modules)).toBe(true);
+  });
+
+  it('fehlen samt Modul im Produktions-Bundle der App und im Produktions-Image des Backends', () => {
+    for (const bundle of bundles.production) {
+      expect(bundle.sources, bundle.platform).not.toContain(module);
+      for (const scenario of scenarios) expect(bundle.js.includes(scenario), `${bundle.platform}: ${scenario}`).toBe(false);
+    }
+    const production = imageFiles('production');
+    expect(production).not.toContain(module);
+    for (const file of production) for (const scenario of scenarios) expect(read(file).includes(scenario), `${file}: ${scenario}`).toBe(false);
+  });
+
+  it('Gegenprobe: Development- und E2E-Bundle enthalten Modul und Schlüssel', () => {
+    for (const bundle of [...bundles.development, ...bundles.e2e]) {
+      expect(bundle.sources, bundle.platform).toContain(module);
       for (const scenario of scenarios) expect(bundle.js.includes(scenario), `${bundle.platform}: ${scenario}`).toBe(true);
     }
   });

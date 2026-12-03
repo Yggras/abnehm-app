@@ -98,6 +98,10 @@ _Avoid_: Evolution, Stufe, Skin
 Ein rein kosmetisches Stück, das Momo am Kopf oder Hals trägt, höchstens eines je Stelle; kommt aus Momos Wunsch, gehört dem Paar gemeinsam und kann von jeder Person an- oder abgelegt werden.
 _Avoid_: Item, Kleidung, Deko
 
+**Schrank**:
+Die Momo-Accessoires einer Insel, gezeigt im Momo-Sheet; dort legt jede Person Momo ein Stück an oder ab ([#206](https://github.com/Yggras/abnehm-app/issues/206)).
+_Avoid_: Inventar, Garderobe, Lager
+
 **Insel**:
 Die gemeinsame Spielwelt des Paars, in der Momo lebt; entsteht beim Schlüpfen und wird beim Entkoppeln zusammen mit Momo archiviert.
 _Avoid_: Welt, Garten, Spielfeld
@@ -153,6 +157,14 @@ _Avoid_: Challenge, Gruppenquest
 **Wahrzeichen**:
 Das auf der Insel sichtbare Bauwerk eines fertigen Gemeinschaftsprojekts.
 _Avoid_: Monument, Trophäe
+
+**Ausbau**:
+Ein Gemeinschaftsprojekt nach dem letzten Projekt der festen Reihenfolge: Es entsteht aus einer wiederverwendbaren Ausbau-Vorlage, vergrößert fertig ein vorhandenes Wahrzeichen sichtbar und braucht keinen eigenen Platz. Nicht zu verwechseln mit **Aufwerten**, das ein eigenes Objekt eine Stufe hebt. Im Code heißt die Ausbau-Vorlage `ProjectExpansion` (Katalogart `ausbauvorlage`).
+_Avoid_: Erweiterung, Upgrade
+
+**Gerüst**:
+Was auf dem Bauplatz des aktiven Gemeinschaftsprojekts steht, bis es fertig ist; es wächst sichtbar mit der gemeinsamen Stufe.
+_Avoid_: Baustelle, Fortschrittsbalken
 
 **Gemeinschaftsplatz**:
 Der gemeinsame Inselbereich, auf dem Gemeinschaftsprojekte entstehen und ihre Wahrzeichen stehen; dort baut keine Person einzeln.
@@ -273,6 +285,10 @@ _Avoid_: Fotoentwurf, Ernährungseintrag
 **Fotoablage**:
 Der geschützte Speicher des Servers für die Bilder der Mahlzeitenfotos, je Foto als Vorschau und vergrößerte Fassung. Die Bilder sind nur über die angemeldete Schnittstelle abrufbar, nie auf dem Gerät gespeichert.
 _Avoid_: Fotospeicher, Bildordner
+
+**Verwaistes Mahlzeitenfoto**:
+Ein nicht gelöschtes Mahlzeitenfoto, das mit keinem nicht gelöschten Ernährungseintrag mehr verknüpft ist. Bis zu 24 Stunden lang kann „Rückgängig“ es wieder verknüpfen, danach löscht der Server es.
+_Avoid_: herrenloses Foto, Fotoleiche
 
 **Lebensmittelfavorit**:
 Ein als häufig verwendet markiertes einzelnes Lebensmittel. Er folgt Änderungen am referenzierten Lebensmittel, bleibt durch seine letzte bekannte Fassung aber auch ohne die Quelle nutzbar.

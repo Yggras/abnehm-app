@@ -9,10 +9,11 @@ import { seedManifests, type SeedKey, type SeedManifest } from '@abnehm/contract
 import { InstallationId } from '@abnehm/contracts/sync';
 
 import { islandSyncEntities } from '../../mobile/src/island/island-entities.ts';
+import { challengeSyncEntities } from '../../mobile/src/island/challenges.ts';
 import { dailyGoalCompletionEntity } from '../../mobile/src/daily-goals/index.ts';
 import { energyBookingEntity } from '../../mobile/src/energy/index.ts';
-import { mealPhotoEntity, nutritionEntryEntity, ownFoodEntity } from '../../mobile/src/nutrition/index.ts';
-import { goalVersionEntity, weeklyPlanVersionEntity } from '../../mobile/src/plan/index.ts';
+import { foodFavoriteEntity, mealPhotoEntity, nutritionEntryEntity, ownFoodEntity } from '../../mobile/src/nutrition/index.ts';
+import { dailyGoalEntity, goalVersionEntity, weeklyPlanVersionEntity } from '../../mobile/src/plan/index.ts';
 import type { LocalDatabase } from '../../mobile/src/local-db/index.ts';
 import { createLocalDatabases } from '../../mobile/src/local-db/local-databases.ts';
 import { couplingMember as localMember, outbox as localOutbox, person as localPerson } from '../../mobile/src/local-db/schema/index.ts';
@@ -35,6 +36,8 @@ import { seedServer } from '../dev/seed/server-seed.ts';
 import { couplingMember, person } from '../src/db/schema/index.ts';
 import { createTestBackend, testBaseUrl, type TestBackend } from './support/app.ts';
 import { signIn } from './support/auth-client.ts';
+import { notificationSettingEntity } from '../../mobile/src/notifications/notification-setting-entity.ts';
+import { encouragementEntity } from '../../mobile/src/partner/encouragement.ts';
 
 // Anzeigename unter „Konto“ (#119) mit dem Szenario `gekoppelt` (#117): Philipp ändert seinen Namen über
 // das Modul der Einstellungen (`followOwnDisplayName`, Person-Upsert mit Outbox), auf echtem SQLite gegen die
@@ -51,7 +54,7 @@ afterEach(() => {
 
 /** Alle Sync-Entitäten der App, wie im Composition Root (`src/session/device-session.ts`). */
 const registry = createSyncRegistry([
-  ...foundationSyncEntities, ...islandSyncEntities, goalVersionEntity, weeklyPlanVersionEntity, dailyGoalCompletionEntity, energyBookingEntity, waterEntryEntity, weightEntryEntity, sportEntryEntity, nutritionEntryEntity, mealPhotoEntity, ownFoodEntity,
+  ...foundationSyncEntities, ...islandSyncEntities, ...challengeSyncEntities, goalVersionEntity, weeklyPlanVersionEntity, dailyGoalEntity, dailyGoalCompletionEntity, energyBookingEntity, waterEntryEntity, weightEntryEntity, sportEntryEntity, nutritionEntryEntity, mealPhotoEntity, ownFoodEntity, foodFavoriteEntity, notificationSettingEntity, encouragementEntity,
 ]);
 
 /**
@@ -106,7 +109,7 @@ async function phone(backend: TestBackend, manifest: SeedManifest, key: SeedKey,
 describe('Anzeigename im Szenario gekoppelt', () => {
   it('kommt nach dem Pull beim Partner am Kopplungsmitglied an und lässt die Zeitzone unberührt', async () => {
     const backend = await createTestBackend({ clock: createTestClock(gekoppelt.clock) });
-    await seedServer(backend.database, gekoppelt);
+    await seedServer(backend.database, gekoppelt, backend.inviteCodes);
     const philipp = await phone(backend, gekoppelt, 'philipp-iphone');
     const anna = await phone(backend, gekoppelt, 'anna-android');
     expect(anna.member(philipp.personId)?.displayName).toBe('Philipp');

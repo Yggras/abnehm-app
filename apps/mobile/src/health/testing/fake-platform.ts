@@ -9,13 +9,14 @@ import type {
   HealthBackgroundHandler,
   HealthChanges,
   HealthDataType,
-  HealthOrigin,
   HealthPlatformAdapter,
   HealthRecord,
   HealthRecordOf,
   HealthWeightRecord,
   HealthWorkoutRecord,
 } from '../platform';
+import { fitbitSourceAppId } from '../../trackers/entry-texts';
+import { daysBefore, tallyOrigins } from '../platform';
 
 // Health-Attrappe (Spezifikation 3, Abschnitte 2 und 9; #183): deterministisch steuerbare Implementierung
 // des Health-Plattform-Adapters. Es gibt sie nur in Tests, im Development- und im E2E-Build; registriert ist
@@ -27,7 +28,7 @@ import type {
 export const healthFakeMarker = 'health_attrappe';
 
 /** Kennung von Google Health (Fitbit) als Quell-App (Spezifikation 3, Abschnitt 6). */
-export const fitbitApp = { id: 'com.fitbit.FitbitMobile', name: null } as const;
+export const fitbitApp = { id: fitbitSourceAppId, name: null } as const;
 
 type Change = Readonly<{ sequence: number; type: HealthDataType; externalKey: string }>;
 
@@ -115,16 +116,8 @@ export function createFakeHealthPlatform({ origin, clock }: FakeHealthPlatformOp
       return { upserts, deletedKeys, cursor: next, cursorExpired: false };
     },
     recentOrigins(days) {
-      const since = Date.parse(clock.read().instant) - days * 86_400_000;
-      const origins = new Map<string, { sourceApp: HealthRecord['sourceApp']; workouts: number; weights: number }>();
-      for (const record of records.values()) {
-        if (Date.parse(atOf(record)) < since) continue;
-        const entry = origins.get(record.sourceApp.id) ?? { sourceApp: record.sourceApp, workouts: 0, weights: 0 };
-        if (record.type === 'workout') entry.workouts += 1;
-        else entry.weights += 1;
-        origins.set(record.sourceApp.id, entry);
-      }
-      return Promise.resolve([...origins.values()] satisfies HealthOrigin[]);
+      const since = Date.parse(daysBefore(clock.read().instant, days));
+      return Promise.resolve(tallyOrigins([...records.values()].filter((record) => Date.parse(atOf(record)) >= since)));
     },
     backgroundCapability: () => Promise.resolve(background),
     registerBackground(next) {
@@ -227,6 +220,8 @@ export const healthScenarios = [
   'zwei_weckungen',
   'fitbit_vorhanden',
   'fitbit_fehlt',
+  'korrekturen',
+  'korrekturen_quelle',
 ] as const;
 export type HealthScenario = (typeof healthScenarios)[number];
 
@@ -245,6 +240,10 @@ const scaleApp = { id: 'com.withings.wiScaleNG', name: 'Withings' } as const;
  * - `nicht_verfuegbar`, `installation_noetig`, `keine_daten`: Verfügbarkeit bzw. eine leere Quelle.
  * - `zwei_weckungen`: Google Health schreibt Training und Gewicht zugleich und weckt zweimal fast gleichzeitig.
  * - `fitbit_vorhanden`, `fitbit_fehlt`: Quell-Apps der letzten 30 Tage mit bzw. ohne Google Health (Fitbit).
+ * - `korrekturen` (#186): heute eine automatisch erkannte Fehlaufnahme (12 min Gehen), ein als Radfahren erkanntes
+ *   Training und ein Waagenwert. Die Person blendet danach die Fehlaufnahme aus und ändert die Art des zweiten.
+ * - `korrekturen_quelle`: auf `korrekturen` aufbauend ändert die Quelle alle drei Datensätze (Upsert): andere
+ *   Dauern bzw. Gramm, das zweite Training mit anderer Plattformart. Ausblendung und überschriebene Art bleiben.
  */
 export async function applyHealthScenario(fake: FakeHealthPlatform, scenario: HealthScenario, clock: Clock): Promise<void> {
   const now = clock.read().instant;
@@ -302,5 +301,23 @@ export async function applyHealthScenario(fake: FakeHealthPlatform, scenario: He
     case 'fitbit_fehlt':
       fake.reset();
       fake.put(fakeWorkout('training-uhr', ago(3), 30 * 60, { platformActivityType: 37, sourceApp: watchApp }), fakeWeight('gewicht-waage', ago(1), 82_500, { sourceApp: scaleApp }));
+      return;
+    case 'korrekturen':
+      fake.reset();
+      fake.put(
+        fakeWorkout('training-fehlaufnahme', minutesFrom(now, -150), 12 * 60, { platformActivityType: 52 }),
+        fakeWorkout('training-falsch-erkannt', minutesFrom(now, -90), 45 * 60, { platformActivityType: 13, activeMilliKcal: 380_000 }),
+        fakeWeight('gewicht-korrektur', minutesFrom(now, -300), 82_437, { sourceApp: scaleApp }),
+      );
+      return;
+    case 'korrekturen_quelle':
+      // Dieselben Datensätze mit ihren Zeitpunkten, aber neuen Werten aus der Quelle.
+      for (const record of [...fake.records('workout'), ...fake.records('weight')]) {
+        if (record.type === 'workout' && record.externalKey === 'training-fehlaufnahme') fake.put(fakeWorkout(record.externalKey, record.startedAt, 14 * 60, { ...record }));
+        if (record.type === 'workout' && record.externalKey === 'training-falsch-erkannt') {
+          fake.put(fakeWorkout(record.externalKey, record.startedAt, 48 * 60, { ...record, platformActivityType: 37 }));
+        }
+        if (record.type === 'weight' && record.externalKey === 'gewicht-korrektur') fake.put({ ...record, weightG: 82_512 });
+      }
   }
 }

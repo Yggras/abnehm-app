@@ -272,7 +272,9 @@ describe('Erstplan speichern', () => {
   it('nach „Zurück“ mit geänderter Eingabe gilt die Änderung ab morgen; heute bleibt die erste Fassung, das Startgewicht bleibt eines', async () => {
     const { plan, weights, goals, weeklyPlanDays, operations, reports } = await setup();
 
+    expect(plan.hasPlanToday()).toBe(false);
     await plan.saveInitialPlan(draft);
+    expect(plan.hasPlanToday()).toBe(true);
     reports.splice(0);
     await expect(plan.saveInitialPlan({ ...draft, weightG: 80_500, waterTargetMl: 2_000, sportDays: ['mittwoch'] })).resolves.toEqual({
       type: 'gespeichert',
@@ -292,6 +294,20 @@ describe('Erstplan speichern', () => {
     expect(mittwoch('2026-10-15')).toMatchObject({ baustein3: 'sporteinheit' });
     expect(operations().filter((operation) => operation.type === 'createGoalVersion')).toHaveLength(2);
     expect(reports.filter((report) => report.cause === 'planaenderung')).toEqual([{ personId: philipp, localDates: october(15, 27), cause: 'planaenderung' }]);
+  });
+
+  it('eine Zielversion besteht, gleich ab welchem Tag; heute gilt sie in einer Zone, in der noch gestern ist, aber nicht', async () => {
+    const { plan, clock } = await setup();
+    expect(plan.hasGoalVersion()).toBe(false);
+
+    await plan.saveInitialPlan(draft);
+    expect(plan.hasGoalVersion()).toBe(true);
+
+    // Ein Gerät in Los Angeles: Dort ist noch der 14.10. früh, die Fassungen gelten ab heute in Berlin.
+    clock.setTimeZone(TimeZone.parse('America/Los_Angeles'));
+    clock.advanceBy(-11 * 60 * 60 * 1_000);
+    expect(plan.hasPlanToday()).toBe(false);
+    expect(plan.hasGoalVersion()).toBe(true);
   });
 
   it('lehnt einen ungültigen Entwurf ab, bevor es etwas schreibt oder wiegt', async () => {

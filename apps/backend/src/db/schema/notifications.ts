@@ -1,7 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { check, pgTable, unique } from 'drizzle-orm/pg-core';
 
-import { EncouragementKey } from '@abnehm/contracts/partner';
+import { EncouragementKey, EncouragementPushStatus } from '@abnehm/contracts/partner';
 
 import { coupling, person } from './accounts.ts';
 import { day, flag, id, instant, json, mutable, oneOf, ref, text, whole } from './columns.ts';
@@ -9,7 +9,6 @@ import { day, flag, id, instant, json, mutable, oneOf, ref, text, whole } from '
 // Benachrichtigungen, Anfeuern und Geräte (Spezifikation 0, Abschnitte 2, 8 und 9; Spezifikation 5,
 // Abschnitte 4, 9 und 10). Push-Installation, Intents und Zustellversuche gibt es nur in Postgres.
 
-export const pushStatuses = ['ohne_push', 'ausstehend', 'zugestellt', 'unterdrueckt', 'fehlgeschlagen'] as const;
 export const intentTypes = [
   'anfeuern',
   'levelaufstieg',
@@ -21,6 +20,14 @@ export const intentTypes = [
   'deko_geschenk',
   'entkopplung',
 ] as const;
+
+/** Zustellstatus eines Intents (Spezifikation 5, Abschnitt 9). */
+export const intentStatuses = ['offen', 'unterdrueckt', 'keine_installation', 'zugestellt', 'fehlgeschlagen'] as const;
+export type IntentStatus = (typeof intentStatuses)[number];
+
+/** Status eines Zustellversuchs (Spezifikation 5, Abschnitt 9). */
+export const deliveryAttemptStatuses = ['geplant', 'gesendet', 'ticket_fehler', 'quittiert', 'quittung_fehler', 'aufgegeben'] as const;
+export type DeliveryAttemptStatus = (typeof deliveryAttemptStatuses)[number];
 
 /** Lokale Wanduhrzeit `HH:MM`. */
 const wallClock = (column: unknown) => sql`${column} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'`;
@@ -75,7 +82,7 @@ export const encouragement = pgTable(
   },
   (t) => [
     check('encouragement_message_key_check', oneOf(t.messageKey, EncouragementKey.options)),
-    check('encouragement_push_status_check', oneOf(t.pushStatus, pushStatuses)),
+    check('encouragement_push_status_check', oneOf(t.pushStatus, EncouragementPushStatus.options)),
     check('encouragement_recipient_check', sql`${t.senderPersonId} <> ${t.recipientPersonId}`),
   ],
 );
@@ -118,10 +125,10 @@ export const notificationIntent = pgTable(
     recipientPersonId: ref('recipient_person_id')
       .notNull()
       .references(() => person.id),
-    type: text('type').notNull(),
+    type: text('type').$type<(typeof intentTypes)[number]>().notNull(),
     messageKey: text('message_key').notNull(),
     payload: json<Record<string, unknown>>('payload').notNull(),
-    status: text('status').notNull(),
+    status: text('status').$type<IntentStatus>().notNull(),
     createdAt: instant('created_at').notNull(),
     statusChangedAt: instant('status_changed_at').notNull(),
   },
@@ -129,7 +136,7 @@ export const notificationIntent = pgTable(
     check('notification_intent_type_check', oneOf(t.type, intentTypes)),
     check(
       'notification_intent_status_check',
-      oneOf(t.status, ['offen', 'unterdrueckt', 'keine_installation', 'zugestellt', 'fehlgeschlagen']),
+      oneOf(t.status, intentStatuses),
     ),
     check(
       'notification_intent_id_check',
@@ -152,7 +159,7 @@ export const deliveryAttempt = pgTable(
     recipientPersonId: ref('recipient_person_id')
       .notNull()
       .references(() => person.id),
-    status: text('status').notNull(),
+    status: text('status').$type<DeliveryAttemptStatus>().notNull(),
     expoTicketId: text('expo_ticket_id'),
     errorCode: text('error_code'),
     attemptCount: whole('attempt_count').notNull(),
@@ -166,7 +173,7 @@ export const deliveryAttempt = pgTable(
     unique('delivery_attempt_installation_uq').on(t.intentId, t.installationId),
     check(
       'delivery_attempt_status_check',
-      oneOf(t.status, ['geplant', 'gesendet', 'ticket_fehler', 'quittiert', 'quittung_fehler', 'aufgegeben']),
+      oneOf(t.status, deliveryAttemptStatuses),
     ),
     check('delivery_attempt_count_check', sql`${t.attemptCount} >= 0`),
   ],

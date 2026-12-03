@@ -20,6 +20,14 @@ import {
 export type AmountInputProblem = AmountProblem | 'leer' | 'format' | 'tausenderpunkt';
 
 /**
+ * Eine Basismenge (mg bzw. ml) als Anzeigemenge in Tausendsteln der Basiseinheit: mg sind schon Tausendstel g,
+ * ml werden zu Tausendsteln ml.
+ */
+export function baseDisplayMilli(baseUnit: NutritionSnapshot['baseUnit'], baseAmount: number): number {
+  return baseUnit === 'g' ? baseAmount : baseAmount * 1_000;
+}
+
+/**
  * Standardmenge einer Einheit in Tausendsteln, wenn nichts Eigenes vorliegt (Spezifikation 2,
  * Abschnitt 6): 100 g bzw. 100 ml in der Basiseinheit, sonst 1 Stück bzw. 1 Portion.
  */

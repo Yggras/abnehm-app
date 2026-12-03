@@ -26,6 +26,7 @@ export type SeedVariant = Readonly<{
 
 const manifestSuite = 'apps/backend/test/seed-manifeste-app.test.ts';
 const randzustaende = 'apps/backend/test/seed-randzustaende-app.test.ts';
+const randzustaendeErnaehrung = 'packages/contracts/test/seeds-randzustaende-ernaehrung.test.ts';
 const syncSzenarien = 'apps/backend/test/seed-sync-szenarien-app.test.ts';
 const profiles = 'apps/mobile/src/test-capabilities/profiles.test.ts';
 
@@ -43,8 +44,14 @@ export const seedVariants: readonly SeedVariant[] = [
   manifest('solo-gewicht-steigend'),
   manifest('solo-gewicht-ohne-14-tage'),
   manifest('solo-haltemodus'),
+  manifest('solo-haltemodus-schwanger', 'packages/contracts/test/seeds-ziele-einstellungen.test.ts'),
+  manifest('solo-haltemodus-essstoerung', 'packages/contracts/test/seeds-ziele-einstellungen.test.ts'),
+  manifest('solo-haltemodus-untergewicht', 'packages/contracts/test/seeds-ziele-einstellungen.test.ts'),
+  manifest('solo-budget-angehoben', 'packages/contracts/test/seeds-ziele-einstellungen.test.ts'),
+  manifest('solo-ziele-ab-morgen', 'packages/contracts/test/seeds-ziele-einstellungen.test.ts'),
   manifest('gekoppelt', 'apps/backend/test/seed-app.test.ts'),
   manifest('nach_entkopplung', 'apps/backend/test/seed-app.test.ts'),
+  manifest('einladung-nach-entkopplung', 'apps/backend/test/seed-partner-app.test.ts'),
   manifest('frisches_konto', 'apps/backend/test/seed-app.test.ts'),
   manifest('leer'),
   manifest('teilweise'),
@@ -52,6 +59,13 @@ export const seedVariants: readonly SeedVariant[] = [
   manifest('nach_erfuellung_korrigiert', randzustaende),
   manifest('tagesende_offen', randzustaende),
   manifest('tagesende_abgeschlossen', randzustaende),
+  manifest('ernaehrung-offen', randzustaende, randzustaendeErnaehrung),
+  manifest('ernaehrung-teilweise', randzustaende, randzustaendeErnaehrung),
+  manifest('ernaehrung-erfuellt', randzustaende, randzustaendeErnaehrung),
+  manifest('ernaehrung-nach-erfuellung-korrigiert', randzustaende, randzustaendeErnaehrung),
+  manifest('kalorienbudget-unter-untergrenze', randzustaende, randzustaendeErnaehrung),
+  manifest('kalorienbudget-im-budget', randzustaende, randzustaendeErnaehrung),
+  manifest('kalorienbudget-ueber-budget', randzustaende, randzustaendeErnaehrung),
   manifest('veralteter_partnerstand', randzustaende),
   manifest('zwei_installationen', syncSzenarien),
   manifest('offline_sync', syncSzenarien),
@@ -59,8 +73,21 @@ export const seedVariants: readonly SeedVariant[] = [
   manifest('rollenwahl-offen', 'apps/backend/test/seed-island-app.test.ts'),
   manifest('haelfte-voll', 'apps/backend/test/seed-island-app.test.ts'),
   manifest('doppelausgabe', 'apps/backend/test/seed-island-app.test.ts'),
+  manifest('feldkonflikt', 'apps/backend/test/seed-island-app.test.ts'),
+  manifest('ereignisse-voll', 'apps/backend/test/seed-island-app.test.ts'),
+  manifest('levelaufstieg-ausstehend', 'apps/backend/test/seed-island-app.test.ts'),
+  manifest('formwechsel', 'apps/backend/test/seed-island-app.test.ts'),
+  manifest('challenge-vorgeschlagen', 'apps/backend/test/seed-island-app.test.ts'),
+  manifest('challenge-verfallen', 'apps/backend/test/seed-island-app.test.ts'),
+  manifest('challenge-passt-nicht', 'apps/backend/test/seed-island-app.test.ts'),
+  manifest('projekt-abschluss', 'apps/backend/test/seed-island-app.test.ts'),
+  manifest('momo-schrank', 'apps/backend/test/seed-island-app.test.ts'),
   manifest('tage_ohne_app_oeffnung', 'packages/contracts/test/seeds-tagesziele.test.ts'),
   manifest('zeitzonen_reisen', 'packages/contracts/test/seeds-tagesziele.test.ts'),
+  manifest('budgetvorschlag-senken', 'packages/contracts/test/seeds-budgetvorschlag.test.ts', 'apps/mobile/src/plan/budget-suggestion-seeds.test.ts'),
+  manifest('budgetvorschlag-anheben', 'packages/contracts/test/seeds-budgetvorschlag.test.ts', 'apps/mobile/src/plan/budget-suggestion-seeds.test.ts'),
+  manifest('onboarding-unterbrochen', 'apps/mobile/src/onboarding/Onboarding.test.tsx'),
+  manifest('zweites-geraet', 'apps/mobile/src/onboarding/Onboarding.test.tsx'),
   profile('uhr-ungesichert-24h'),
   profile('uhr-reise'),
   profile('transport-offline'),

@@ -1,23 +1,38 @@
-import { AreaKey, LocalDate, type BausteinKey } from '../src/base.ts';
+import { AreaKey, EntityId, LocalDate, type BausteinKey } from '../src/base.ts';
 import type { PartnerSharingLevel } from '../src/coupling.ts';
 import type { DailyGoalSlot } from '../src/daily-goals.ts';
+import { defaultNotificationSetting, notificationSettingId } from '../src/notifications.ts';
 import { partnerSummaryBounds, partnerSummaryPeriod, type PartnerDailyGoalStage } from '../src/partner.ts';
 import { buildSeedState, type SeedEntity, type SeedPart } from './build.ts';
-import { seedAccounts, seedClock, seedDayEnds, seedDays, seedIds, seedImageKeys, seedInstallations } from './ids.ts';
+import { seedAccounts, seedClock, seedDayEnds, seedDays, seedIds, seedImageKeys, seedInstallations, seedUtcOffsetMinutes } from './ids.ts';
 import { SeedExtensions, SeedManifest, type SeedRow } from './manifest.ts';
 import {
   seedCompletion,
   seedCreated as created,
   seedDailyGoals,
   seedDay as day,
-  seedManualOrigin,
+  seedGoalVersion,
+  seedImportedSportEntry,
   seedSportEntry,
   seedWaterEntry,
   seedWeeklyPlan,
+  seedWeightEntry,
   type SeedWeeklyPlan,
 } from './rows.ts';
+import { gekoppeltBesuche, type SeedVisit } from './ereignisse.ts';
 import { geschluepftePart } from './geschluepft.ts';
-import { philippThresholds, soloParts, soloWeeklyPlan } from './solo.ts';
+import {
+  philippThresholds,
+  soloErnaehrung,
+  soloErnaehrungVortag,
+  soloFundament,
+  soloTrackerOf,
+  soloWaterToday,
+  soloWeeklyPlan,
+  soloZieleOf,
+  weighingsSolo,
+  type SeedWeighing,
+} from './solo.ts';
 import { energieverlaufPart, gekoppeltBauten, type SeedBuild } from './spielverlauf.ts';
 
 // Szenario `gekoppelt` (Spezifikation 0, Abschnitt 12; #117): Philipp (iPhone, Rolle Bauen) und Anna
@@ -25,9 +40,15 @@ import { energieverlaufPart, gekoppeltBauten, type SeedBuild } from './spielverl
 // geschlüpft. Beide haben Ziele, Wochenplan, drei Tagesziele von heute und teilweise erfüllte Tracker:
 // Philipp hat ein Tagesziel erfüllt, Anna zwei, jeweils mit `+1`-Gutschrift. Philipp teilt alle vier
 // Bereiche, Anna hält Ernährung privat und teilt die übrigen drei. Beide teilen ihre Mahlzeitenfotos;
-// jede Person hat heute ein geteiltes Foto zum Mittagessen. Der Server hat die Zusammenfassungen und den
+// jede Person hat heute ein geteiltes Foto zum Mittagessen. Philipp hat dazu ein zweites, einzeln vom Teilen
+// ausgenommenes Foto und als Randzustand ein verwaistes Foto von gestern (#164). Der Server hat die Zusammenfassungen und den
 // groben Tageszielstand für den jeweiligen Partner zur festen Uhr berechnet; beide Geräte sind auf dem
-// Stand des Servers. Philipps eigene Daten sind die aus `solo`, ergänzt um eine Sporteinheit heute.
+// Stand des Servers. Philipps eigene Daten sind die aus `solo`, nur seine Tracker-Daten sind die der
+// Partner-Szenarien (Spezifikation 3, Abschnitt 9; #181): Philipp (Apple Health) hat eine Sportwoche mit
+// Import, Ersetzung und Ausblendung und ein Gewicht über 30 Tage; Anna (Health Connect) liegt beim Wasser
+// über dem Ziel, hat ihre Sportwoche erreicht und einen sinkenden Trend. Philipps Wasser bleibt das aus
+// `solo`: 1250 von 2500 ml statt der „750 von 1500 ml“ der Spezifikation, also dieselben 50 %
+// (Nutzerentscheidung in #181).
 // Alle Werte sind erfunden; die Zielwerte sind plausibel, aber nicht mit dem Zielrechner berechnet.
 //
 // Zwei Inhalte reserviert das Manifest als versionierte Erweiterungspunkte (`extensions`): die
@@ -106,34 +127,30 @@ const annaThresholds = {
 const annaZiele: SeedPart = {
   area: 'ziele',
   entities: [
-    {
-      table: 'goal_version',
-      // Seit #128 beim Sync angemeldet: Die Fassung steht im Änderungsprotokoll.
-      entityType: 'goal_version',
-      ownerPersonId: anna,
-      row: {
-        id: seedIds.goalVersion.anna,
-        person_id: anna,
-        valid_from: seedDays.zielstart,
-        calorie_budget_milli_kcal: 1_930_000,
-        basal_metabolic_rate_milli_kcal: 1_459_000,
-        total_energy_expenditure_milli_kcal: 2_330_000,
-        lower_bound_milli_kcal: 1_459_000,
-        deficit_milli_kcal: 400_000,
-        budget_source: 'berechnet',
-        calculation_sex: 'weiblich',
-        age_years: 34,
-        height_cm: 168,
-        weight_g: 74_000,
-        activity_level: 'aktiv',
-        maintenance_reason: null,
+    seedGoalVersion({
+      id: seedIds.goalVersion.anna,
+      personId: anna,
+      createdAt: '2026-10-01T18:10:00.000Z',
+      values: {
+        validFrom: seedDays.zielstart,
+        calorieBudgetMilliKcal: 1_930_000,
+        basalMetabolicRateMilliKcal: 1_459_000,
+        totalEnergyExpenditureMilliKcal: 2_330_000,
+        lowerBoundMilliKcal: 1_459_000,
+        deficitMilliKcal: 400_000,
+        budgetSource: 'berechnet',
+        calculationSex: 'weiblich',
+        ageYears: 34,
+        heightCm: 168,
+        weightG: 74_000,
+        activityLevel: 'aktiv',
+        maintenanceReason: null,
         pace: 'entspannt',
-        goal_weight_g: 68_000,
-        water_target_ml: 2_000,
-        weekly_sport_target_minutes: 120,
-        ...created('2026-10-01T18:10:00.000Z'),
+        goalWeightG: 68_000,
+        waterTargetMl: 2_000,
+        weeklySportTargetMinutes: 120,
       },
-    },
+    }),
     seedWeeklyPlan({ id: seedIds.weeklyPlanVersion.anna, personId: anna, validFrom: seedDays.zielstart, createdAt: '2026-10-01T18:10:00.000Z', plan: annaWeeklyPlan }),
     ...seedDailyGoals({
       personId: anna,
@@ -148,8 +165,57 @@ const annaZiele: SeedPart = {
 };
 
 /**
- * Tracker (Spezifikation 3): Philipps Krafttraining heute; Anna hat ihr Wasserziel voll, ist heute
- * gelaufen und hat sich gestern gewogen.
+ * Philipps manuelle Messungen der letzten 30 Tage, mit Lücken und zwei Messungen am 24.09.; die späte zählt
+ * nicht als Tagesgewicht. Die letzten beiden sind die aus `solo`, heute (Wiegetag) wiegt er noch nicht.
+ */
+const philippWeighings: readonly SeedWeighing[] = [
+  ...(
+    [
+      [93_400, '2026-09-15T05:30:00.000Z', '2026-09-15'],
+      [93_200, '2026-09-17T05:30:00.000Z', '2026-09-17'],
+      [93_500, '2026-09-18T05:30:00.000Z', '2026-09-18'],
+      [93_000, '2026-09-22T05:30:00.000Z', '2026-09-22'],
+      [92_800, '2026-09-24T05:30:00.000Z', '2026-09-24'],
+      [93_400, '2026-09-24T18:00:00.000Z', '2026-09-24'],
+      [92_600, '2026-09-29T05:30:00.000Z', '2026-09-29'],
+      // Beim Onboarding gewogen, wie in Philipps Zielversion.
+      [92_000, '2026-10-01T07:03:00.000Z', seedDays.zielstart],
+      [92_100, '2026-10-08T05:30:00.000Z', '2026-10-08'],
+    ] as const
+  ).map(([weight, at, localDate], index) => ({ id: seedIds.weightEntry.philippMonat[index]!, weight, at, localDate })),
+  ...weighingsSolo,
+];
+
+/**
+ * Philipps Daten: die aus `solo`, nur mit seinen Messungen der letzten 30 Tage und ohne die Sportwoche von `solo`.
+ * Seine Ernährung am Vortag gehört dazu (Spezifikation 2, Abschnitt 13; #167): Die Zusammenfassung `ernaehrung`
+ * zählt nur heute.
+ */
+const philippParts: readonly SeedPart[] = [
+  soloFundament,
+  soloZieleOf(soloWeeklyPlan),
+  soloTrackerOf(soloWaterToday, [], philippWeighings),
+  soloErnaehrung,
+  soloErnaehrungVortag,
+];
+
+const philippSport = seedIds.sportEntry.philippPartner;
+const [annaMontag, annaDienstag] = seedIds.sportEntry.annaWoche as [string, string];
+const [anna01, anna04, anna07, anna10] = seedIds.weightEntry.annaVerlauf as [string, string, string, string];
+
+/** Philipps manuelle Radtour (16:00–16:35 UTC) liegt ganz im Import (15:55–16:40 UTC); der Import um 17:00 hat sie ersetzt. */
+const replacedRide = seedSportEntry({
+  id: philippSport.dienstagErsetzt, personId: philipp, activity: 'radfahren', startedAt: '2026-10-13T16:00:00.000Z', minutes: 35,
+  createdAt: '2026-10-13T16:40:00.000Z', localDate: seedDays.gestern,
+});
+
+/**
+ * Tracker (Spezifikation 3, Abschnitt 9; #181):
+ * - Philipp: Montag ein Lauf (30 min). Dienstag hat Fitbit eine Radtour (45 min) importiert, die seine
+ *   manuelle Radtour (35 min) ersetzt. Heute hat er Krafttraining eingetragen und einen erkannten Spaziergang
+ *   ausgeblendet. Es zählen 30 + 45 + 30 = 105 von 150 Minuten. Am 05.10. hat seine Waage einen Wert importiert.
+ * - Anna: heute gelaufen (manuell) und 2250 von 2000 ml getrunken; Montag und Dienstag hat Fitbit je ein
+ *   Training importiert, zusammen 45 + 50 + 30 = 125 von 120 Minuten. Ihr Gewicht sinkt seit dem Zielstart.
  */
 const tracker: SeedPart = {
   area: 'tracker',
@@ -159,29 +225,56 @@ const tracker: SeedPart = {
       { id: seedIds.sportEntry.annaHeute, person: anna, activity: 'laufen', at: '2026-10-14T05:30:00.000Z', minutes: 45 },
     ].map(({ id, person, activity, at, minutes }) =>
       seedSportEntry({ id, personId: person, activity, startedAt: at, minutes, createdAt: at, localDate: seedDays.heute })),
+    seedSportEntry({
+      id: philippSport.montag, personId: philipp, activity: 'laufen', startedAt: '2026-10-12T16:00:00.000Z', minutes: 30,
+      createdAt: '2026-10-12T16:35:00.000Z', localDate: seedDays.vorgestern,
+    }),
+    seedImportedSportEntry({
+      id: philippSport.dienstagImport, person: philipp, activity: 'radfahren', startedAt: '2026-10-13T15:55:00.000Z', minutes: 45, milliKcal: 380_000,
+      localDate: seedDays.gestern, at: '2026-10-13T17:00:00.000Z', from: { origin: 'apple_health', externalKey: 'SEED-HK-WORKOUT-PHILIPP-1' },
+    }),
+    { ...replacedRide, row: { ...replacedRide.row, replaced_by_entry_id: philippSport.dienstagImport, updated_at: '2026-10-13T17:00:00.000Z' } },
+    seedImportedSportEntry({
+      id: philippSport.heuteAusgeblendet, person: philipp, activity: 'gehen', startedAt: '2026-10-14T06:10:00.000Z', minutes: 18, milliKcal: 70_000,
+      localDate: seedDays.heute, at: '2026-10-14T06:40:00.000Z', updatedAt: '2026-10-14T07:15:00.000Z',
+      from: { origin: 'apple_health', externalKey: 'SEED-HK-WORKOUT-PHILIPP-2', hiddenAt: '2026-10-14T07:15:00.000Z' },
+    }),
+    seedWeightEntry({
+      id: seedIds.weightEntry.philippWaage, person: philipp, weightG: 92_315, at: '2026-10-05T05:20:00.000Z', localDate: '2026-10-05',
+      from: { origin: 'apple_health', externalKey: 'SEED-HK-WEIGHT-PHILIPP-1' },
+    }),
+    seedImportedSportEntry({
+      id: annaMontag, person: anna, activity: 'laufen', startedAt: '2026-10-12T05:00:00.000Z', minutes: 50, milliKcal: 420_000,
+      localDate: seedDays.vorgestern, at: '2026-10-12T06:10:00.000Z', from: { origin: 'health_connect', externalKey: 'seed-hc-exercise-anna-1' },
+    }),
+    seedImportedSportEntry({
+      id: annaDienstag, person: anna, activity: 'yoga_dehnen', startedAt: '2026-10-13T17:00:00.000Z', minutes: 30, milliKcal: 90_000,
+      localDate: seedDays.gestern, at: '2026-10-13T17:45:00.000Z', from: { origin: 'health_connect', externalKey: 'seed-hc-exercise-anna-2' },
+    }),
     ...[
       { id: seedIds.waterEntry.annaHeute[0], amount: 1_200, at: '2026-10-14T07:00:00.000Z' },
       { id: seedIds.waterEntry.annaHeute[1], amount: 800, at: '2026-10-14T11:30:00.000Z' },
-    ].map(({ id, amount, at }) => seedWaterEntry({ id, personId: anna, amountMl: amount, loggedAt: at, localDate: seedDays.heute })),
-    {
-      table: 'weight_entry',
-      // Seit #175 beim Sync angemeldet: Der Eintrag steht im Änderungsprotokoll.
-      entityType: 'weight_entry',
-      ownerPersonId: anna,
-      row: {
-        id: seedIds.weightEntry.annaGestern,
-        person_id: anna,
-        weight_g: 73_600,
-        measured_at: '2026-10-13T05:15:00.000Z',
-        ...seedManualOrigin,
-        ...day(seedDays.gestern),
-        ...created('2026-10-13T05:15:00.000Z'),
-      },
-    },
+      { id: seedIds.waterEntry.annaHeute[2], amount: 250, at: '2026-10-14T11:45:00.000Z' },
+    ].map(({ id, amount, at }) => seedWaterEntry({ id: id!, personId: anna, amountMl: amount, loggedAt: at, localDate: seedDays.heute })),
+    // Beim Onboarding gewogen, wie in Annas Zielversion; dazwischen zwei Waagenwerte aus Health Connect.
+    seedWeightEntry({ id: anna01, person: anna, weightG: 74_000, at: '2026-10-01T18:05:00.000Z', localDate: seedDays.zielstart }),
+    seedWeightEntry({
+      id: anna04, person: anna, weightG: 73_850, at: '2026-10-04T05:10:00.000Z', localDate: '2026-10-04',
+      from: { origin: 'health_connect', externalKey: 'seed-hc-weight-anna-1' },
+    }),
+    seedWeightEntry({ id: anna07, person: anna, weightG: 73_900, at: '2026-10-07T05:30:00.000Z', localDate: '2026-10-07' }),
+    seedWeightEntry({
+      id: anna10, person: anna, weightG: 73_640, at: '2026-10-10T05:10:00.000Z', localDate: '2026-10-10',
+      from: { origin: 'health_connect', externalKey: 'seed-hc-weight-anna-2' },
+    }),
+    seedWeightEntry({ id: seedIds.weightEntry.annaGestern, person: anna, weightG: 73_600, at: '2026-10-13T05:15:00.000Z', localDate: seedDays.gestern }),
   ],
 };
 
-/** Ein Mittagessen aus einem KI-Foto: Menge und Werte je 100 g in den Einheiten aus Abschnitt 8. */
+/**
+ * Ein Mittagessen aus einem KI-Foto: Menge und Werte je 100 g in den Einheiten aus Abschnitt 8. Ohne
+ * `localDate` von heute; mit `deletedAt` ist der Eintrag seitdem gelöscht.
+ */
 function photoLunch(options: {
   id: string;
   person: string;
@@ -190,13 +283,15 @@ function photoLunch(options: {
   name: string;
   grams: number;
   per100g: Readonly<{ milliKcal: number; proteinMg: number; carbsMg: number; fatMg: number }>;
+  localDate?: string;
+  deletedAt?: string;
 }): SeedRow {
   const factor = options.grams / 100;
   return {
     id: options.id,
     person_id: options.person,
     consumed_at: options.at,
-    ...day(seedDays.heute),
+    ...day(options.localDate ?? seedDays.heute),
     meal: 'mittagessen',
     capture_method: 'foto',
     food_ref_type: null,
@@ -220,8 +315,18 @@ function photoLunch(options: {
     total_fat_mg: options.per100g.fatMg * factor,
     meal_photo_id: options.photoId,
     ...created(options.at),
+    ...(options.deletedAt !== undefined && { updated_at: options.deletedAt, deleted_at: options.deletedAt }),
   };
 }
+
+/** Philipps Obstsalat von heute: ein zweites Foto zum Mittagessen, einzeln vom Teilen ausgenommen (#164). */
+const privateLunchAt = '2026-10-14T10:50:00.000Z';
+/**
+ * Philipps verwaistes Foto (#164): gestern zum Mittagessen aufgenommen, sein einziger Eintrag gestern gelöscht.
+ * Seit mehr als 24 Stunden mit keinem nicht gelöschten Eintrag verknüpft, setzt der Aufräumjob es beim nächsten
+ * Lauf auf Tombstone und löscht seine Dateien.
+ */
+const orphan = { at: '2026-10-13T10:30:00.000Z', deletedAt: '2026-10-13T10:45:00.000Z' } as const;
 
 /** Ein abgelaufener Fotoentwurf von Philipp: gestern analysiert, seit heute 08:54 UTC nicht mehr bestätigbar. */
 const expiredDraft = {
@@ -235,19 +340,23 @@ const expiredDraft = {
 /**
  * Ernährung (Spezifikation 2): je Person ein geteiltes Mahlzeitenfoto von heute samt Eintrag, seit #162
  * mit festem Bildschlüssel und im Änderungsprotokoll; die synthetischen Bilder beschreibt der
- * Erweiterungspunkt `mealPhotos` (Fassung 2). Dazu Philipps abgelaufener Fotoentwurf (nur Server).
+ * Erweiterungspunkt `mealPhotos` (Fassung 2). Dazu Philipps abgelaufener Fotoentwurf (nur Server) und seit
+ * #164 Philipps einzeln vom Teilen ausgenommener Obstsalat von heute sowie sein verwaistes Foto: Dessen
+ * einziger Eintrag ist seit gestern gelöscht, steht also nur als Löschmarkierung im Änderungsprotokoll.
  */
 const ernaehrung: SeedPart = {
   area: 'ernaehrung',
   entities: [
     ...[
-      { id: seedIds.mealPhoto.philippHeute, imageKey: seedImageKeys.mealPhoto.philippHeute, person: philipp, at: '2026-10-14T10:30:00.000Z' },
-      { id: seedIds.mealPhoto.annaHeute, imageKey: seedImageKeys.mealPhoto.annaHeute, person: anna, at: '2026-10-14T10:45:00.000Z' },
-    ].map(({ id, imageKey, person, at }) => ({
+      { id: seedIds.mealPhoto.philippHeute, imageKey: seedImageKeys.mealPhoto.philippHeute, person: philipp, at: '2026-10-14T10:30:00.000Z', shared: true },
+      { id: seedIds.mealPhoto.annaHeute, imageKey: seedImageKeys.mealPhoto.annaHeute, person: anna, at: '2026-10-14T10:45:00.000Z', shared: true },
+      { id: seedIds.mealPhoto.philippNichtGeteilt, imageKey: seedImageKeys.mealPhoto.philippNichtGeteilt, person: philipp, at: privateLunchAt, shared: false },
+      { id: seedIds.mealPhoto.philippVerwaist, imageKey: seedImageKeys.mealPhoto.philippVerwaist, person: philipp, at: orphan.at, shared: true },
+    ].map(({ id, imageKey, person, at, shared }) => ({
       table: 'meal_photo',
       entityType: 'meal_photo',
       ownerPersonId: person,
-      row: { id, person_id: person, image_key: imageKey, captured_at: at, shared_with_partner: true, ...created(at) },
+      row: { id, person_id: person, image_key: imageKey, captured_at: at, shared_with_partner: shared, ...created(at) },
     })),
     {
       table: 'photo_draft',
@@ -290,6 +399,36 @@ const ernaehrung: SeedPart = {
         name: 'Gemüsecurry mit Reis',
         grams: 350,
         per100g: { milliKcal: 120_000, proteinMg: 4_000, carbsMg: 18_000, fatMg: 3_500 },
+      }),
+    },
+    {
+      table: 'nutrition_entry',
+      entityType: 'nutrition_entry',
+      ownerPersonId: philipp,
+      row: photoLunch({
+        id: seedIds.nutritionEntry.philippNichtGeteilt,
+        person: philipp,
+        photoId: seedIds.mealPhoto.philippNichtGeteilt,
+        at: privateLunchAt,
+        name: 'Obstsalat',
+        grams: 150,
+        per100g: { milliKcal: 60_000, proteinMg: 700, carbsMg: 13_000, fatMg: 300 },
+      }),
+    },
+    {
+      table: 'nutrition_entry',
+      entityType: 'nutrition_entry',
+      ownerPersonId: philipp,
+      row: photoLunch({
+        id: seedIds.nutritionEntry.philippVerwaist,
+        person: philipp,
+        photoId: seedIds.mealPhoto.philippVerwaist,
+        at: orphan.at,
+        localDate: seedDays.gestern,
+        deletedAt: orphan.deletedAt,
+        name: 'Nudelauflauf',
+        grams: 350,
+        per100g: { milliKcal: 150_000, proteinMg: 6_000, carbsMg: 18_000, fatMg: 6_000 },
       }),
     },
   ],
@@ -458,27 +597,36 @@ export function partnerDailyGoalStatusEntity(owner: Partner, stage: PartnerDaily
 /** Was Philipp von Anna sieht: Datenstand, Wasserfortschritt und grober Tageszielstand zu diesem Stand. */
 export type AnnasProjections = Readonly<{ dataAsOf: string; waterPercent: number; stage: PartnerDailyGoalStage }>;
 
-/** Annas Projektionen zur festen Uhr: 2000 von 2000 ml, zwei erfüllte Tagesziele. */
-const annasProjectionsNow: AnnasProjections = { dataAsOf: projectedAt, waterPercent: 100, stage: 'fast_geschafft' };
+/** Annas Projektionen zur festen Uhr: 2250 von 2000 ml, also gedeckelt 100 %, zwei erfüllte Tagesziele. */
+export const annasProjectionsNow: AnnasProjections = { dataAsOf: projectedAt, waterPercent: 100, stage: 'fast_geschafft' };
 
 /**
- * Fundament (#106): Projektionen, wie sie der Vor-Pull-Schritt berechnet hat, Philipps zur festen Uhr.
- * Philipp: zwei Mahlzeitentypen (Frühstück aus `solo`, Mittagessen aus dem Foto), 1250 von 2500 ml,
- * 30 + 35 von 150 Sportminuten der Woche, zwei Tagesgewichte (zu wenige für einen Trend), ein erfülltes
- * Tagesziel. Anna: Wasser und Tageszielstand nach `annas`, 45 von 120 Minuten, ein Tagesgewicht;
- * Ernährung ist privat. Annas Tageszielstand ist die letzte Entität, damit ein späterer Vor-Pull-Schritt
- * ihn als nächste Serverversion schreiben kann (`veralteter_partnerstand`, #113).
+ * Annas Zusammenfassungen für Philipp zum Stand `annas`, in der Reihenfolge, in der der Vor-Pull-Schritt
+ * sie rechnet (Ernährung ist privat): Wasser nach `annas`, 125 von 120 Minuten, Trend −0,2 kg in 14 Tagen.
+ * Sport und Gewicht standen schon um 06:30 UTC so, alle Einträge dazu sind älter.
+ */
+export const annasSummaries = (annas: AnnasProjections): readonly SeedEntity[] => [
+  summary('anna', 'wasser', seedIds.partnerSummary.anna.wasser, { progressPercent: annas.waterPercent }, annas.dataAsOf),
+  summary('anna', 'sport', seedIds.partnerSummary.anna.sport, { countedMinutes: 125, weeklyTargetMinutes: 120 }, annas.dataAsOf),
+  summary('anna', 'gewicht', seedIds.partnerSummary.anna.gewicht, { changeKg: -0.2, direction: 'sinkend' }, annas.dataAsOf),
+];
+
+/**
+ * Fundament (#106): Projektionen, wie sie der Vor-Pull-Schritt mit den Projectors aus #181 berechnet hat,
+ * Philipps zur festen Uhr. Philipp: zwei Mahlzeitentypen (Frühstück aus `solo`, Mittagessen aus dem Foto),
+ * 1250 von 2500 ml, 105 von 150 Sportminuten der Woche, Trend −0,6 kg in 14 Tagen, ein erfülltes
+ * Tagesziel. Anna: `annasSummaries` und der Tageszielstand nach `annas`. Annas Tageszielstand ist die letzte
+ * Entität, damit ein späterer Vor-Pull-Schritt ihn als nächste Serverversion schreiben kann
+ * (`veralteter_partnerstand`, #113).
  */
 const projektionenOf = (annas: AnnasProjections): SeedPart => ({
   area: 'fundament',
   entities: [
     summary('philipp', 'ernaehrung', seedIds.partnerSummary.philipp.ernaehrung, { recordedMealCategories: 2 }),
     summary('philipp', 'wasser', seedIds.partnerSummary.philipp.wasser, { progressPercent: 50 }),
-    summary('philipp', 'sport', seedIds.partnerSummary.philipp.sport, { countedMinutes: 65, weeklyTargetMinutes: 150 }),
-    summary('philipp', 'gewicht', seedIds.partnerSummary.philipp.gewicht, { changeKg: null, direction: 'noch_nicht_verfuegbar' }),
-    summary('anna', 'wasser', seedIds.partnerSummary.anna.wasser, { progressPercent: annas.waterPercent }, annas.dataAsOf),
-    summary('anna', 'sport', seedIds.partnerSummary.anna.sport, { countedMinutes: 45, weeklyTargetMinutes: 120 }, annas.dataAsOf),
-    summary('anna', 'gewicht', seedIds.partnerSummary.anna.gewicht, { changeKg: null, direction: 'noch_nicht_verfuegbar' }, annas.dataAsOf),
+    summary('philipp', 'sport', seedIds.partnerSummary.philipp.sport, { countedMinutes: 105, weeklyTargetMinutes: 150 }),
+    summary('philipp', 'gewicht', seedIds.partnerSummary.philipp.gewicht, { changeKg: -0.6, direction: 'sinkend' }),
+    ...annasSummaries(annas),
     partnerDailyGoalStatusEntity('philipp', 'unterwegs'),
     partnerDailyGoalStatusEntity('anna', annas.stage, annas.dataAsOf),
   ],
@@ -495,11 +643,16 @@ const energieverlauf = energieverlaufPart([
  * (`hatched: false`, #180) wartet die Insel auf die Rollen, und kein Mitglied hat eine. Geschlüpft kommen
  * zuletzt der Energieverlauf seit dem Zielstart und die Inhalte der Insel samt Bauten (#184, #191), damit
  * die Positionen davor gleich bleiben. `annas` legt den Stand von Annas Projektionen fest (#113), `builds`
- * die Bauten auf der Insel.
+ * die Bauten auf der Insel, `visits` die Besucher mit Wunsch (#202).
  */
-const partnerParts = ({ hatched, annas, builds = gekoppeltBauten }: Readonly<{ hatched: boolean; annas: AnnasProjections; builds?: readonly SeedBuild[] }>): readonly SeedPart[] => [
-  ...soloParts, annaPerson, annaZiele, tracker, ernaehrung, energie, kopplungPart({ hatched }), projektionenOf(annas),
-  ...(hatched ? [energieverlauf, geschluepftePart(hatchedAt, builds)] : []),
+const partnerParts = ({
+  hatched,
+  annas,
+  builds = gekoppeltBauten,
+  visits = gekoppeltBesuche,
+}: Readonly<{ hatched: boolean; annas: AnnasProjections; builds?: readonly SeedBuild[]; visits?: readonly SeedVisit[] }>): readonly SeedPart[] => [
+  ...philippParts, annaPerson, annaZiele, tracker, ernaehrung, energie, kopplungPart({ hatched }), projektionenOf(annas),
+  ...(hatched ? [energieverlauf, geschluepftePart(hatchedAt, builds, visits)] : []),
 ];
 
 /** Beiträge des Szenarios, Annas Projektionen zu einem früheren Stand (#113). */
@@ -508,8 +661,81 @@ export const gekoppeltPartsWith = (annas: AnnasProjections): readonly SeedPart[]
 /** Beiträge von `gekoppelt` mit anderen Bauten auf der Insel, etwa `haelfte-voll` (#191). */
 export const gekoppeltPartsBuilt = (builds: readonly SeedBuild[]): readonly SeedPart[] => partnerParts({ hatched: true, annas: annasProjectionsNow, builds });
 
-/** Beiträge des Szenarios `gekoppelt`. */
-export const gekoppeltParts: readonly SeedPart[] = gekoppeltPartsWith(annasProjectionsNow);
+/** Beiträge von `gekoppelt` mit anderen Besuchern auf der Insel, etwa `ereignisse-voll` (#202). */
+export const gekoppeltPartsVisited = (visits: readonly SeedVisit[]): readonly SeedPart[] => partnerParts({ hatched: true, annas: annasProjectionsNow, visits });
+
+/** Philipp hat die Benachrichtigungseinstellung nach der Kopplung gespeichert. */
+const notificationSettingSavedAt = '2026-10-01T18:50:00.000Z';
+
+/**
+ * Partner & Benachrichtigungen (#132): Philipps Benachrichtigungseinstellung ohne Gewicht in den
+ * Check-ins, sonst der Standard. Heute ist sein Wiegetag; der Check-in-Planer erinnert ihn trotzdem
+ * nicht daran. Anna hat nichts gespeichert, für sie gilt der Standard.
+ */
+const benachrichtigungen: SeedPart = {
+  area: 'partner',
+  entities: [
+    {
+      table: 'notification_setting',
+      entityType: 'notification_setting',
+      ownerPersonId: philipp,
+      row: {
+        id: notificationSettingId(EntityId.parse(philipp)),
+        person_id: philipp,
+        midday_enabled: defaultNotificationSetting.middayEnabled,
+        midday_time: defaultNotificationSetting.middayTime,
+        evening_enabled: defaultNotificationSetting.eveningEnabled,
+        evening_time: defaultNotificationSetting.eveningTime,
+        tracker_ernaehrung: true,
+        tracker_wasser: true,
+        tracker_sport: true,
+        tracker_gewicht: false,
+        partner_push_enabled: defaultNotificationSetting.partnerPushEnabled,
+        ...created(notificationSettingSavedAt),
+      },
+    },
+  ],
+};
+
+/**
+ * Partner & Benachrichtigungen (#123): Philipp hat Anna heute schon dreimal angefeuert, jede mit Push. Im
+ * Sheet steht deshalb „Weitere Anfeuerungen sieht Anna in der App, ohne Push.“ Die Pushes sind zugestellt;
+ * Intents und Zustellversuche sind reine Servertechnik und gehören nicht in den Seed.
+ */
+const anfeuerungen: SeedPart = {
+  area: 'partner',
+  entities: (
+    [
+      ['du_schaffst_das', '2026-10-14T06:15:00.000Z'],
+      ['ich_denk_an_dich', '2026-10-14T08:40:00.000Z'],
+      ['stark_heute', '2026-10-14T11:05:00.000Z'],
+    ] as const
+  ).map(([messageKey, at], index) => ({
+    table: 'encouragement',
+    entityType: 'encouragement',
+    couplingId,
+    row: {
+      id: seedIds.encouragement.philippHeute[index]!,
+      coupling_id: couplingId,
+      sender_person_id: philipp,
+      recipient_person_id: anna,
+      message_key: messageKey,
+      sent_at: at,
+      local_date: seedDays.heute,
+      time_zone: seedClock.timeZone,
+      utc_offset_minutes: seedUtcOffsetMinutes,
+      push_status: 'zugestellt',
+      thanked_at: null,
+      ...created(at),
+    },
+  })),
+};
+
+/**
+ * Beiträge des Szenarios `gekoppelt`; Benachrichtigungseinstellung und Anfeuerungen zuletzt, damit die
+ * Positionen davor gleich bleiben.
+ */
+export const gekoppeltParts: readonly SeedPart[] = [...gekoppeltPartsWith(annasProjectionsNow), benachrichtigungen, anfeuerungen];
 
 /** Dieselben Beiträge vor dem Schlüpfen; Spezifikation 4 ergänzt darauf die offene Rollenwahl (`rollenwahl-offen`). */
 export const vorDemSchluepfenParts = partnerParts({ hatched: false, annas: annasProjectionsNow });
@@ -527,6 +753,16 @@ export const gekoppeltExtensions = SeedExtensions.parse({
       {
         id: seedIds.mealPhoto.annaHeute, account: 'anna', nutritionEntryId: seedIds.nutritionEntry.annaMittag, visibleTo: ['philipp'],
         imageKey: seedImageKeys.mealPhoto.annaHeute, image: { width: 960, height: 1_280, rgb: [214, 168, 40] },
+      },
+      // Seit #164: Philipps einzeln vom Teilen ausgenommenes Foto und sein verwaistes Foto sieht nur er. Kleiner als
+      // die übrigen, damit jedes Seeden schnell bleibt; die Vorschau hat ohnehin nur 400 px.
+      {
+        id: seedIds.mealPhoto.philippNichtGeteilt, account: 'philipp', nutritionEntryId: seedIds.nutritionEntry.philippNichtGeteilt, visibleTo: [],
+        imageKey: seedImageKeys.mealPhoto.philippNichtGeteilt, image: { width: 640, height: 640, rgb: [220, 90, 110] },
+      },
+      {
+        id: seedIds.mealPhoto.philippVerwaist, account: 'philipp', nutritionEntryId: seedIds.nutritionEntry.philippVerwaist, visibleTo: [],
+        imageKey: seedImageKeys.mealPhoto.philippVerwaist, image: { width: 640, height: 480, rgb: [150, 110, 60] },
       },
     ],
     expiredDrafts: [
@@ -549,6 +785,12 @@ export const gekoppeltState = buildSeedState({
 export const gekoppeltManifest = SeedManifest.parse({
   formatVersion: 1,
   scenario: 'gekoppelt',
+  // Revision 14: Philipps Ernährung am Vortag aus `solo`; Zusammenfassung `ernaehrung` aus dem Projector (#167).
+  // Revision 13: Philipps einzeln vom Teilen ausgenommenes Foto von heute und sein verwaistes Foto (#164).
+  // Revision 12: Tracker-Daten der Partner-Szenarien mit Importen, Ersetzung und Ausblendung; Zusammenfassungen der Projectors (#181).
+  // Revision 11: je ein Besucher mit Wunsch von heute für Philipp und Anna (#202).
+  // Revision 10: Philipps drei Anfeuerungen an Anna von heute (#123).
+  // Revision 9: Philipps Benachrichtigungseinstellung ohne Gewicht (#132).
   // Revision 8: Energieverlauf seit dem Zielstart und Bauten (#191): Level 3, Philipp mit 23 Energie.
   // Revision 7: Inhalte der geschlüpften Insel seit #184 (Felder, Start-Baupläne, Projekt 1, Ereignis, Fortschritt).
   // Revision 6: Mahlzeitenfotos seit #162 im Änderungsprotokoll, mit Bilddaten und abgelaufenem Fotoentwurf.
@@ -556,7 +798,7 @@ export const gekoppeltManifest = SeedManifest.parse({
   // Revision 4: Gewichtseinträge seit #175 im Änderungsprotokoll, heute ist Philipps Wiegetag.
   // Revision 3: Ernährungseinträge seit #155 im Änderungsprotokoll, dazu Philipps Frühstück aus `solo`;
   // Revision 2: Wassereinträge seit #171.
-  revision: 8,
+  revision: 14,
   clock: seedClock,
   localDates: seedDays,
   catalogVersion: null,

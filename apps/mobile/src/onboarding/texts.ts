@@ -1,8 +1,9 @@
 import { passwordPolicy } from '@abnehm/contracts/auth';
 import { bodyInputLimits, type SafetyTrigger } from '@abnehm/contracts/goal-calculator';
+import type { ActivityLevel } from '@abnehm/contracts/person';
 
 import type { PasswordRejection } from '../auth';
-import { thousandthsWithOneDecimal as kg } from '../shell/texts';
+import { germanList, thousandthsWithOneDecimal as kg } from '../shell/texts';
 import type { BodyDataProblem } from './body-data';
 
 // Sichtbare Texte und zugängliche Namen des Onboardings. Der Hinweis aus Schritt 1 und der
@@ -36,6 +37,13 @@ export const onboardingTexts = {
   haveAccount: 'Ich habe schon ein Konto',
   newAccount: 'Neues Konto anlegen',
 
+  /** Anmeldebildschirm außerhalb des Onboardings, etwa nach dem Abmelden (#140); Designwert. */
+  signInAgainIntro: 'Schön, dass du wieder da bist. Melde dich mit deinem Konto an.',
+  /** Sperrzustand nach `401` (#140); Designwerte. Die Überschrift stand schon im Platzhalter aus #110. */
+  lockedHeadline: 'Bitte melde dich erneut an',
+  lockedIntro:
+    'Deine Sitzung ist abgelaufen oder wurde beendet, etwa nach einer Passwortänderung auf einem anderen Gerät. Mit demselben Konto ist alles auf diesem Gerät gleich wieder da.',
+
   offline: 'Für dein Konto brauchst du kurz Internet',
   retry: 'Erneut versuchen',
 
@@ -57,6 +65,11 @@ export const onboardingTexts = {
   setupWaiting: 'Einen Moment, wir holen deine Daten.',
   setupNameIntro: 'Fast geschafft: Wie sollen wir dich nennen?',
   setupConfirm: 'Konto einrichten',
+
+  /** Ladezustand der Route `onboarding` bis zum ersten vollständigen Pull. */
+  loading: 'Einen Moment, wir holen deinen Stand.',
+  /** Der Abschluss nach Schritt 11 ist lokal gescheitert; „Überspringen“ bzw. die Hauptaktion versuchen es erneut. */
+  completionFailed: 'Das hat nicht geklappt. Versuch es bitte noch einmal.',
 } as const;
 
 const { heightCm, weightG, minimumAgeYears } = bodyInputLimits;
@@ -103,11 +116,6 @@ const safetyReasons: Record<SafetyTrigger, string> = {
   untergewicht: 'eines BMI unter 18,5',
 };
 
-/** „A“, „A und B“, „A, B und C“. */
-function germanList(items: readonly string[]): string {
-  return items.length <= 1 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} und ${items.at(-1)}`;
-}
-
 /**
  * Schritt 4 „Sicherheits-Check“ (Spezifikation 1, Abschnitte 3 und 9; User Stories 9–13). Der
  * erzwungene Haltemodus rechnet ohne Defizit, das Budget ist dann der Gesamtumsatz (Abschnitt 3). Der Text
@@ -140,6 +148,17 @@ export const underageTexts = {
   typo: 'Hast du dich beim Geburtsdatum vertippt? Dann korrigiere es einfach.',
   correctDate: 'Datum korrigieren',
 } as const;
+
+/**
+ * Kurzbeschriftungen der Aktivitätsstufen, eigene Vereinfachungen der DGE-Stufen (Spezifikation 1,
+ * Abschnitt 3; Designwert): Stufe und Alltag. Schritt 5 zeigt beides als Karte, die Seite „Ziele“ als
+ * „wenig aktiv – überwiegend sitzend“.
+ */
+export const activityLevelParts: Readonly<Record<ActivityLevel, Readonly<{ level: string; everyday: string }>>> = {
+  wenig_aktiv: { level: 'wenig aktiv', everyday: 'überwiegend sitzend' },
+  maessig_aktiv: { level: 'mäßig aktiv', everyday: 'sitzend, zeitweise gehend oder stehend' },
+  aktiv: { level: 'aktiv', everyday: 'überwiegend gehend oder stehend' },
+};
 
 export const passwordRejectionTexts: Record<PasswordRejection, string> = {
   password_too_short: `Dein Passwort braucht mindestens ${passwordPolicy.minLength} Zeichen.`,

@@ -1,4 +1,5 @@
 import {
+  Barcode,
   BaseUnit,
   BlsKey,
   CaptureMethod,
@@ -14,11 +15,17 @@ import {
   PhotoImageKey,
   MealPhotoRecord,
   MealPhotoUpsert,
+  MealPhotoVariant,
+  OwnMealPhotoRequest,
   NutritionEntryAddedOutcome,
   NutritionEntryAddedValues,
+  NutritionEntryDeletedOutcome,
   NutritionEntryRecord,
+  NutritionEntryUpdatedOutcome,
   NutritionEntryUpsert,
   NutritionSnapshot,
+  FoodFavoriteRecord,
+  FoodFavoriteUpsert,
   OwnFoodOrigin,
   OwnFoodRecord,
   OwnFoodUpsert,
@@ -192,6 +199,10 @@ export const nutritionFixtures = {
     valid: { 'Buchstabe und sechs Ziffern': 'C133000', 'mit Buchstaben in der Mitte': 'B6A2100' },
     invalid: { 'sechs Stellen': 'C13300', 'kleingeschrieben': 'c133000', 'Ziffer vorn': '1133000' },
   }),
+  Barcode: fixtures(Barcode, {
+    valid: { 'EAN-8 bzw. UPC-E': '40004170', 'UPC-A': '012345678905', 'EAN-13': '4000000000013', 'GTIN-14': '14000000000010' },
+    invalid: { 'fünf Stellen': '12345', 'neun Stellen': '123456789', 'mit Buchstaben': '400000000001A', 'mit Leerzeichen': '4000 00000013' },
+  }),
   FoodRef: fixtures(FoodRef, {
     valid: {
       'BLS-Schlüssel': { type: 'bls', key: 'C133000' },
@@ -360,6 +371,25 @@ export const nutritionFixtures = {
       'Makros schwerer als die Bezugsmenge': { ...correctedOats, proteinMg: 100_000, personId: philipp, createdAt: now, updatedAt: now },
     },
   }),
+  FoodFavoriteUpsert: fixtures(FoodFavoriteUpsert, {
+    valid: {
+      'BLS-Lebensmittel markiert': { foodRef: { type: 'bls', key: 'C133000' }, snapshot: blsSnapshot, removedAt: null },
+      'eigenes Lebensmittel, Markierung entfernt': { foodRef: { type: 'eigen', key: ownFood }, snapshot: ownSnapshot, removedAt: now },
+    },
+    invalid: {
+      'Fassung aus einer anderen Quelle': { foodRef: { type: 'eigen', key: ownFood }, snapshot: blsSnapshot, removedAt: null },
+      'KI-Schätzung ohne Referenz': { foodRef: null, snapshot: { ...ownSnapshot, source: 'ki' }, removedAt: null },
+      'ohne Markierungsstand statt null': { foodRef: { type: 'bls', key: 'C133000' }, snapshot: blsSnapshot },
+      'mit Eigentümer': { foodRef: { type: 'bls', key: 'C133000' }, snapshot: blsSnapshot, removedAt: null, personId: philipp },
+    },
+  }),
+  FoodFavoriteRecord: fixtures(FoodFavoriteRecord, {
+    valid: { 'kanonisch': { foodRef: { type: 'bls', key: 'C133000' }, snapshot: blsSnapshot, removedAt: null, personId: philipp, createdAt: now, updatedAt: now } },
+    invalid: {
+      'ohne Eigentümer': { foodRef: { type: 'bls', key: 'C133000' }, snapshot: blsSnapshot, removedAt: null, createdAt: now, updatedAt: now },
+      'Fassung aus einer anderen Quelle': { foodRef: { type: 'eigen', key: ownFood }, snapshot: blsSnapshot, removedAt: null, personId: philipp, createdAt: now, updatedAt: now },
+    },
+  }),
   NutritionEntryAddedValues: fixtures(NutritionEntryAddedValues, {
     valid: { 'Frühstück': { meal: 'fruehstueck', kcal: 209 }, 'Wasser ohne kcal': { meal: 'snacks', kcal: 0 } },
     invalid: { 'ohne Mahlzeit': { kcal: 209 }, 'kcal als Kommazahl': { meal: 'fruehstueck', kcal: 208.8 }, 'mit Name': { meal: 'fruehstueck', kcal: 209, name: 'Hafer Flocken' } },
@@ -369,6 +399,21 @@ export const nutritionFixtures = {
     invalid: {
       'ohne Rückgängig': { messageKey: 'ernaehrung.eintrag_hinzugefuegt', values: { meal: 'fruehstueck', kcal: 209 } },
       'fremde Meldung': { messageKey: 'wasser.hinzugefuegt', values: { meal: 'fruehstueck', kcal: 209 }, undoToken: 'undo-7f3a' },
+    },
+  }),
+  NutritionEntryUpdatedOutcome: fixtures(NutritionEntryUpdatedOutcome, {
+    valid: { 'Eintrag gespeichert': { messageKey: 'ernaehrung.eintrag_gespeichert', values: {}, undoToken: 'undo-7f3a' } },
+    invalid: {
+      'ohne Rückgängig': { messageKey: 'ernaehrung.eintrag_gespeichert', values: {} },
+      'mit Name': { messageKey: 'ernaehrung.eintrag_gespeichert', values: { name: 'Hafer Flocken' }, undoToken: 'undo-7f3a' },
+      'Meldung des Hinzufügens': { messageKey: 'ernaehrung.eintrag_hinzugefuegt', values: {}, undoToken: 'undo-7f3a' },
+    },
+  }),
+  NutritionEntryDeletedOutcome: fixtures(NutritionEntryDeletedOutcome, {
+    valid: { 'Eintrag gelöscht': { messageKey: 'ernaehrung.eintrag_geloescht', values: {}, undoToken: 'undo-7f3a' } },
+    invalid: {
+      'ohne Rückgängig': { messageKey: 'ernaehrung.eintrag_geloescht', values: {} },
+      'mit kcal': { messageKey: 'ernaehrung.eintrag_geloescht', values: { kcal: 209 }, undoToken: 'undo-7f3a' },
     },
   }),
   PhotoMediaType: fixtures(PhotoMediaType, {
@@ -464,6 +509,18 @@ export const nutritionFixtures = {
     invalid: {
       'ohne Eigentümer': { imageKey, capturedAt: now, sharedWithPartner: true, createdAt: now, updatedAt: now },
       'Bildschlüssel als Pfad': { imageKey: 'fotos/a.jpg', capturedAt: now, sharedWithPartner: true, personId: philipp, createdAt: now, updatedAt: now },
+    },
+  }),
+  MealPhotoVariant: fixtures(MealPhotoVariant, {
+    valid: { 'Vorschau': 'vorschau', 'vergrößert': 'gross' },
+    invalid: { 'Original gibt es nicht': 'original', 'Englisch': 'preview' },
+  }),
+  OwnMealPhotoRequest: fixtures(OwnMealPhotoRequest, {
+    valid: { 'Vorschau': { photoId: mealPhoto, variant: 'vorschau' }, 'vergrößert': { photoId: mealPhoto, variant: 'gross' } },
+    invalid: {
+      'Bildschlüssel statt ID': { photoId: imageKey, variant: 'gross' },
+      'unbekannte Fassung': { photoId: mealPhoto, variant: 'original' },
+      'mit Eigentümer': { photoId: mealPhoto, variant: 'gross', personId: philipp },
     },
   }),
   PhotoAnalysisError: fixtures(PhotoAnalysisError, {

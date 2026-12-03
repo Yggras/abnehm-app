@@ -1,14 +1,33 @@
+import { and, eq, isNull, ne } from 'drizzle-orm';
+
 import { IslandProgress } from '@abnehm/contracts/island';
 import {
   AreaUnlockRecord,
   BlueprintUnlockRecord,
   CommunityProjectRecord,
   IslandEventRecord,
+  IslandEventStateRecord,
   IslandFieldRecord,
   IslandObjectRecord,
+  MomoAccessoryRecord,
+  MomoOutfitRecord,
+  ProjectContributionRecord,
 } from '@abnehm/contracts/island-records';
 
-import { areaUnlock, blueprintUnlock, communityProject, islandEvent, islandField, islandObject, islandProgress } from '../local-db/schema';
+import {
+  areaUnlock,
+  blueprintUnlock,
+  communityProject,
+  islandEvent,
+  islandEventState,
+  islandField,
+  islandObject,
+  islandProgress,
+  momoAccessory,
+  momoOutfit,
+  projectContribution,
+} from '../local-db/schema';
+import { sqliteOf } from '../local-db/sqlite';
 import { serverManagedEntity, sqliteEntity, type SyncEntityAdapter } from '../sync';
 
 // Inselinhalte im App-Sync (Spezifikation 0, Abschnitte 8 und 10; Spezifikation 4, Abschnitt 11): Felder,
@@ -19,13 +38,59 @@ import { serverManagedEntity, sqliteEntity, type SyncEntityAdapter } from '../sy
 
 const coupled = { ownerField: 'couplingId' } as const;
 
+const objectEntity = serverManagedEntity({ entityType: 'island_object', ...coupled, record: IslandObjectRecord, table: islandObject });
+
+/**
+ * Inselobjekte mit derselben Feldregel wie auf dem Server (`field-occupancy.ts` im Backend, #194): Ein Feld
+ * trägt höchstens ein Objekt. Kommt ein Objekt auf ein Feld, auf dem lokal noch ein anderes steht, wechselt
+ * dieses ins Lager. Sonst bräche der Unique-Index der Feldbelegung, etwa wenn ein Pull das Objekt eines
+ * anderen eigenen Geräts bringt, bevor die eigene Änderung des älteren Objekts gesichert ist. Der Server
+ * entscheidet in Eingangsreihenfolge genauso; sein kanonischer Stand folgt mit dem nächsten Sync.
+ */
+const islandObjectEntity: typeof objectEntity = {
+  ...objectEntity,
+  applyCanonical(tx, record) {
+    const { fieldId } = record.data;
+    if (fieldId !== null) {
+      sqliteOf(tx)
+        .update(islandObject)
+        .set({ fieldId: null })
+        .where(and(eq(islandObject.fieldId, fieldId), ne(islandObject.id, record.entityId)))
+        .run();
+    }
+    objectEntity.applyCanonical(tx, record);
+  },
+};
+
+const unlockEntity = serverManagedEntity({ entityType: 'blueprint_unlock', ...coupled, record: BlueprintUnlockRecord, table: blueprintUnlock });
+
+/**
+ * Bauplanfreischaltungen; je Insel ist ein Bauplan höchstens einmal freigeschaltet. Eine vorläufig
+ * abgeholte Besucher-Belohnung (#202) steht lokal unbestätigt mit eigener ID; schaltet der Server denselben
+ * Bauplan anders frei, etwa über den Besuch der Partnerin, weicht die unbestätigte Zeile.
+ */
+const blueprintUnlockEntity: typeof unlockEntity = {
+  ...unlockEntity,
+  applyCanonical(tx, record) {
+    sqliteOf(tx)
+      .delete(blueprintUnlock)
+      .where(and(eq(blueprintUnlock.islandId, record.data.islandId), eq(blueprintUnlock.catalogKey, record.data.catalogKey), ne(blueprintUnlock.id, record.entityId), isNull(blueprintUnlock.serverVersion)))
+      .run();
+    unlockEntity.applyCanonical(tx, record);
+  },
+};
+
 export const islandSyncEntities: readonly SyncEntityAdapter[] = [
   serverManagedEntity({ entityType: 'island_field', ...coupled, record: IslandFieldRecord, table: islandField }),
-  serverManagedEntity({ entityType: 'island_object', ...coupled, record: IslandObjectRecord, table: islandObject }),
-  serverManagedEntity({ entityType: 'blueprint_unlock', ...coupled, record: BlueprintUnlockRecord, table: blueprintUnlock }),
+  islandObjectEntity,
+  blueprintUnlockEntity,
   serverManagedEntity({ entityType: 'area_unlock', ...coupled, record: AreaUnlockRecord, table: areaUnlock }),
   serverManagedEntity({ entityType: 'community_project', ...coupled, record: CommunityProjectRecord, table: communityProject }),
+  // Eigene Projekteinzahlungen (#208): nur die eigenen kommen per Pull; lokal vorab legt sie `contributeToProject` an.
+  serverManagedEntity({ entityType: 'project_contribution', ownerField: 'personId', record: ProjectContributionRecord, table: projectContribution }),
   serverManagedEntity({ entityType: 'island_event', ...coupled, record: IslandEventRecord, table: islandEvent }),
+  // Ereignisstand je Person (#202): nur der eigene kommt per Pull; ändern nur `markEventsSeen` und `claimEventReward`.
+  serverManagedEntity({ entityType: 'island_event_state', ownerField: 'personId', record: IslandEventStateRecord, table: islandEventState }),
   sqliteEntity({
     entityType: 'island_progress',
     ...coupled,
@@ -39,6 +104,10 @@ export const islandSyncEntities: readonly SyncEntityAdapter[] = [
     }),
     replay: () => undefined,
   }),
+  // Momos Schrank (#206): Accessoires legt das Gerät beim Abholen vorläufig unter derselben ID an wie der Server
+  // (`momo-wardrobe.ts`); die Ausstattung je Stelle ändert `dressMomo` vorab, Last-Write-Wins auf dem Server.
+  serverManagedEntity({ entityType: 'momo_accessory', ...coupled, record: MomoAccessoryRecord, table: momoAccessory }),
+  serverManagedEntity({ entityType: 'momo_outfit', ...coupled, record: MomoOutfitRecord, table: momoOutfit }),
 ];
 
 /** Der Inselfortschritt einer lokalen Zeile, geprüft am Vertrag; die Umkehrung von `row` oben. */

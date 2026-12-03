@@ -16,6 +16,7 @@ import { createBetterSqliteFiles } from '../local-db/testing/better-sqlite';
 import { createLocalCommandRegistry, createSyncRegistry, createSyncWriter } from '../sync';
 import { pendingOperations } from '../sync/outbox';
 import { createNutrition, InvalidNutritionInputError, mealPhotoEntity, nutritionEntryEntity, confirmPhotoDraftCommand, type DayLog, type PhotoDraftConfirmation } from '.';
+import { withoutNetwork } from './testing/without-network';
 
 // Nachweis für #162 an der Naht des App-Moduls „Ernährung“: „Mahlzeit hinzufügen“ im Fotoentwurf legt in
 // einer Transaktion Einträge, Mahlzeitenfoto, genau eine Outbox-Operation `confirmPhotoDraft` und die
@@ -78,7 +79,7 @@ async function setup({ failReevaluation = false } = {}) {
       if (failReevaluation) throw new Error('Auswertung gescheitert');
     },
   };
-  const nutrition = createNutrition({ database, clock, writer, newId, persistence });
+  const nutrition = createNutrition({ ...withoutNetwork, database, clock, writer, newId, persistence });
   const commands = createLocalCommandRegistry({ database, writer, commands: [confirmPhotoDraftCommand({ persistence })] });
   const read = () =>
     database.read((tx) => ({
@@ -218,5 +219,30 @@ describe('Antwort des Servers auf confirmPhotoDraft', () => {
 
     expect(read()).toMatchObject({ photos: [], entries: [] });
     expect(reports.at(-1)).toEqual({ personId: philipp, localDates: [today], cause: 'pull' });
+  });
+});
+
+describe('Fotoeintrag löschen und „Rückgängig“ (#156)', () => {
+  it('legt den Eintrag neu an und behält die Fotoverknüpfung', async () => {
+    const { nutrition, read, dayLog } = await setup();
+    nutrition.confirmPhotoDraft(lunchFromPhoto);
+    const { photos, entries } = read();
+    const potatoEntry = EntityId.parse(entries[0]!.id);
+
+    const { undoToken } = nutrition.deleteEntry(potatoEntry);
+    nutrition.undo(undoToken);
+
+    const restored = read().entries.find((entry) => entry.deletedAt === null && entry.snapshotName === 'Bratkartoffeln');
+    expect(restored).toMatchObject({ captureMethod: 'foto', snapshotSource: 'ki', mealPhotoId: photos[0]!.id });
+    expect(restored!.id).not.toBe(potatoEntry);
+    // Die Testuhr steht still und die IDs sind zufällig: Bei gleicher Zeit ist die Reihenfolge beliebig.
+    const shown = dayLog()!.meals[1]!.entries.map(({ name, fromPhoto, aiEstimate }) => ({ name, fromPhoto, aiEstimate }));
+    expect(shown).toHaveLength(2);
+    expect(shown).toEqual(
+      expect.arrayContaining([
+        { name: 'Hühnerei gebraten', fromPhoto: true, aiEstimate: false },
+        { name: 'Bratkartoffeln', fromPhoto: true, aiEstimate: true },
+      ]),
+    );
   });
 });

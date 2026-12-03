@@ -89,7 +89,8 @@ export type WeightRow = WeightEntryFacts &
   Readonly<{
     id: string;
     origin: WeightOrigin;
-    /** Anzeigename der Quell-App eines Imports, falls bekannt. */
+    /** Kennung und Anzeigename der Quell-App eines Imports, falls bekannt. */
+    sourceAppId: string | null;
     sourceAppName: string | null;
     /** Zone der Anlage; in ihr gilt der lokale Tag des Eintrags. */
     timeZone: string;
@@ -104,6 +105,7 @@ export function weightEntriesOf(tx: ReadContext, personId: EntityId): WeightRow[
     .select({
       id: weightEntry.id,
       origin: weightEntry.origin,
+      sourceAppId: weightEntry.sourceAppId,
       sourceAppName: weightEntry.sourceAppName,
       timeZone: weightEntry.timeZone,
       weightG: weightEntry.weightG,
@@ -117,6 +119,22 @@ export function weightEntriesOf(tx: ReadContext, personId: EntityId): WeightRow[
     .orderBy(asc(weightEntry.measuredAt), asc(weightEntry.id))
     .all()
     .map((row) => ({ ...row, origin: row.origin as WeightOrigin }));
+}
+
+/** Alle Gewichtseinträge einer Person an einem lokalen Tag, auch gelöschte und ausgeblendete; die Regeln filtern selbst. */
+export function weightEntriesOfDay(tx: ReadContext, personId: EntityId, localDate: LocalDate): WeightEntryFacts[] {
+  return sqliteOf(tx)
+    .select({
+      weightG: weightEntry.weightG,
+      measuredAt: weightEntry.measuredAt,
+      localDate: weightEntry.localDate,
+      deletedAt: weightEntry.deletedAt,
+      hiddenAt: weightEntry.hiddenAt,
+    })
+    .from(weightEntry)
+    .where(and(eq(weightEntry.personId, personId), eq(weightEntry.localDate, localDate)))
+    .orderBy(asc(weightEntry.measuredAt), asc(weightEntry.id))
+    .all();
 }
 
 /** Der importierte Gewichtseintrag zur ID, auch gelöscht; `undefined` ohne Eintrag oder bei einem manuellen. */
@@ -135,7 +153,7 @@ export function readImportedWeight(tx: ReadContext, entityId: EntityId): StoredI
     timeZone: row.timeZone,
     utcOffsetMinutes: row.utcOffsetMinutes,
   });
-  return { payload, deletedAt: row.deletedAt as Instant | null, serverVersion: row.serverVersion as ServerVersion | null };
+  return { personId: EntityId.parse(row.personId), payload, deletedAt: row.deletedAt as Instant | null, serverVersion: row.serverVersion as ServerVersion | null };
 }
 
 /** Nicht gelöschte Importe einer Person aus einer Herkunft: externer Schlüssel und Messzeitpunkt. */

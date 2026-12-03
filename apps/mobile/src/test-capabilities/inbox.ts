@@ -3,10 +3,13 @@ import type { ClockReading } from '@abnehm/clock';
 import type { AppTestClock } from './clock';
 import type { DeviceSuitePhase, DeviceSuiteReport } from './device-suite/suite';
 import type { HealthConnectOutcome } from '../health';
-import type { HealthScenario } from '../health/testing/fake-platform';
 import type { FaultController, FaultPlan } from './faults';
+import type { TestPhotos } from './test-photo';
+import type { TestFoodProducts, TestFoodProductMode } from './food-products';
 import type { TestHealth } from './health';
+import type { TestHealthScenario } from './health-scenarios';
 import type { TestLink, TestLinkPath } from './links';
+import type { MomoGalleryView } from './momo-gallery/views';
 import type { NotificationTestControl, NotificationTestMode } from './notifications';
 import { applyRuntimeProfile, type RuntimeProfileKey } from './profiles';
 import type { SeedOutcome, SeedRun } from './seed/seed-flow';
@@ -27,8 +30,13 @@ export type TestStatus =
   | Readonly<{ type: 'geraetetest_laeuft'; phase: DeviceSuitePhase }>
   | Readonly<{ type: 'geraetetest_fertig'; report: DeviceSuiteReport }>
   /** `outcome` ist das Ergebnis des Verbindens, `ohne_konto` ohne geöffnetes Konto. */
-  | Readonly<{ type: 'health_gestellt'; scenario: HealthScenario; outcome: HealthConnectOutcome['type'] | 'ohne_konto' | 'fehlgeschlagen' }>
+  | Readonly<{ type: 'health_gestellt'; scenario: TestHealthScenario; outcome: HealthConnectOutcome['type'] | 'ohne_konto' | 'fehlgeschlagen' }>
   | Readonly<{ type: 'mitteilungen_gestellt'; mode: NotificationTestMode }>
+  | Readonly<{ type: 'momo_galerie'; view: MomoGalleryView }>
+  /** `mode` ist der gestellte Modus der Produktquelle, `scan` der hinterlegte Barcode; je `null`, wenn der Link ihn nicht nennt. */
+  | Readonly<{ type: 'produkt_gestellt'; mode: TestFoodProductMode | null; scan: string | null }>
+  /** Das Testfoto liegt für die nächste Kamera bereit (#163). */
+  | Readonly<{ type: 'foto_hinterlegt' }>
   | Readonly<{ type: 'ungueltig'; capability: TestLinkPath }>;
 
 export type SeedHandler = (run: SeedRun) => Promise<SeedOutcome>;
@@ -42,6 +50,10 @@ export type TestInboxOptions = {
   deviceSuite(phase: DeviceSuitePhase): Promise<DeviceSuiteReport>;
   /** Health-Attrappe (#183). */
   health: Pick<TestHealth, 'apply'>;
+  /** Fake der Produktquelle samt Test-Scan (#160). */
+  foodProducts: Pick<TestFoodProducts, 'apply'>;
+  /** Testfoto der KI-Fotoerfassung (#163). */
+  photos: Pick<TestPhotos, 'apply'>;
 };
 
 export type TestInbox = {
@@ -52,7 +64,7 @@ export type TestInbox = {
   subscribe(listener: () => void): () => void;
 };
 
-export function createTestInbox({ faults, clock, notifications, deviceSuite, health }: TestInboxOptions): TestInbox {
+export function createTestInbox({ faults, clock, notifications, deviceSuite, health, foodProducts, photos }: TestInboxOptions): TestInbox {
   let current: TestStatus = { type: 'ruhe' };
   const listeners = new Set<() => void>();
   const queue: SeedRun[] = [];
@@ -121,6 +133,14 @@ export function createTestInbox({ faults, clock, notifications, deviceSuite, hea
         case 'mitteilungen':
           notifications.simulate(link.permission, link.answer);
           return setStatus({ type: 'mitteilungen_gestellt', mode: notifications.mode() });
+        case 'momo-galerie':
+          return setStatus({ type: 'momo_galerie', view: link.view });
+        case 'produkt':
+          foodProducts.apply({ mode: link.mode, scan: link.scan });
+          return setStatus({ type: 'produkt_gestellt', mode: link.mode ?? null, scan: link.scan ?? null });
+        case 'foto':
+          photos.apply();
+          return setStatus({ type: 'foto_hinterlegt' });
         case 'seed':
           queue.push({ scenario: link.scenario, installation: link.installation, target: link.target });
           void drain();

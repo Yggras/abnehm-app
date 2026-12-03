@@ -8,16 +8,19 @@ import type { PartnerSharingLevel } from '@abnehm/contracts/coupling';
 import { canonicalRows, uncouplingRequestOf, withoutDerivedColumns, type SeedKey, type SeedManifest, type SeedState, type SeedStep } from '@abnehm/contracts/seeds';
 import { InstallationId, PushResult, type OutboxOperation } from '@abnehm/contracts/sync';
 
-import { buildObjectCommand } from '../../../mobile/src/island/build-object.ts';
+import { islandEventCommands } from '../../../mobile/src/island/island-events.ts';
+import { momoWardrobeCommands } from '../../../mobile/src/island/momo-wardrobe.ts';
+import { islandObjectCommands } from '../../../mobile/src/island/object-commands.ts';
 import { islandSyncEntities } from '../../../mobile/src/island/island-entities.ts';
+import { challengeSyncEntities } from '../../../mobile/src/island/challenges.ts';
 import { createDailyGoalPersistence, createDaysChangedDispatcher, dailyGoalCommands, dailyGoalCompletionEntity } from '../../../mobile/src/daily-goals/index.ts';
 import { energyBookingEntity } from '../../../mobile/src/energy/index.ts';
 import type { LocalDatabase } from '../../../mobile/src/local-db/index.ts';
 import { createLocalDatabases } from '../../../mobile/src/local-db/local-databases.ts';
 import { createBetterSqliteFiles } from '../../../mobile/src/local-db/testing/better-sqlite.ts';
-import { mealPhotoEntity, nutritionEntryEntity, confirmPhotoDraftCommand, ownFoodEntity } from '../../../mobile/src/nutrition/index.ts';
+import { confirmPhotoDraftCommand, foodFavoriteEntity, intakeReaderOf, mealPhotoEntity, nutritionEntryEntity, ownFoodEntity } from '../../../mobile/src/nutrition/index.ts';
 import { readPartnerCache } from '../../../mobile/src/partner-cache/index.ts';
-import { createPlan, goalVersionEntity, planCommands, weeklyPlanVersionEntity } from '../../../mobile/src/plan/index.ts';
+import { budgetSuggestionEntity, createPlan, dailyGoalEntity, goalVersionEntity, planCommands, weeklyPlanVersionEntity } from '../../../mobile/src/plan/index.ts';
 import {
   createHttpSyncTransport,
   createLocalCommandRegistry,
@@ -39,6 +42,8 @@ import { createTestBackend, testBaseUrl, type TestBackend } from './app.ts';
 import { signIn, type Device } from './auth-client.ts';
 import { seedDailyGoalRegistry } from '../../../mobile/src/daily-goals/testing/seed-evaluators.ts';
 import { uncoupleAs } from './shared-actions.ts';
+import { notificationSettingEntity } from '../../../mobile/src/notifications/notification-setting-entity.ts';
+import { encouragementEntity } from '../../../mobile/src/partner/encouragement.ts';
 
 // Seed-Welt für Integrationstests der Manifeste (#112, #113, #117): Postgres hinter der echten Hono-App
 // und je Installation ein angemeldetes Gerät mit eigener SQLite-Datenbank (better-sqlite3), Sync-Engine
@@ -49,21 +54,26 @@ import { uncoupleAs } from './shared-actions.ts';
 
 /** Alle Sync-Entitäten der App, wie im Composition Root. */
 const registry = createSyncRegistry([
-  ...foundationSyncEntities, ...islandSyncEntities, goalVersionEntity, weeklyPlanVersionEntity, dailyGoalCompletionEntity, energyBookingEntity, waterEntryEntity, weightEntryEntity, sportEntryEntity, nutritionEntryEntity, mealPhotoEntity, ownFoodEntity,
+  ...foundationSyncEntities, ...islandSyncEntities, ...challengeSyncEntities, goalVersionEntity, weeklyPlanVersionEntity, budgetSuggestionEntity, dailyGoalEntity, dailyGoalCompletionEntity, energyBookingEntity, waterEntryEntity, weightEntryEntity, sportEntryEntity, nutritionEntryEntity, mealPhotoEntity, ownFoodEntity, foodFavoriteEntity, notificationSettingEntity, encouragementEntity,
 ]);
 
 export type SeedPhone = Readonly<{
   device: Device;
   personId: string;
   database: LocalDatabase;
-  /** Push und Pull; übernommene Tage wertet der Persistenzdienst in derselben Transaktion aus. */
-  sync(): Promise<void>;
+  /**
+   * Push und Pull; übernommene Tage wertet der Persistenzdienst in derselben Transaktion aus. Mit `step`
+   * vergibt der Writer genau dessen Operations-IDs, etwa für einen dabei nachgeholten Tag (#133).
+   */
+  sync(step?: Extract<SeedStep, { type: 'sync' }>): Promise<void>;
   /** Genau ein Push-Batch ohne Pull (`pushNow`), etwa um einen Zwischenstand zu prüfen. */
   pushOnce(): Promise<PushNowResult>;
   /** Schritt `tagesziele_auswerten`; der Writer vergibt dabei genau die Operations-IDs des Schritts. */
   evaluate(step: Extract<SeedStep, { type: 'tagesziele_auswerten' }>): Promise<void>;
   /** Schritt `tagesziele_sicherstellen` über das Plan-Modul; der Writer vergibt genau die Operations-IDs des Schritts. */
   ensureDailyGoals(step: Extract<SeedStep, { type: 'tagesziele_sicherstellen' }>): Promise<void>;
+  /** Schritt `budgetvorschlag_pruefen` über das Plan-Modul mit den echten Readern der Gerätedatenbank (#150). */
+  checkBudgetSuggestion(step: Extract<SeedStep, { type: 'budgetvorschlag_pruefen' }>): Promise<void>;
   partner(): ReturnType<typeof readPartnerCache>;
   setSharing(area: AreaKey, level: PartnerSharingLevel): void;
   /** Alle gesendeten Operationen, in Reihenfolge; ein Retry sendet dieselbe noch einmal. */
@@ -93,12 +103,11 @@ export async function seedPhone(backend: TestBackend, manifest: SeedManifest, ke
   const writer = createSyncWriter({ registry, clock, newId });
   const dispatcher = createDaysChangedDispatcher({ database, observers: [], onError: (error) => { throw error; } });
   const persistence = createDailyGoalPersistence({ registry: seedDailyGoalRegistry(), clock, writer, dispatcher });
-  // Plan-Modul wie im Composition Root, für den Schritt `tagesziele_sicherstellen` (#131). Seinen Haken für
-  // fehlende Tage meldet die Seed-Welt bewusst nicht an: Die Szenarien vor #131 beschreiben Pull und
-  // Auswertung ohne Nachholen, und bis „Tagesziele auf dem Server“ (#133) lehnt der Server jede
-  // Materialisierung ab. Den Haken belegt `apps/mobile/src/plan/daily-goals.test.ts`.
-  const plan = createPlan({ database, clock, writer, persistence, newId,
-    weightRecorder: createTrackers({ database, clock, writer, persistence, newId }).weightRecorder });
+  // Plan-Modul wie im Composition Root, für den Schritt `tagesziele_sicherstellen` (#131), samt seinem Haken
+  // für fehlende Tage: Eine Auswertung legt einen fehlenden Tag im Nachholfenster vorher an (#133).
+  const trackers = createTrackers({ database, clock, writer, persistence, newId });
+  const plan = createPlan({ database, clock, writer, persistence, newId, weightRecorder: trackers.weightRecorder });
+  persistence.registerMissingDaysHook(plan.materializeMissingDays);
   const http = createHttpSyncTransport({
     baseUrl: testBaseUrl,
     fetch: async (input, init) => {
@@ -126,7 +135,7 @@ export async function seedPhone(backend: TestBackend, manifest: SeedManifest, ke
     clock,
     installationId: InstallationId.parse(installation.installationId),
     onCanonicalChanges: persistence.onCanonicalChanges,
-    commands: createLocalCommandRegistry({ database, writer, commands: [...foundationLocalCommands, ...dailyGoalCommands, ...planCommands, buildObjectCommand, confirmPhotoDraftCommand({ persistence })] }),
+    commands: createLocalCommandRegistry({ database, writer, commands: [...foundationLocalCommands, ...dailyGoalCommands, ...planCommands, ...islandObjectCommands, ...islandEventCommands, ...momoWardrobeCommands, confirmPhotoDraftCommand({ persistence })] }),
   });
   return {
     device,
@@ -134,8 +143,11 @@ export async function seedPhone(backend: TestBackend, manifest: SeedManifest, ke
     database,
     // Die Frist liegt eine Minute nach der Uhr des Manifests; die Testuhr steht still.
     pushOnce: () => engine.pushNow({ deadline: Instant.parse(new Date(Date.parse(clock.read().instant) + 60_000).toISOString()) }),
-    async sync() {
+    async sync(step) {
+      operationIds.push(...(step?.operationIds ?? []));
       expect(await engine.sync()).toEqual({ push: expect.stringMatching(/^(done|nothing_to_do)$/), pull: 'done' });
+      const unused = operationIds.splice(0);
+      expect(unused, 'Der Sync legt weniger Fachbefehle an, als der Schritt Operations-IDs nennt').toEqual([]);
       await dispatcher.deliver();
     },
     async evaluate(step) {
@@ -165,6 +177,13 @@ export async function seedPhone(backend: TestBackend, manifest: SeedManifest, ke
       expect(unused, 'Der Schritt legt weniger Fachbefehle an, als er Operations-IDs nennt').toEqual([]);
       await dispatcher.deliver();
     },
+    async checkBudgetSuggestion(step) {
+      operationIds.push(...step.operationIds);
+      // Gewichtstrend und Tagesaufnahme über die echten Ports wie im Composition Root.
+      await plan.checkBudgetSuggestion({ weightTrendReader: trackers.weightTrendReader, intakeReader: intakeReaderOf(database) });
+      const unused = operationIds.splice(0);
+      expect(unused, 'Der Schritt legt weniger Operationen an, als er Operations-IDs nennt').toEqual([]);
+    },
     partner: () => database.read((tx) => readPartnerCache(tx)),
     setSharing: (area, level) => database.transaction((tx) => setPartnerSharing(tx, writer, { area, level }, Instant.parse(clock.read().instant))),
     pushedOperations: () => [...pushedOperations],
@@ -177,7 +196,7 @@ export type SeedWorld = Readonly<{ backend: TestBackend; manifest: SeedManifest;
 /** Seedet Postgres und die Geräte aller Installationen; die Uhr des Backends steht auf der des Manifests. */
 export async function seeded(manifest: SeedManifest): Promise<SeedWorld> {
   const backend = await createTestBackend({ clock: createTestClock(manifest.clock) });
-  await seedServer(backend.database, manifest);
+  await seedServer(backend.database, manifest, backend.inviteCodes);
   await seedPhotoFiles(backend.photoStorage, manifest);
   const phones: Record<SeedKey, SeedPhone> = {};
   for (const { key } of manifest.installations) phones[key] = await seedPhone(backend, manifest, key);
@@ -189,13 +208,16 @@ export async function runSteps({ backend, manifest, phones }: SeedWorld): Promis
   for (const step of manifest.steps) {
     switch (step.type) {
       case 'sync':
-        await phones[step.installation]!.sync();
+        await phones[step.installation]!.sync(step);
         break;
       case 'tagesziele_auswerten':
         await phones[step.installation]!.evaluate(step);
         break;
       case 'tagesziele_sicherstellen':
         await phones[step.installation]!.ensureDailyGoals(step);
+        break;
+      case 'budgetvorschlag_pruefen':
+        await phones[step.installation]!.checkBudgetSuggestion(step);
         break;
       case 'entkoppeln': {
         const { at, ...request } = uncouplingRequestOf(step, manifest.accounts);
@@ -208,13 +230,13 @@ export async function runSteps({ backend, manifest, phones }: SeedWorld): Promis
 
 /** Seedet Postgres und alle Geräte erneut, etwa nach Änderungen oder den Schritten. */
 export async function reseed({ backend, manifest, phones }: SeedWorld): Promise<void> {
-  await seedServer(backend.database, manifest);
+  await seedServer(backend.database, manifest, backend.inviteCodes);
   await seedPhotoFiles(backend.photoStorage, manifest);
   for (const [key, { database }] of Object.entries(phones)) seedLocalDatabase(database, manifest, key);
 }
 
 /**
- * Kanonischer Gesamtzustand: Postgres ohne Better-Auth-Tabellen und Sicherheitslog, je Installation SQLite.
+ * Kanonischer Gesamtzustand: Postgres ohne Better-Auth-Tabellen, Sicherheitslog und Projektions-Invalidierungen, je Installation SQLite.
  * Wie im Manifest fehlen die abgeleiteten Spalten verarbeiteter Operationen; sie prüft `expectProcessedOperations`.
  */
 export async function stateOf({ backend, phones }: SeedWorld): Promise<SeedState> {

@@ -1,7 +1,7 @@
 import { StyleSheet, View } from 'react-native';
 
 import { Chip, Notice, space, Text } from '../design';
-import { MomoFigure } from '../shell/MomoFigure';
+import { MomoFigure } from '../momo';
 import { OnboardingFrame } from './OnboardingFrame';
 import { onboardingTexts } from './texts';
 
@@ -13,6 +13,8 @@ export type WelcomeStepProps = {
   onConfirmedChange: (confirmed: boolean) => void;
   /** Nur mit Bestätigung. */
   onNext: () => void;
+  /** Zurück zum Anmeldebildschirm, wenn die Person von dort „Neues Konto anlegen“ gewählt hat (#140). */
+  onBack?: () => void;
 };
 
 /**
@@ -20,11 +22,12 @@ export type WelcomeStepProps = {
  * Beratung“, den die Person bestätigen muss. Ohne Bestätigung geht es nicht weiter; der Grund steht
  * neben der Bestätigung. Der Schritt braucht kein Netz.
  */
-export function WelcomeStep({ confirmed, onConfirmedChange, onNext }: WelcomeStepProps) {
+export function WelcomeStep({ confirmed, onConfirmedChange, onNext, onBack }: WelcomeStepProps) {
   return (
     <OnboardingFrame
       step="willkommen"
       title={onboardingTexts.welcomeHeadline}
+      onBack={onBack}
       primary={{ label: onboardingTexts.next, onPress: () => (confirmed ? onNext() : undefined), disabled: !confirmed }}
     >
       <View style={styles.momo}>

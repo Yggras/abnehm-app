@@ -5,6 +5,7 @@ import { canonicalRows, seedManifests, type SeedManifest } from '@abnehm/contrac
 import { InstallationId } from '@abnehm/contracts/sync';
 
 import { islandSyncEntities } from '../../mobile/src/island/island-entities.ts';
+import { challengeSyncEntities } from '../../mobile/src/island/challenges.ts';
 import type { SessionStore, StoredSession } from '../../mobile/src/auth/app-auth.ts';
 import { dailyGoalCompletionEntity } from '../../mobile/src/daily-goals/index.ts';
 import { energyBookingEntity } from '../../mobile/src/energy/index.ts';
@@ -12,8 +13,8 @@ import type { LocalDatabase } from '../../mobile/src/local-db/index.ts';
 import { createLocalDatabases } from '../../mobile/src/local-db/local-databases.ts';
 import { readOwnPerson } from '../../mobile/src/local-db/person-header.ts';
 import { createBetterSqliteFiles } from '../../mobile/src/local-db/testing/better-sqlite.ts';
-import { mealPhotoEntity, nutritionEntryEntity, ownFoodEntity } from '../../mobile/src/nutrition/index.ts';
-import { goalVersionEntity, weeklyPlanVersionEntity } from '../../mobile/src/plan/index.ts';
+import { foodFavoriteEntity, mealPhotoEntity, nutritionEntryEntity, ownFoodEntity } from '../../mobile/src/nutrition/index.ts';
+import { dailyGoalEntity, goalVersionEntity, weeklyPlanVersionEntity } from '../../mobile/src/plan/index.ts';
 import { createAppSession, type AppSession } from '../../mobile/src/session/app-session.ts';
 import { followSessionGate } from '../../mobile/src/session/session-gate.ts';
 import { createHttpSyncTransport, createSyncEngine, createSyncRegistry, foundationSyncEntities } from '../../mobile/src/sync/index.ts';
@@ -26,6 +27,8 @@ import { sportEntryEntity, waterEntryEntity, weightEntryEntity } from '../../mob
 import { dumpServer } from '../dev/seed/server-seed.ts';
 import { createDevelopmentTestBackend, testBaseUrl, type DevelopmentTestBackend } from './support/app.ts';
 import { newDevice } from './support/auth-client.ts';
+import { notificationSettingEntity } from '../../mobile/src/notifications/notification-setting-entity.ts';
+import { encouragementEntity } from '../../mobile/src/partner/encouragement.ts';
 
 // Tracer Bullet für #112: Der Seed-Deep-Link der App seedet über die Seed-Route des echten
 // Development-Backends Postgres, stellt die Testuhr, meldet das Testkonto über das echte Auth-Modul
@@ -102,7 +105,7 @@ function sync(device: Phone, manifest: SeedManifest, installation: string) {
   const transport = createHttpSyncTransport({ baseUrl: testBaseUrl, fetch: device.session.auth.fetch });
   const database = device.session.databases.current()!;
   // Wie der Composition Root: Die Bereiche melden ihre Entitäten an, hier Ziel- und Wochenplanversion (#128), Wasser- und Gewichtseintrag (#171, #175) und der Ernährungseintrag (#155).
-  const registry = createSyncRegistry([...foundationSyncEntities, ...islandSyncEntities, goalVersionEntity, weeklyPlanVersionEntity, waterEntryEntity, weightEntryEntity, sportEntryEntity, nutritionEntryEntity, mealPhotoEntity, ownFoodEntity]);
+  const registry = createSyncRegistry([...foundationSyncEntities, ...islandSyncEntities, goalVersionEntity, weeklyPlanVersionEntity, dailyGoalEntity, waterEntryEntity, weightEntryEntity, sportEntryEntity, nutritionEntryEntity, mealPhotoEntity, ownFoodEntity, foodFavoriteEntity]);
   return createSyncEngine({ database, registry, transport, clock: device.clock, installationId }).sync();
 }
 
@@ -198,7 +201,7 @@ describe('Seed-Deep-Link „solo“ gegen das Development-Backend', () => {
     expect(dumpLocalDatabase(device.session.databases.current()!)).toEqual(canonicalDevice(manifest.initial.devices['philipp-iphone']!));
 
     const registry = createSyncRegistry([
-      ...foundationSyncEntities, ...islandSyncEntities, goalVersionEntity, weeklyPlanVersionEntity, dailyGoalCompletionEntity, energyBookingEntity, waterEntryEntity, weightEntryEntity, sportEntryEntity, nutritionEntryEntity, mealPhotoEntity, ownFoodEntity,
+      ...foundationSyncEntities, ...islandSyncEntities, ...challengeSyncEntities, goalVersionEntity, weeklyPlanVersionEntity, dailyGoalEntity, dailyGoalCompletionEntity, energyBookingEntity, waterEntryEntity, weightEntryEntity, sportEntryEntity, nutritionEntryEntity, mealPhotoEntity, ownFoodEntity, foodFavoriteEntity, notificationSettingEntity, encouragementEntity,
     ]);
     const installationId = InstallationId.parse(manifest.installations[0]!.installationId);
     const transport = createHttpSyncTransport({ baseUrl: testBaseUrl, fetch: device.session.auth.fetch });

@@ -98,6 +98,8 @@ export type ResourceTarget = Readonly<{
   claimedOwnerPersonId?: unknown;
   /** Beteiligung, die eine Entscheidung über eine gemeinsame Aktion voraussetzt; die Regel prüft sie. */
   claimedParticipation?: SharedActionParticipation;
+  /** Zielfeld einer Platzierung (#194); die Regel prüft, dass es der handelnden Person gehört. */
+  fieldId?: unknown;
 }>;
 
 /** Wer an einer gemeinsamen Aktion beteiligt ist: wer sie beantragt hat, oder der Partner, der antwortet. */
@@ -138,6 +140,11 @@ type EntityRule<C extends ResourceClass = ResourceClass, L extends 'id' | 'akteu
   onlyOperations?: readonly Operation[];
   /** Verweigertes Lesen ist ein Fotozugriff und landet im Sicherheitslog (#22). */
   photoAccess?: 'fotoliste' | 'bildabruf';
+  /**
+   * Engere Sicht nur für die Eigentümerin, etwa der Bildabruf eigener Fotos (#164): Kopplung und Freigaben
+   * der Klasse schützen sie nicht, deshalb entfallen deren Schutzdimensionen (`policy.ts`).
+   */
+  ownerOnly?: true;
   check(context: RuleContext): Promise<Decision>;
 }>;
 
@@ -207,22 +214,31 @@ async function activeCouplingOf(db: DbExecutor, personId: string): Promise<{ cou
 /** Ob die Operation eine Ressource anlegen kann, wenn es die ID noch nicht gibt. */
 const creates = (operation: Operation) => operation === 'upsert' || operation === 'befehl';
 
+/** Regel einer eigenen Ressource; eine engere Auswahl der Operationen steht auch im Typ, damit `DimensionsOf` die verbotene Operation kennt. */
+type OwnedRule<C extends ResourceClass, O extends readonly Operation[] | undefined> = EntityRule<C, 'id'> &
+  (O extends readonly Operation[] ? Readonly<{ onlyOperations: O }> : unknown);
+
 /**
  * Ressource mit einem Eigentümer. Lesen, Ändern und Fachbefehle nur durch ihn; eine unbekannte ID
  * legt die handelnde Person nur an, wo die Ressource vom Client stammt (`creatable`).
  */
-function owned<C extends ResourceClass>(
+function owned<C extends ResourceClass, const O extends readonly Operation[] | undefined = undefined>(
   resourceClass: C,
   table: PgTable,
   columns: { id: IdColumn; owner: IdColumn },
-  { creatable }: { creatable: boolean },
-): EntityRule<C, 'id'> {
-  return byId(resourceClass, table, async (context, id) => {
-    const { personId } = context.actor;
-    const found = await first(context.db.select({ owner: columns.owner }).from(table).where(eq(columns.id, id)));
-    if (found !== null) return found.owner === personId ? allowed({ ownerPersonId: personId }) : denied;
-    return creatable && creates(context.operation) ? allowed({ exists: false, ownerPersonId: personId }) : denied;
-  });
+  { creatable, onlyOperations }: { creatable: boolean; onlyOperations?: O },
+): OwnedRule<C, O> {
+  return byId(
+    resourceClass,
+    table,
+    async (context, id) => {
+      const { personId } = context.actor;
+      const found = await first(context.db.select({ owner: columns.owner }).from(table).where(eq(columns.id, id)));
+      if (found !== null) return found.owner === personId ? allowed({ ownerPersonId: personId }) : denied;
+      return creatable && creates(context.operation) ? allowed({ exists: false, ownerPersonId: personId }) : denied;
+    },
+    onlyOperations === undefined ? {} : { onlyOperations },
+  ) as OwnedRule<C, O>;
 }
 
 /** Inhalt einer Kopplung: nur aktive Mitglieder, und nur über Fachbefehle bzw. den Server. */
@@ -349,6 +365,27 @@ const mealPhotoRule = byId(
   { photoAccess: 'bildabruf' },
 );
 
+/**
+ * Bildabruf eines eigenen Mahlzeitenfotos (Spezifikation 2, Abschnitt 9; #164): nur die Eigentümerin, nur
+ * Lesen und nur, solange das Foto nicht gelöscht ist. Wie `meal_photo` in der Klasse `partnerfoto` („Eigentümer;
+ * Partner nur online …“), aber nur deren Eigentümer-Teil: Kopplung und Freigaben spielen keine Rolle
+ * (`ownerOnly`). Partnerfotos laufen nie hierüber, sondern über Fotoliste und Handle.
+ */
+const ownMealPhotoRule = {
+  ...byId(
+    'partnerfoto',
+    mealPhoto,
+    async (context, id) => {
+      const photo = await first(context.db.select({ owner: mealPhoto.personId, deletedAt: mealPhoto.deletedAt }).from(mealPhoto).where(eq(mealPhoto.id, id)));
+      return photo?.owner === context.actor.personId && photo.deletedAt === null ? allowed({ ownerPersonId: photo.owner }) : denied;
+    },
+    { photoAccess: 'bildabruf' },
+  ),
+  // Als Literale, damit auch die Typprüfung der Negativtests sie kennt (`DimensionsOf`).
+  onlyOperations: ['lesen'],
+  ownerOnly: true,
+} as const satisfies EntityRule<'partnerfoto', 'id'>;
+
 /** Fotoliste des Partners: ohne Parameter, der Eigentümer ist der Partner aus der aktiven Kopplung. */
 const partnerPhotoListRule = {
   resourceClass: 'partnerfoto',
@@ -467,6 +504,49 @@ const sharedActionDecisionRule = byId(
   { onlyOperations: ['befehl'] },
 );
 
+async function challengeOf(db: DbExecutor, id: EntityId) {
+  return first(db.select({ couplingId: challenge.couplingId, proposer: challenge.proposerPersonId }).from(challenge).where(eq(challenge.id, id)));
+}
+
+/**
+ * Challenge vorschlagen (`proposeChallenge`, #210): nur als aktives Mitglied, in der eigenen Kopplung. Ein
+ * Retry derselben ID durch die vorschlagende Person ist erlaubt, damit der Fachbefehl idempotent bleibt.
+ */
+const challengeProposalRule = byId(
+  'kopplungsinhalte',
+  challenge,
+  async (context, id) => {
+    const { personId } = context.actor;
+    const found = await challengeOf(context.db, id);
+    if (found !== null && found.proposer !== personId) return denied;
+    const membership = await activeCouplingOf(context.db, personId);
+    if (membership === null || (found !== null && found.couplingId !== membership.couplingId)) return denied;
+    return allowed({ exists: found !== null, ownerPersonId: personId, ...membership });
+  },
+  { onlyOperations: ['befehl'] },
+);
+
+/**
+ * Über einen Challenge-Vorschlag entscheiden (#210): nur aktive Mitglieder seiner Kopplung und nur in der
+ * beanspruchten Beteiligung. `partner` (annehmen, ablehnen) ist die Person, die nicht vorgeschlagen hat,
+ * `antragsteller` (zurückziehen) die vorschlagende.
+ */
+const challengeDecisionRule = byId(
+  'kopplungsinhalte',
+  challenge,
+  async (context, id) => {
+    const { personId } = context.actor;
+    const found = await challengeOf(context.db, id);
+    if (found === null) return denied;
+    const membership = await activeMembership(context.db, found.couplingId, personId);
+    if (membership === null) return denied;
+    const participation: SharedActionParticipation = found.proposer === personId ? 'antragsteller' : 'partner';
+    if (context.target.claimedParticipation !== participation) return denied;
+    return allowed({ ownerPersonId: found.proposer, couplingId: found.couplingId, ...membership });
+  },
+  { onlyOperations: ['befehl'] },
+);
+
 /**
  * Auf ein Inselfeld bauen (`buildObject`): nur auf ein eigenes Feld und nur als aktives Mitglied der
  * Kopplung, der die Insel gehört. Felder des Partners und gemeinsame Bereiche ohne Besitzer sind damit
@@ -486,6 +566,57 @@ const ownFieldRule = byId(
   },
   { onlyOperations: ['befehl'] },
 );
+
+/**
+ * Ein eigenes Inselobjekt aufwerten oder platzieren (`upgradeObject`, `placeObject`; #194): nur der
+ * Besitzer, nur als aktives Mitglied der Kopplung und nur, solange das Objekt nicht gelöscht ist. Nennt
+ * der Befehl ein Zielfeld (`fieldId`), muss es ein eigenes Feld derselben Insel sein. Objekte und Felder
+ * des Partners, gemeinsame Bereiche, fremde Inseln und eine archivierte Kopplung sind damit verboten
+ * (Spezifikation 4, Abschnitt 3; Spezifikation 0, Abschnitt 11).
+ */
+const ownObjectRule = byId(
+  'kopplungsinhalte',
+  islandObject,
+  async (context, id) => {
+    const { personId } = context.actor;
+    const found = await first(
+      context.db
+        .select({ couplingId: islandObject.couplingId, islandId: islandObject.islandId, owner: islandObject.ownerPersonId, deletedAt: islandObject.deletedAt })
+        .from(islandObject)
+        .where(eq(islandObject.id, id)),
+    );
+    if (found === null || found.owner !== personId || found.deletedAt !== null) return denied;
+    if (context.target.fieldId !== undefined) {
+      const fieldId = EntityId.safeParse(context.target.fieldId);
+      const field = fieldId.success
+        ? await first(context.db.select({ islandId: islandField.islandId, owner: islandField.ownerPersonId }).from(islandField).where(eq(islandField.id, fieldId.data)))
+        : null;
+      if (field === null || field.owner !== personId || field.islandId !== found.islandId) return denied;
+    }
+    const membership = await activeMembership(context.db, found.couplingId, personId);
+    return membership === null ? denied : allowed({ ownerPersonId: personId, couplingId: found.couplingId, ...membership });
+  },
+  { onlyOperations: ['befehl'] },
+);
+
+/**
+ * Ereignisstand je Person (#202): nur die eigene Zeile, und nur solange die Kopplung des Ereignisses aktiv
+ * ist. Ein Ereignis der anderen Person hat keinen Stand der handelnden Person; nach dem Entkoppeln ist die
+ * Insel archiviert, Ansehen und Abholen gehen dann nicht mehr. Den Stand legt nur der Server an.
+ */
+const ownEventStateRule = byId('kopplungsinhalte', islandEventState, async (context, id) => {
+  const { personId } = context.actor;
+  const found = await first(
+    context.db
+      .select({ owner: islandEventState.personId, couplingId: islandEvent.couplingId })
+      .from(islandEventState)
+      .innerJoin(islandEvent, eq(islandEvent.id, islandEventState.islandEventId))
+      .where(eq(islandEventState.id, id)),
+  );
+  if (found === null || found.owner !== personId) return denied;
+  const membership = await activeMembership(context.db, found.couplingId, personId);
+  return membership === null ? denied : allowed({ ownerPersonId: personId, couplingId: found.couplingId, ...membership });
+});
 
 /** Revocation-Notice: nur der ehemals bezeichnete Empfänger, auch nach Rechteentzug. */
 const revocationNoticeRule = byId('widerrufshinweis', revocationNotice, async (context, id) => {
@@ -526,11 +657,14 @@ export const resourceEntities = {
   nutrition_entry: owned('eigene_eintraege', nutritionEntry, ownedBy(nutritionEntry), { creatable: true }),
   photo_draft: owned('eigene_eintraege', photoDraft, ownedBy(photoDraft), { creatable: false }),
   notification_setting: owned('eigene_eintraege', notificationSetting, ownedBy(notificationSetting), { creatable: true }),
-  // Ziel-/Wochenplanversion, Tagesziel und der Budgetvorschlag, den nur `acceptBudgetSuggestion` ändert.
+  // Der Budgetvorschlag (Spezifikation 1, Abschnitte 7 und 11; #150): Die App legt ihn per Upsert an und setzt
+  // ihn auf `abgelehnt` oder `ueberholt`; `angenommen` setzt nur `acceptBudgetSuggestion` (#151). Gelöscht wird
+  // er nie (Nutzerentscheidung, https://github.com/Yggras/abnehm-app/issues/71#issuecomment-7014230206).
+  budget_suggestion: owned('eigene_eintraege', budgetSuggestion, ownedBy(budgetSuggestion), { creatable: true, onlyOperations: ['lesen', 'upsert', 'befehl'] }),
+  // Ziel-/Wochenplanversion und Tagesziel.
   goal_version: owned('zielversionen', goalVersion, ownedBy(goalVersion), { creatable: true }),
   weekly_plan_version: owned('zielversionen', weeklyPlanVersion, ownedBy(weeklyPlanVersion), { creatable: true }),
   daily_goal: owned('zielversionen', dailyGoal, ownedBy(dailyGoal), { creatable: true }),
-  budget_suggestion: owned('zielversionen', budgetSuggestion, ownedBy(budgetSuggestion), { creatable: true }),
   // Tageszielerfüllung, Energiebuchung, Projekteinzahlung.
   daily_goal_completion: owned('fachbuchungen', dailyGoalCompletion, ownedBy(dailyGoalCompletion), { creatable: true }),
   energy_booking: owned('fachbuchungen', energyBooking, ownedBy(energyBooking), { creatable: true }),
@@ -543,18 +677,21 @@ export const resourceEntities = {
   shared_action_request: sharedActionRequestRule,
   shared_action_decision: sharedActionDecisionRule,
   challenge: coupled('kopplungsinhalte', challenge, inCoupling(challenge)),
+  challenge_proposal: challengeProposalRule,
+  challenge_decision: challengeDecisionRule,
   blueprint_unlock: coupled('kopplungsinhalte', blueprintUnlock, inCoupling(blueprintUnlock)),
   area_unlock: coupled('kopplungsinhalte', areaUnlock, inCoupling(areaUnlock)),
   island_field: coupled('kopplungsinhalte', islandField, inCoupling(islandField)),
   island_field_build: ownFieldRule,
   island_object: coupled('kopplungsinhalte', islandObject, inCoupling(islandObject)),
+  island_object_own: ownObjectRule,
   community_project: coupled('kopplungsinhalte', communityProject, inCoupling(communityProject)),
   island_event: coupled('kopplungsinhalte', islandEvent, inCoupling(islandEvent)),
   momo_accessory: coupled('kopplungsinhalte', momoAccessory, inCoupling(momoAccessory)),
   momo_outfit: coupled('kopplungsinhalte', momoOutfit, inCoupling(momoOutfit)),
   island_progress: coupled('inselfortschritt', islandProgress, inCoupling(islandProgress)),
   // Ereignisstand und Challenge-Anforderung je Person; beide legt der Server an.
-  island_event_state: owned('personenstand', islandEventState, ownedBy(islandEventState), { creatable: false }),
+  island_event_state: ownEventStateRule,
   challenge_requirement: owned('personenstand', challengeRequirement, ownedBy(challengeRequirement), { creatable: false }),
   encouragement: encouragementRule,
   encouragement_send: encouragementSendRule,
@@ -579,6 +716,7 @@ export const resourceEntities = {
   revocation_notice: revocationNoticeRule,
   coupling_archive_status: couplingArchiveStatusRule,
   meal_photo: mealPhotoRule,
+  meal_photo_own: ownMealPhotoRule,
   partner_photo_list: partnerPhotoListRule,
   push_installation: owned('push_installation', pushInstallation, ownedBy(pushInstallation), { creatable: true }),
   // Kataloge, Sync-Log, verarbeitete Operationen, Sicherheitslog und alle übrigen Servertabellen.

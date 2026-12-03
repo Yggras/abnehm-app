@@ -87,6 +87,11 @@ describe('Katalogprüfung', () => {
     expect(checkCatalog({ ...catalog, areas: fractional })).toContainEqual({ rule: 'feld_koordinate', key: 't_gebiet_2:0.5:-10' });
   });
 
+  it('verlangt Landschaftsvorlagen im Band von 16 × 5 Feldern ab (0, 0), damit endlose Gebiete übereinander passen (#204)', () => {
+    const shifted = replace(catalog.landscapeTemplates, 't_vorlage_zweite', (template) => ({ ...template, fields: areaFields(0, 1) }));
+    expect(checkCatalog({ ...catalog, landscapeTemplates: shifted })).toContainEqual({ rule: 'feld_koordinate', key: 't_vorlage_zweite:0:5' });
+  });
+
   it('verlangt feste Gebiete nur an Formlevels, je Formlevel höchstens eines', () => {
     const at = (level: number) => ({ ...catalog, areas: replace(catalog.areas, 't_gebiet_2', (area) => ({ ...area, unlockLevel: level })) });
     expect(checkCatalog(at(5))).toContainEqual({ rule: 'gebiet_level', key: 't_gebiet_2' });
@@ -111,7 +116,7 @@ describe('Katalogprüfung', () => {
   it('verlangt Verweise auf vorhandene Deko', () => {
     const areas = replace(catalog.areas, 't_gebiet_1', (area) => ({ ...area, discoveryDeko: ['fehlt'] }));
     expect(checkCatalog({ ...catalog, areas })).toContainEqual({ rule: 'verweis_unbekannt', key: 'fehlt' });
-    const challengeTemplates = [{ key: 't_challenge', name: 'Test', deko: 'fehlt_auch' }];
+    const challengeTemplates = [{ key: 't_challenge', name: 'Test', description: 'Test', measure: { type: 'tagesziele', required: 17 }, deko: 'fehlt_auch' } as const];
     expect(checkCatalog({ ...catalog, challengeTemplates })).toContainEqual({ rule: 'verweis_unbekannt', key: 'fehlt_auch' });
     const visitorTemplates = [
       { key: 't_igel', name: 'Igel', animal: 'igel', wish: 'bauplan_bauen', rewards: { blueprints: ['fehlt_bauplan'], deko: [] } },
@@ -124,6 +129,20 @@ describe('Katalogprüfung', () => {
     expect(checkCatalog({ ...catalog, projects: [...catalog.projects, second] })).toContainEqual({ rule: 'bauplatz', key: 't_projekt_2' });
     const onBeach = { ...second, site: 'grundinsel:7:11' };
     expect(checkCatalog({ ...catalog, projects: [...catalog.projects, onBeach] })).toContainEqual({ rule: 'bauplatz', key: 't_projekt_2' });
+  });
+
+  it('verlangt nach dem letzten Projekt mindestens eine Ausbau-Vorlage für ein bekanntes Projekt (#208)', () => {
+    expect(checkCatalog({ ...catalog, projectExpansions: [] })).toContainEqual({ rule: 'ausbau', key: 'projectExpansions' });
+    const foreign = { key: 't_fremder_ausbau', name: 'Fremd', project: 't_unbekannt' };
+    expect(checkCatalog({ ...catalog, projectExpansions: [foreign] })).toContainEqual({ rule: 'verweis_unbekannt', key: 't_unbekannt' });
+  });
+
+  it('verlangt Besucher mit Belohnungen der Herkunft `besucher` und mindestens einer Deko (#202)', () => {
+    const igel = catalog.visitorTemplates[0]!;
+    const withVisitor = (rewards: typeof igel.rewards) => ({ ...catalog, visitorTemplates: [{ ...igel, rewards }] });
+    expect(checkCatalog(withVisitor({ ...igel.rewards, blueprints: ['t_weg'] }))).toContainEqual({ rule: 'besucher', key: 't_igel' });
+    expect(checkCatalog(withVisitor({ ...igel.rewards, deko: ['t_ent_deko_1'] }))).toContainEqual({ rule: 'besucher', key: 't_igel' });
+    expect(checkCatalog(withVisitor({ ...igel.rewards, deko: [] }))).toContainEqual({ rule: 'besucher', key: 't_igel' });
   });
 
   it('verlangt für Jahreszeiten-Deko einen ganzzahligen Jahresindex ab 1', () => {

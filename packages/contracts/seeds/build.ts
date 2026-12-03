@@ -83,6 +83,9 @@ export function buildSeedState({
       add(server, entity.table, versioned);
       if (entity.entityType !== undefined) add(server, 'change_log', changeLogEntry(entity, position, createdAt));
       for (const [table, rows] of Object.entries(entity.children ?? {})) for (const row of rows) add(server, table, row);
+      // Eine schon gelöschte Zeile steht nur als Löschmarkierung im Änderungsprotokoll. Wie bei einem
+      // vollständigen Pull legt sie auf keinem Gerät eine Zeile an (#164, verwaistes Foto).
+      if (entity.row.deleted_at != null) continue;
       for (const [key, plan] of Object.entries(devices)) {
         if (!visibleTo(entity, plan.personId, members)) continue;
         const local = deviceRows[key] as Record<string, SeedRow[]>;
@@ -106,6 +109,26 @@ export function buildSeedState({
       ]),
     ),
   };
+}
+
+/**
+ * Hängt Zeilen des Gerätezustands (`device_state`) an eine Installation an, etwa einen Onboarding-Entwurf
+ * oder ein gefeiertes Level. Der Wert gehört dem Modul der App, dem der Schlüssel gehört; die Seeds können es
+ * nicht importieren, deshalb belegt ein Test der App, dass er den Wert liest.
+ */
+export function withDeviceState(state: SeedState, installation: SeedKey, rows: readonly SeedRow[]): SeedState {
+  return withLocalRows(state, installation, 'device_state', rows);
+}
+
+/**
+ * Hängt Zeilen einer nur lokalen, nie synchronisierten Tabelle an eine Installation an, etwa den
+ * Open-Food-Facts-Cache (`off_cache`, #160). Der Server kennt sie nicht; ein Sync ändert sie nicht.
+ */
+export function withLocalRows(state: SeedState, installation: SeedKey, table: 'device_state' | 'off_cache', rows: readonly SeedRow[]): SeedState {
+  const device = state.devices[installation];
+  if (device === undefined) throw new Error(`Lokale Zeilen: keine Installation ${installation}`);
+  const local = [...(device.rows[table] ?? []), ...rows];
+  return { server: state.server, devices: { ...state.devices, [installation]: { ...device, rows: { ...device.rows, [table]: local } } } };
 }
 
 /**

@@ -5,6 +5,7 @@ import {
   type CheckInMoment,
   type DailyGoalProgress,
   type DailyGoalSnapshot,
+  type DailyGoalState,
 } from '@abnehm/contracts/daily-goals';
 
 import type { ValidPlan } from './evaluators';
@@ -19,6 +20,24 @@ import type { ValidPlan } from './evaluators';
  */
 export function isDayClosed(snapshot: Pick<DailyGoalSnapshot, 'dayEndsAt'>, at: Instant): boolean {
   return Date.parse(at) >= Date.parse(snapshot.dayEndsAt);
+}
+
+/**
+ * Ergebnis eines Bausteinevaluators mit der Anzeigeaussage aller Bausteine: `messageKey`
+ * `tagesziel.<baustein>.<zustand>`, die Werte sind die Fortschrittsfelder ohne `type`
+ * (`src/shell/daily-goal-texts.ts`).
+ */
+export function bausteinEvaluation(state: DailyGoalState, dayClosed: boolean, progress: DailyGoalProgress): BausteinEvaluation {
+  const { type, ...values } = progress;
+  return { currentState: state, dayClosed, progress, messageKey: `tagesziel.${type}.${state}`, values };
+}
+
+/**
+ * Stufung der zählenden Bausteine (Ernährung erfasst, Wasserziel, Sporteinheit): 0 `offen`, unter der
+ * Schwelle des Snapshots `teilweise`, ab der Schwelle `erfuellt` (Spezifikation 0, Abschnitt 3).
+ */
+export function gradedState(value: number, threshold: number): DailyGoalState {
+  return value === 0 ? 'offen' : value < threshold ? 'teilweise' : 'erfuellt';
 }
 
 /** Welche Regel ein Ergebnis verletzt; ein Token für den Kontext eines `ContractError`. */

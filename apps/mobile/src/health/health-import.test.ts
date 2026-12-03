@@ -10,14 +10,12 @@ import { importedSportEntryId, importedWeightEntryId } from '@abnehm/contracts/t
 
 import { fakeAreaPorts, fakePlanReader, type FakeGoalVersion, type FakeWeeklyPlanVersion } from '../area-ports/testing/fakes';
 import { insertDailyGoalForTest } from '../daily-goals/testing/persisted';
-import { noTestFacts, testBausteinEvaluators } from '../daily-goals/testing/test-evaluators';
 import { readDeviceState } from '../local-db/device-state';
 import { dailyGoalCompletion, sportEntry, weightEntry } from '../local-db/schema';
 import { sqliteOf } from '../local-db/sqlite';
 import { createTodayRegistry, type TodayState } from '../shell/today-registry';
+import { trackerDailyGoals } from '../trackers';
 import { berlin, createTrackerWorld, noon, philipp, type TrackerWorld, type TrackerWorldOptions } from '../trackers/testing/tracker-world';
-import { weightEntriesOf } from '../trackers/weight-repository';
-import { isCountingWeightEntry } from '@abnehm/contracts/tracker-rules';
 import { createHealthImport, type HealthImport } from '.';
 import { applyHealthScenario, createFakeHealthPlatform, fakeWeight, fakeWorkout, fitbitApp, minutesFrom, type FakeHealthPlatform } from './testing/fake-platform';
 
@@ -214,7 +212,7 @@ describe('Import der Änderungen', () => {
     await connected(world);
     const sportId = importedSportEntryId(philipp, 'apple_health', 'training-heute');
     const weightId = importedWeightEntryId(philipp, 'apple_health', 'gewicht-2-tage');
-    // Ausblenden und Umbenennen liefert #186; hier setzt der Test die Felder wie ein Pull.
+    // Ausblenden und „Aktivitätsart ändern“ liefert #186; hier setzt der Test die Felder wie ein Pull.
     world.database.transaction((tx) => {
       sqliteOf(tx).update(sportEntry).set({ hiddenAt: noon, overrideActivityType: 'krafttraining' }).where(eq(sportEntry.id, sportId)).run();
       sqliteOf(tx).update(weightEntry).set({ hiddenAt: noon }).where(eq(weightEntry.id, weightId)).run();
@@ -492,11 +490,7 @@ describe('Transaktion je Stapel', () => {
   });
 
   it('wiederholter Import erzeugt keine doppelte Tageszielerfüllung', async () => {
-    const counted = (tx: Parameters<typeof weightEntriesOf>[0], personId: EntityId, localDate: LocalDate) => ({
-      ...noTestFacts,
-      weightEntryCount: weightEntriesOf(tx, personId).filter((entry) => entry.localDate === localDate && isCountingWeightEntry(entry)).length,
-    });
-    const world = await healthWorld({ bausteine: [testBausteinEvaluators(counted).gewogen] });
+    const world = await healthWorld({ bausteine: trackerDailyGoals.bausteine });
     const snapshot: DailyGoalSnapshot = {
       type: 'gewogen', personId: philipp, localDate: LocalDate.parse('2026-10-14'), slot: 1, timeZone: berlin, dayEndsAt: Instant.parse('2026-10-14T22:00:00.000Z'),
     };
@@ -641,5 +635,42 @@ describe('Quell-Apps', () => {
 
     await applyHealthScenario(world.fake, 'fitbit_fehlt', world.clock);
     expect((await world.health.platform.recentOrigins(30)).map(({ sourceApp }) => sourceApp.id)).not.toContain('com.fitbit.FitbitMobile');
+  });
+});
+
+describe('Korrekturen der Person überdauern Änderungen in der Quelle (#186)', () => {
+  it('Szenario `korrekturen`: ein ausgeblendeter Import und einer mit geänderter Aktivitätsart, danach ein Upsert aus der Quelle', async () => {
+    const world = await healthWorld();
+    await applyHealthScenario(world.fake, 'korrekturen', world.clock);
+    await connected(world);
+    const sportId = (key: string) => importedSportEntryId(philipp, 'apple_health', key);
+    const scale = importedWeightEntryId(philipp, 'apple_health', 'gewicht-korrektur');
+    expect(byKey(imports(world).sports, 'training-fehlaufnahme')).toMatchObject({ activityType: 'gehen', durationMinutes: 12 });
+    expect(byKey(imports(world).sports, 'training-falsch-erkannt')).toMatchObject({ activityType: 'radfahren', durationMinutes: 45 });
+
+    world.trackers.expire(world.trackers.hideImported(sportId('training-fehlaufnahme')).undoToken);
+    world.trackers.expire(world.trackers.overrideActivityType(sportId('training-falsch-erkannt'), 'krafttraining').undoToken);
+    world.trackers.expire(world.trackers.hideImported(scale).undoToken);
+
+    world.clock.advanceBy(3_600_000);
+    await applyHealthScenario(world.fake, 'korrekturen_quelle', world.clock);
+    await world.health.importNow();
+
+    const { sports, weights } = imports(world);
+    expect(byKey(sports, 'training-fehlaufnahme')).toMatchObject({ durationMinutes: 14, hiddenAt: noon, deletedAt: null });
+    expect(byKey(sports, 'training-falsch-erkannt')).toMatchObject({ durationMinutes: 48, activityType: 'laufen', overrideActivityType: 'krafttraining', hiddenAt: null });
+    expect(byKey(weights, 'gewicht-korrektur')).toMatchObject({ weightG: 82_512, hiddenAt: noon, deletedAt: null });
+    expect(world.errors).toEqual([]);
+
+    // Gezählt und gezeigt wird nur das Training mit geänderter Art, mit der überschriebenen Art.
+    const planReader = fakeAreaPorts({ planReader: fakePlanReader({ goals: [], weeklyPlans: [] }) }).planReader;
+    let week: unknown;
+    const stop = world.trackers.sportWeek(planReader, () => () => {}, null).subscribe((state) => (week = state));
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(week).toMatchObject({
+      type: 'ready',
+      week: { weekMinutes: 48, days: [{ entries: [{ id: sportId('training-falsch-erkannt'), activityType: 'krafttraining', recognizedActivityType: 'laufen' }] }] },
+    });
+    stop();
   });
 });

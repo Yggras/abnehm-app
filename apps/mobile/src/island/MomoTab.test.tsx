@@ -203,10 +203,11 @@ describe('Beiträge gegen die Vertrags-Fixtures', () => {
     cleanups.push(world.game.momoCharacter.subscribe((state) => characters.push(state)));
     cleanups.push(world.game.wirContributions.subscribe((state) => contributions.push(state)));
 
+    // Die Gutschriften stammen vom 01. und 02.10.; am 14.10. döst Momo deshalb (#188).
     expect(MomoCharacterState.parse(characters.at(-1))).toEqual({
       type: 'ready',
       data: {
-        appearance: { stage: 'geschluepft', formKey: 'kaulquappe', moodKey: 'zufrieden', accessories: { kopf: null, hals: null } },
+        appearance: { stage: 'geschluepft', formKey: 'kaulquappe', moodKey: 'doest', accessories: { kopf: null, hals: null } },
         energy: 2,
         level: 1,
         ownHalfPercent: 0,
@@ -215,9 +216,16 @@ describe('Beiträge gegen die Vertrags-Fixtures', () => {
         partnerDisplayName: 'Anna',
       },
     });
+    // Dazu das aktive Gemeinschaftsprojekt mit eigenem Stand und Bedarf, gemeinsam nur als Stufe (#208).
     expect(WirContributionsState.parse(contributions.at(-1))).toEqual({
       type: 'ready',
-      data: [expect.objectContaining({ type: 'shared_event', eventType: 'momo_geschluepft', messageKey: 'neu_bei_euch.momo_geschluepft', objectId: islandId })],
+      data: [
+        expect.objectContaining({
+          type: 'community_project', templateKey: 'gartenhaeuschen', ownRole: 'bauen', ownCount: 0, ownRequired: 20, stage: 'gestartet',
+          action: { actionId: 'wir.open_project', target: { type: 'momo', view: 'projekt' } },
+        }),
+        expect.objectContaining({ type: 'shared_event', eventType: 'momo_geschluepft', messageKey: 'neu_bei_euch.momo_geschluepft', objectId: islandId }),
+      ],
     });
   });
 });

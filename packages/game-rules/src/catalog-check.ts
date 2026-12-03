@@ -8,11 +8,14 @@ import {
   fieldPlans,
   isReservedKey,
   keyedEntryKinds,
+  type ChallengeMeasure,
   type FieldPlan,
   type FieldSide,
   type GameCatalog,
   type OwnedFieldKind,
 } from './catalog.ts';
+import { challengeDayCount, dailyGoalsPerDay } from './challenges.ts';
+import { landscapeBand } from './areas.ts';
 import { fieldQuota } from './fields.ts';
 import { areaLevels } from './unlocks.ts';
 import { isWholeNumber } from './whole-number.ts';
@@ -34,7 +37,10 @@ export type CatalogRule =
   | 'gebiet_level'
   | 'entdeckung'
   | 'bauplatz'
-  | 'jahreszeit';
+  | 'ausbau'
+  | 'jahreszeit'
+  | 'besucher'
+  | 'challenge';
 
 export type CatalogIssue = Readonly<{ rule: CatalogRule; key: string }>;
 
@@ -94,7 +100,7 @@ export function checkCatalog(catalog: GameCatalog): CatalogIssue[] {
   for (const plan of fieldPlans(catalog)) {
     const occupied = plan.onIslandGrid ? onIsland : new Set<string>();
     for (const field of plan.fields) {
-      if (!Number.isInteger(field.x) || !Number.isInteger(field.y)) issue('feld_koordinate', fieldKey(plan.area, field));
+      if (!Number.isInteger(field.x) || !Number.isInteger(field.y) || !inBand(plan, field)) issue('feld_koordinate', fieldKey(plan.area, field));
       const position = `${field.x}:${field.y}`;
       if (occupied.has(position)) issue('feld_doppelt', plan.onIslandGrid ? position : fieldKey(plan.area, field));
       occupied.add(position);
@@ -128,17 +134,44 @@ export function checkCatalog(catalog: GameCatalog): CatalogIssue[] {
   for (const entry of catalog.deko) {
     if (entry.origin === 'jahreszeit' && !isWholeNumber(entry.yearIndex, 1)) issue('jahreszeit', entry.key);
   }
+  // Besucher bringen Besucher-Baupläne und, wenn keiner mehr übrig ist, Deko aus ihrem Pool (#202).
   for (const visitor of catalog.visitorTemplates) {
-    visitor.rewards.blueprints.forEach((key) => checkReference(blueprints, key));
-    visitor.rewards.deko.forEach((key) => checkReference(deko, key));
+    const foreign = [
+      ...visitor.rewards.blueprints.filter((key) => checkReference(blueprints, key) && blueprints.get(key)!.origin !== 'besucher'),
+      ...visitor.rewards.deko.filter((key) => checkReference(deko, key) && deko.get(key)!.origin !== 'besucher'),
+    ];
+    if (foreign.length > 0 || visitor.rewards.deko.length === 0) issue('besucher', visitor.key);
   }
-  for (const challenge of catalog.challengeTemplates) checkReference(deko, challenge.deko);
+  // Challenge-Vorlagen belohnen mit Challenge-Deko und verlangen je Person einen erreichbaren Anteil (#210).
+  for (const challenge of catalog.challengeTemplates) {
+    const ownDeko = checkReference(deko, challenge.deko) && deko.get(challenge.deko)!.origin === 'challenge';
+    if (!ownDeko || !measureFits(challenge.measure)) issue('challenge', challenge.key);
+  }
   const plaza = new Set(catalog.baseIsland.fields.filter((f) => f.kind === 'gemeinschaftsplatz').map((f) => fieldKey(baseIslandKey, f)));
   const sites = new Set<string>();
   for (const project of catalog.projects) {
     if (!plaza.has(project.site) || sites.has(project.site)) issue('bauplatz', project.key);
     sites.add(project.site);
   }
+  // Nach dem letzten Projekt geht es mit Ausbauten weiter (#208): ohne Vorlage gäbe es kein nächstes Projekt.
+  const projects = new Map(catalog.projects.map((project) => [project.key, project]));
+  if (catalog.projects.length > 0 && catalog.projectExpansions.length === 0) issue('ausbau', 'projectExpansions');
+  for (const expansion of catalog.projectExpansions) checkReference(projects, expansion.project);
 
   return issues;
+}
+
+/** Felder einer Landschaftsvorlage liegen im Band der endlosen Gebiete (`placeField`, #204); andere Pläne sind frei. */
+function inBand(plan: FieldPlan, field: Readonly<{ x: number; y: number }>): boolean {
+  if (plan.source !== 'landschaftsvorlage') return true;
+  return field.x >= 0 && field.x < landscapeBand.width && field.y >= 0 && field.y < landscapeBand.height;
+}
+
+/**
+ * Ein Maß ist erreichbar: eine feste Zahl von 1 bis 21 Tageszielen (drei je Tag, sieben Tage) bzw. ein Bruchteil der
+ * geplanten Tage zwischen 0 und 1, sodass jeder geplante Tag zählt und nie mehr als geplant verlangt wird.
+ */
+function measureFits(measure: ChallengeMeasure): boolean {
+  if (measure.type === 'tagesziele') return isWholeNumber(measure.required, 1) && measure.required <= dailyGoalsPerDay * challengeDayCount;
+  return isWholeNumber(measure.numerator, 1) && isWholeNumber(measure.denominator, 1) && measure.numerator <= measure.denominator;
 }

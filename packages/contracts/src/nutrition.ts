@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { EntityId, Instant, LocalDate, MealKey, TimeZone, UtcOffsetMinutes } from './base.ts';
 import { addDays } from './calendar.ts';
 import { ContractErrorCode } from './errors.ts';
+import { uuidV5 } from './ids.ts';
 import { QuickCommandOutcome } from './today.ts';
 
 // Ernährung (Spezifikation 2, Abschnitte 2–4): Lebensmittelreferenz, Nährwert-Snapshot, Eintragsmenge
@@ -41,7 +42,7 @@ export type FoodRefType = z.infer<typeof FoodRefType>;
 export const BlsKey = z.string().regex(/^[A-Z][0-9A-Z]{6}$/);
 
 /** Barcode als GTIN-8, -12, -13 oder -14 (https://www.gs1.org/standards/id-keys/gtin); UPC-E hat 8 Stellen. */
-const Barcode = z.string().regex(/^(?:[0-9]{8}|[0-9]{12,14})$/);
+export const Barcode = z.string().regex(/^(?:[0-9]{8}|[0-9]{12,14})$/);
 
 const BlsRef = z.strictObject({ type: z.literal(FoodRefType.enum.bls), key: BlsKey });
 const OffRef = z.strictObject({ type: z.literal(FoodRefType.enum.off), key: Barcode });
@@ -56,6 +57,11 @@ export const FoodRef = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal(FoodRefType.enum.eigen), key: EntityId }),
 ]);
 export type FoodRef = z.infer<typeof FoodRef>;
+
+/** Eindeutiger Schlüssel einer Lebensmittelreferenz, etwa für Mengen und Maps: `<type>:<key>`. */
+export function foodRefKey(ref: FoodRef): string {
+  return `${ref.type}:${ref.key}`;
+}
 
 /** Höchstlänge eines Lebensmittelnamens in Zeichen (Designwert, nicht belegt). */
 export const foodNameMaxLength = 200;
@@ -97,6 +103,24 @@ export type FoodValues = Readonly<FoodValueFields>;
 /** Die Werte eines Snapshots, eines eigenen Lebensmittels oder seines Datensatzes, ohne alle übrigen Felder. */
 export function foodValuesOf({ name, baseUnit, referenceAmount, milliKcal, proteinMg, carbsMg, fatMg, portions }: FoodValues): FoodValues {
   return { name, baseUnit, referenceAmount, milliKcal, proteinMg, carbsMg, fatMg, portions };
+}
+
+/** Ob zwei Lebensmittel dieselben Werte haben: Name, Einheit, Bezugsmenge, Nährwerte und Umrechnungen in derselben Reihenfolge. */
+export function sameFoodValues(a: FoodValues, b: FoodValues): boolean {
+  const scalar = (['name', 'baseUnit', 'referenceAmount', 'milliKcal', 'proteinMg', 'carbsMg', 'fatMg'] as const).every((key) => a[key] === b[key]);
+  return (
+    scalar &&
+    a.portions.length === b.portions.length &&
+    a.portions.every((portion, index) => {
+      const other = b.portions[index];
+      return other !== undefined && portion.unit === other.unit && portion.label === other.label && portion.baseAmount === other.baseAmount;
+    })
+  );
+}
+
+/** Ob zwei Snapshots gleich sind: dieselben Werte, dieselbe Quelle und Quellenangabe. */
+export function sameSnapshot(a: NutritionSnapshot, b: NutritionSnapshot): boolean {
+  return sameFoodValues(a, b) && a.source === b.source && a.attribution === b.attribution;
 }
 
 /**
@@ -181,6 +205,66 @@ export type OwnFoodRecord = z.infer<typeof OwnFoodRecord>;
  */
 export function ownFoodSnapshot(food: FoodValues): NutritionSnapshot {
   return NutritionSnapshot.parse({ ...foodValuesOf(food), source: 'eigen', attribution: null });
+}
+
+// Lebensmittelfavorit (Spezifikation 2, Abschnitt 7) ------------------------------------------------
+
+const foodFavoriteFields = {
+  foodRef: FoodRef,
+  /** Letzte vollständige Fassung; gilt, wenn die Referenz nicht mehr verfügbar ist. */
+  snapshot: NutritionSnapshot,
+  /**
+   * Zeitpunkt, zu dem die Person die Markierung entfernt hat; `null` solange markiert. Entfernen ist
+   * kein Tombstone, weil die ID deterministisch ist und Tombstones für Clientoperationen endgültig sind
+   * (Spezifikation 0, Abschnitt 10): Ein erneutes Markieren wäre sonst nie mehr möglich
+   * (Nutzerentscheidung vom 19.11.2026, https://github.com/Yggras/abnehm-app/issues/158).
+   */
+  removedAt: Instant.nullable(),
+};
+
+type FoodFavoriteFields = { foodRef: FoodRef; snapshot: NutritionSnapshot };
+
+/** Die Fassung passt zur Referenz: Ihre Quelle ist die Art der Referenz, nie die KI-Schätzung. */
+function withFavoriteRules<T extends z.ZodType<FoodFavoriteFields>>(schema: T) {
+  return schema.refine((favorite) => favorite.foodRef.type === favorite.snapshot.source, {
+    message: 'Die Fassung passt nicht zur Lebensmittelreferenz',
+    path: ['snapshot', 'source'],
+  });
+}
+
+/**
+ * Nutzlast eines Lebensmittelfavoriten im Sync (Spezifikation 2, Abschnitt 11): generisches Upsert,
+ * Last-Write-Wins pro Zeile. Markieren, Entfernen (`removedAt`) und erneutes Markieren sind Upserts
+ * derselben deterministischen ID (`foodFavoriteId`); gelöscht wird ein Favorit nicht über den Sync.
+ */
+export const FoodFavoriteUpsert = withFavoriteRules(z.strictObject(foodFavoriteFields));
+export type FoodFavoriteUpsert = z.infer<typeof FoodFavoriteUpsert>;
+
+/** Kanonischer Lebensmittelfavorit des Servers: Nutzlast samt Eigentümer und Zeitpunkten. */
+export const FoodFavoriteRecord = withFavoriteRules(z.strictObject({ ...foodFavoriteFields, personId: EntityId, createdAt: Instant, updatedAt: Instant }));
+export type FoodFavoriteRecord = z.infer<typeof FoodFavoriteRecord>;
+
+const foodFavoriteNamespace = '8e4b2c6a-1d3f-4a5e-9b7c-0f2e4d6a8c10';
+
+/**
+ * Deterministische ID des Lebensmittelfavoriten aus Person und Lebensmittelreferenz (Spezifikation 2,
+ * Abschnitt 7; Spezifikation 0, Abschnitt 8): Markieren zwei Geräte offline dasselbe Lebensmittel,
+ * entsteht genau ein Favorit.
+ */
+export function foodFavoriteId(personId: EntityId, foodRef: FoodRef): EntityId {
+  return EntityId.parse(uuidV5(foodFavoriteNamespace, `food_favorite:${personId}:${foodRefKey(foodRef)}`));
+}
+
+const ownFoodBarcodeNamespace = '3f6d9b2e-7a41-4c8d-a5e0-6b1f2c9d4e17';
+
+/**
+ * Deterministische ID eines eigenen Lebensmittels mit Barcode-Herkunft aus Person und Barcode
+ * (Spezifikation 2, Abschnitt 11; #160): Korrigieren zwei Geräte offline dasselbe Produkt, entsteht genau
+ * ein eigenes Lebensmittel, wie es der Index `own_food_barcode_uq` verlangt. Wirft bei einem Barcode,
+ * den die Lebensmittelreferenz nicht nimmt.
+ */
+export function ownFoodBarcodeId(personId: EntityId, barcode: string): EntityId {
+  return EntityId.parse(uuidV5(ownFoodBarcodeNamespace, `own_food:${personId}:${Barcode.parse(barcode)}`));
 }
 
 /** Einheit, in der die Person eine Menge eingibt und sieht. */
@@ -354,6 +438,24 @@ export const NutritionEntryAddedOutcome = QuickCommandOutcome.extend({
   values: NutritionEntryAddedValues,
 });
 export type NutritionEntryAddedOutcome = z.infer<typeof NutritionEntryAddedOutcome>;
+
+/**
+ * Ergebnis von „Eintrag ändern“ (Menge, Einheit oder Mahlzeit; Spezifikation 2, Abschnitt 6): „Eintrag
+ * gespeichert · Rückgängig“. Der Wortlaut folgt den Bearbeiten-Meldungen von Sport und Gewicht
+ * (Spezifikation 3, Abschnitt 4) und ist ein Designwert, nicht belegt.
+ */
+export const NutritionEntryUpdatedOutcome = QuickCommandOutcome.extend({
+  messageKey: z.literal('ernaehrung.eintrag_gespeichert'),
+  values: z.strictObject({}),
+});
+export type NutritionEntryUpdatedOutcome = z.infer<typeof NutritionEntryUpdatedOutcome>;
+
+/** Ergebnis von „Eintrag löschen“ ohne Bestätigungsdialog: „Eintrag gelöscht · Rückgängig“ (Spezifikation 2, Abschnitt 6). */
+export const NutritionEntryDeletedOutcome = QuickCommandOutcome.extend({
+  messageKey: z.literal('ernaehrung.eintrag_geloescht'),
+  values: z.strictObject({}),
+});
+export type NutritionEntryDeletedOutcome = z.infer<typeof NutritionEntryDeletedOutcome>;
 
 /** Angezeigte kcal: kaufmännisch auf ganze kcal gerundet (Spezifikation 2, Abschnitt 2). */
 export function roundKcal(milliKcal: number): number {
@@ -603,3 +705,19 @@ export const MealPhotoRecord = z.strictObject({
   updatedAt: Instant,
 });
 export type MealPhotoRecord = z.infer<typeof MealPhotoRecord>;
+
+/**
+ * Fassung eines Mahlzeitenfotos beim Bildabruf: die Vorschau für Protokoll und „Wir“ oder die
+ * vergrößerte Fassung (Spezifikation 0, Abschnitt 5; Spezifikation 2, Abschnitt 9).
+ */
+export const MealPhotoVariant = z.enum(['vorschau', 'gross']);
+export type MealPhotoVariant = z.infer<typeof MealPhotoVariant>;
+
+/**
+ * Bildabruf eines **eigenen** Mahlzeitenfotos (Spezifikation 2, Abschnitt 9): online, nur mit Sitzung,
+ * nur für die Eigentümerin und nur, solange das Foto nicht gelöscht ist. Die Antwort ist das Bild
+ * (`image/jpeg`) und nicht cachebar; die App hält es nur im Speicher. Partnerfotos laufen nie hierüber,
+ * sondern über Fotoliste und Handle (`PartnerPhotoRequest`).
+ */
+export const OwnMealPhotoRequest = z.strictObject({ photoId: EntityId, variant: MealPhotoVariant });
+export type OwnMealPhotoRequest = z.infer<typeof OwnMealPhotoRequest>;

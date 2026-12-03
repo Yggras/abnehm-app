@@ -1,4 +1,5 @@
 import type { ContractError } from '@abnehm/contracts/errors';
+import type { BausteinKey } from '@abnehm/contracts/base';
 import type { IslandRole, MomoForm } from '@abnehm/contracts/island';
 
 // Format des versionierten Spielkatalogs (Spezifikation 4, Abschnitt 4). Der Katalog wird mit App und
@@ -87,7 +88,11 @@ export type VisitorTemplate = Readonly<{
   rewards: Readonly<{ blueprints: readonly string[]; deko: readonly string[] }>;
 }>;
 
-/** Lage, Drehung (Grad) und Größe eines Accessoires an einer Entwicklungsform. */
+/**
+ * Lage, Drehung (Grad) und Größe eines Accessoires an einer Entwicklungsform, relativ zum Steckplatz
+ * der Form im Momo-Rig: Verschiebung in Rig-Einheiten (ein Hundertstel der Figurhöhe), Drehung im
+ * Uhrzeigersinn, Größe als Faktor.
+ */
 export type AccessoryFit = Readonly<{ x: number; y: number; rotation: number; scale: number }>;
 
 export type Accessory = Readonly<{
@@ -107,7 +112,28 @@ export type ProjectTemplate = Readonly<{
   site: string;
 }>;
 
-export type ChallengeTemplate = Readonly<{ key: string; name: string; deko: string }>;
+/**
+ * Ausbau-Vorlage (Spezifikation 4, Abschnitt 8; #208): Nach dem letzten Gemeinschaftsprojekt folgen die
+ * Vorlagen der Reihe nach, immer wieder. Ein fertiger Ausbau vergrößert das Wahrzeichen des genannten
+ * Projekts sichtbar und braucht keinen eigenen Platz.
+ */
+export type ProjectExpansion = Readonly<{
+  key: string;
+  name: string;
+  /** Schlüssel des Gemeinschaftsprojekts, dessen Wahrzeichen wächst. */
+  project: string;
+}>;
+
+/**
+ * Was eine Challenge-Vorlage je Person verlangt (Spezifikation 4, Abschnitt 10): eine feste Zahl
+ * erfüllter Tagesziele oder, für einen Baustein, `ceil(Zähler / Nenner × geplante Tage)`.
+ */
+export type ChallengeMeasure =
+  | Readonly<{ type: 'tagesziele'; required: number }>
+  | Readonly<{ type: 'baustein'; baustein: BausteinKey; numerator: number; denominator: number }>;
+
+/** Challenge-Vorlage mit sichtbarem Namen, kurzer Erklärung, Maß und der Challenge-Deko für den Erfolg. */
+export type ChallengeTemplate = Readonly<{ key: string; name: string; description: string; measure: ChallengeMeasure; deko: string }>;
 
 export type GameCatalog = Readonly<{
   /** Steigt mit jeder Änderung; je Version gibt es einen Schnappschuss (`catalog-versions/`). */
@@ -121,6 +147,7 @@ export type GameCatalog = Readonly<{
   visitorTemplates: readonly VisitorTemplate[];
   accessories: readonly Accessory[];
   projects: readonly ProjectTemplate[];
+  projectExpansions: readonly ProjectExpansion[];
   challengeTemplates: readonly ChallengeTemplate[];
 }>;
 
@@ -137,7 +164,8 @@ export function endlessAreaKey(k: number, template: string): string {
   return `${endlessPrefix}${k}_${template}`;
 }
 
-function parseEndlessAreaKey(area: string): { k: number; template: string } | undefined {
+/** Zerlegt den Schlüssel einer Ausprägung `endlos_‹k›_‹vorlage›`; `undefined` bei einem festen Gebiet. */
+export function parseEndlessAreaKey(area: string): { k: number; template: string } | undefined {
   const match = new RegExp(`^${endlessPrefix}([1-9][0-9]*)_(.+)$`).exec(area);
   return match === null ? undefined : { k: Number(match[1]), template: match[2]! };
 }
@@ -191,6 +219,7 @@ export type CatalogEntries = {
   besuchervorlage: VisitorTemplate;
   accessoire: Accessory;
   gemeinschaftsprojekt: ProjectTemplate & Readonly<{ sequenceNumber: number }>;
+  ausbauvorlage: ProjectExpansion;
   challenge_vorlage: ChallengeTemplate;
 };
 export type CatalogEntryKind = keyof CatalogEntries;
@@ -208,6 +237,7 @@ const keyedEntries: { [K in KeyedEntryKind]: (catalog: GameCatalog) => readonly 
   besuchervorlage: (catalog) => catalog.visitorTemplates,
   accessoire: (catalog) => catalog.accessories,
   gemeinschaftsprojekt: (catalog) => catalog.projects.map((project, index) => ({ ...project, sequenceNumber: index + 1 })),
+  ausbauvorlage: (catalog) => catalog.projectExpansions,
   challenge_vorlage: (catalog) => catalog.challengeTemplates,
 };
 
@@ -256,8 +286,24 @@ export function indexCatalog(catalog: GameCatalog): CatalogIndex {
   };
 }
 
+/**
+ * Werte eines Benachrichtigungstexts samt Namen aus dem Katalog (Spezifikation 4, Abschnitt 12: „Platzhalter
+ * kommen aus der Payload bzw. aus dem Katalog“). Zu jedem Feld `‹x›Key`, dessen Wert ein Katalogschlüssel
+ * ist, kommt dessen sichtbarer Name als `‹x›Name` hinzu, etwa `templateName` zu `templateKey`. Schlüssel
+ * sind über alle Arten eindeutig (`checkCatalog`), deshalb braucht es dafür die Intent-Art nicht.
+ */
+export function withCatalogNames(catalog: GameCatalog, values: unknown): unknown {
+  if (typeof values !== 'object' || values === null || Array.isArray(values)) return values;
+  const names = new Map(keyedEntryKinds.flatMap((kind) => entriesOf(catalog, kind).map((entry) => [entry.key, entry.name] as const)));
+  const added = Object.entries(values).flatMap(([field, value]) => {
+    const name = field.endsWith('Key') && typeof value === 'string' ? names.get(value) : undefined;
+    return name === undefined ? [] : [[`${field.slice(0, -'Key'.length)}Name`, name] as const];
+  });
+  return { ...values, ...Object.fromEntries(added) };
+}
+
 /** Zerlegt `‹gebiet›:‹x›:‹y›`; Koordinaten nur in kanonischer Schreibweise. */
-function parseFieldKey(key: string): { area: string; x: number; y: number } | undefined {
+export function parseFieldKey(key: string): { area: string; x: number; y: number } | undefined {
   const match = /^([a-z][a-z0-9_]*):(-?[0-9]+):(-?[0-9]+)$/.exec(key);
   if (match === null) return undefined;
   const [, area = '', x = '', y = ''] = match;

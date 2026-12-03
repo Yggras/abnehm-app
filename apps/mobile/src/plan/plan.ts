@@ -2,9 +2,9 @@ import type { Clock } from '@abnehm/clock';
 import { EntityId, Instant, LocalDate, localDateAfter, Weekday } from '@abnehm/contracts/base';
 import { planChangeDays } from '@abnehm/contracts/daily-goals';
 import type { ContractError } from '@abnehm/contracts/errors';
-import { ageOn, calculateGoals, type GoalCalculatorInput, type GoalCalculatorResult, type GoalInputError } from '@abnehm/contracts/goal-calculator';
-import type { ActivityLevel, CalculationSex } from '@abnehm/contracts/person';
+import { calculateGoals, type GoalCalculatorResult, type GoalInputError } from '@abnehm/contracts/goal-calculator';
 import {
+  AcceptBudgetSuggestion,
   CreateGoalVersion,
   CreateWeeklyPlanVersion,
   goalVersionId,
@@ -13,15 +13,20 @@ import {
   weeklyPlanVersionId,
   type WeeklyPlanDays,
 } from '@abnehm/contracts/plan';
-import type { Pace, WeightRecorder } from '@abnehm/contracts/ports';
+import type { WeightRecorder, WeightTrendReader } from '@abnehm/contracts/ports';
 
 import type { DailyGoalPersistence, MissingDaysHook } from '../daily-goals';
 import type { LocalDatabase, ReadContext, TransactionContext } from '../local-db';
 import { readOwnPerson, requireOwnPerson } from '../local-db/person-header';
+import type { Refresh, Source } from '../shell/followed-source';
 import { updateOwnPerson, type SyncWriter } from '../sync';
+import { createBudgetSuggestions, type BudgetSuggestionCheck, type BudgetSuggestionReaders, type BudgetSuggestionView } from './budget-suggestion';
 import { createDailyGoalMaterialization } from './daily-goals';
+import { calculatorInput, keptSuggestedBudget, previewGoals, type GoalDraft } from './goal-draft';
+import { goalSettingsSource, readGoalVersionsAround, upcomingGoalOf, type GoalSettingsState, type GoalVersionField } from './goal-settings';
 import { goalVersionEntity, weeklyPlanVersionEntity } from './plan-entities';
-import { readGoalVersionOn, readWeeklyPlanOn, writeGoalVersion, writeWeeklyPlan, type GoalVersionValues, type StoredGoalVersion } from './plan-repository';
+import { hasGoalVersion, readGoalVersionOn, readWeeklyPlanOn, writeGoalVersion, writeWeeklyPlan, type GoalVersionValues, type StoredGoalVersion } from './plan-repository';
+import { createPlanToday, noBudgetNotices, type DailyGoalEvaluator, type PlanToday } from './today-contributions';
 import { freeWeeklyPlan, standardWeeklyPlan, type WeekChoice, type WeekChoiceError, type WeeklyPlanDayError, type WeeklyPlanInput } from './weekly-plan';
 
 export type PlanDependencies = Readonly<{
@@ -36,27 +41,6 @@ export type PlanDependencies = Readonly<{
   /** Port aus Spezifikation 3: legt das Startgewicht in seiner eigenen Transaktion an. */
   weightRecorder: WeightRecorder;
   newId: () => EntityId;
-}>;
-
-/**
- * Eingaben des Zielrechners: im Onboarding aus den Schritten 3–7, in den Einstellungen die bisherigen
- * Werte samt Änderung. `null` übernimmt jeweils den Vorschlag des Zielrechners.
- */
-export type GoalDraft = Readonly<{
-  calculationSex: CalculationSex;
-  birthDate: LocalDate;
-  heightCm: number;
-  /** Aktuelles Gewicht; im Onboarding aus Schritt 3 und zugleich das Startgewicht. */
-  weightG: number;
-  activityLevel: ActivityLevel;
-  pregnantOrBreastfeeding: boolean;
-  knownEatingDisorder: boolean;
-  goalWeightG: number | null;
-  /** `null` wählt den Haltemodus. */
-  pace: Pace | null;
-  manualBudgetKcal: number | null;
-  waterTargetMl: number | null;
-  weeklySportTargetMinutes: number | null;
 }>;
 
 /** Der lokale Onboarding-Entwurf bei „Plan speichern“ in Schritt 8. */
@@ -81,13 +65,16 @@ export type GoalChangeResult =
   /** Der Entwurf verletzt eine Eingabegrenze; geschrieben wurde nichts. */
   | Readonly<{ type: 'ungueltig'; errors: GoalInputError[] }>;
 
+export type BudgetSuggestionDecision =
+  | Readonly<{ type: 'angenommen'; validFrom: LocalDate; goalVersionId: EntityId }>
+  | Readonly<{ type: 'abgelehnt' }>
+  /** Der Vorschlag ist schon entschieden, überholt oder unbekannt; es gibt nichts mehr zu entscheiden. */
+  | Readonly<{ type: 'nicht_offen' }>;
+
 export type WeeklyPlanChangeResult =
   | Readonly<{ type: 'gespeichert'; validFrom: LocalDate; weeklyPlanVersionId: EntityId }>
   | Readonly<{ type: 'unveraendert'; validFrom: LocalDate }>
   | Readonly<{ type: 'ungueltig'; errors: WeeklyPlanDayError[] }>;
-
-/** Feld einer Zielversion, das sich mit einer bevorstehenden Fassung ändern kann. */
-export type GoalVersionField = Exclude<keyof GoalVersionValues, 'validFrom'>;
 
 /**
  * Einstellungsansicht (Spezifikation 1, Abschnitt 10): je Art die heute gültige Fassung und eine
@@ -118,6 +105,16 @@ export type Plan = Readonly<{
    */
   saveInitialPlan(draft: InitialPlanDraft): Promise<InitialPlanResult>;
   /**
+   * Ob heute schon Zielversion und Wochenplanversion der eigenen Person gelten. Dann legt „Erstplan
+   * speichern“ nur geänderte Fassungen ab morgen an; Onboarding-Schritt 8 sagt das vorher (#144).
+   */
+  hasPlanToday(): boolean;
+  /**
+   * Ob die eigene Person schon eine Zielversion hat, gleich ab welchem Tag, etwa von einem anderen Gerät per
+   * Pull. Dann setzt das Onboarding bei Schritt 9 fort (Spezifikation 1, Abschnitt 9). Ohne Person `false`.
+   */
+  hasGoalVersion(): boolean;
+  /**
    * Ziele ändern (Spezifikation 1, Abschnitte 4 und 10): eine vollständige Zielversion ab morgen mit
    * denselben Prüfungen wie beim Erstplan, in einer lokalen Transaktion samt `createGoalVersion` und der
    * Meldung der Tage von morgen bis heute + 13 mit `planaenderung`. Eine weitere Änderung am selben Tag
@@ -134,6 +131,13 @@ export type Plan = Readonly<{
   /** Einstellungsansicht der eigenen Person für die Seiten „Ziele“ und „Wochenplan“. */
   settings(): PlanSettings;
   /**
+   * Lesemodell der Einstellungsseite „Ziele“ (Spezifikation 1, Abschnitt 10; #147): heute gültige Fassung
+   * mit Herleitung, Prognose und Grund des Haltemodus, eine bevorstehende „ab morgen“, der Ausgangsentwurf
+   * für `changeGoals` und dessen Vorschau. Das Basisgewicht der Prognose liest es über den
+   * `WeightTrendReader` aus Spezifikation 3; neu gelesen wird bei jedem Commit und auf Anstoß von `refresh`.
+   */
+  goalSettings(weightTrendReader: Pick<WeightTrendReader, 'latest'>, refresh: Refresh): Source<GoalSettingsState>;
+  /**
    * Tagesziele sicherstellen (Spezifikation 1, Abschnitt 5), bei jedem Auslöser: App-Start, Rückkehr in
    * den Vordergrund und lokaler Tageswechsel bei geöffneter App. In einer lokalen Transaktion legt es
    * heute und die fehlenden Tage der letzten 7 lokalen Tage an, nie vor dem ersten `valid_from`, und
@@ -147,6 +151,31 @@ export type Plan = Readonly<{
    * dann in derselben Transaktion an, bevor der Dienst ihn auswertet.
    */
   materializeMissingDays: MissingDaysHook;
+  /**
+   * Budgetvorschlag prüfen (Spezifikation 1, Abschnitt 7), beim App-Start und bei jeder Rückkehr in den
+   * Vordergrund, höchstens einmal je lokalem Tag. Nach drei Wochen mit genügend Gewichtsdaten legt es einen
+   * offenen Vorschlag an, das Budget um 150 kcal zu senken oder anzuheben, wenn der Gewichtstrend der letzten
+   * 21 Tage bis gestern deutlich vom gewählten Tempo abweicht. Gewichtstrend
+   * und Tagesaufnahme liest es nur über die Ports aus den Spezifikationen 2 und 3. Der Vorschlag entsteht
+   * samt Upsert in einer lokalen Transaktion; ohne eigene Person tut es nichts.
+   */
+  checkBudgetSuggestion(readers: BudgetSuggestionReaders): Promise<BudgetSuggestionCheck>;
+  /** Lesemodell des Sheets `plan.budget_suggestion` (Spezifikation 1, Abschnitt 7; #151). */
+  budgetSuggestion(suggestionId: EntityId): BudgetSuggestionView;
+  /**
+   * Budgetvorschlag entscheiden (Spezifikation 1, Abschnitt 7; #151), nur für einen offenen Vorschlag.
+   * „Annehmen“ legt in einer lokalen Transaktion eine Zielversion ab morgen an: die ab morgen ohnehin
+   * gültige Fassung mit dem vorgeschlagenen Budget und der Herkunft `budgetvorschlag`. Den Vorschlag setzt
+   * es auf `angenommen`, sendet beides als Fachbefehl `acceptBudgetSuggestion` und meldet die Tage von
+   * morgen bis heute + 13 mit `planaenderung`. Passt der Vorschlag nicht zu dieser Fassung, etwa weil ab
+   * morgen der Haltemodus gilt, ist er überholt. „Ablehnen“ setzt `abgelehnt` als Upsert.
+   */
+  decideBudgetSuggestion(suggestionId: EntityId, decision: 'annehmen' | 'ablehnen'): BudgetSuggestionDecision;
+  /**
+   * „Heute“-Beiträge `momo.daily_goals` und `nutrition.budget` (Spezifikation 1, Abschnitt 6). Sie werten
+   * mit derselben Registry aus wie der Persistenzdienst der Tagesziele.
+   */
+  today(dailyGoals: DailyGoalEvaluator): PlanToday;
 }>;
 
 /**
@@ -157,9 +186,10 @@ export type Plan = Readonly<{
 export function createPlan(dependencies: PlanDependencies): Plan {
   const { database, clock, writer, persistence, weightRecorder, newId } = dependencies;
   const dailyGoals = createDailyGoalMaterialization({ clock, writer, persistence });
+  const budgetSuggestions = createBudgetSuggestions({ database, clock, writer });
 
   return {
-    preview: (draft) => calculateGoals(calculatorInput(draft, readClock().today)),
+    preview: (draft) => previewGoals(draft, readClock().today),
 
     async saveInitialPlan(draft) {
       // Eine Ablesung für Messzeitpunkt, Tag und Zeitstempel, damit alles zum selben Moment gehört.
@@ -204,6 +234,21 @@ export function createPlan(dependencies: PlanDependencies): Plan {
       };
     },
 
+    hasPlanToday() {
+      const { today } = readClock();
+      return database.read((tx) => {
+        const own = readOwnPerson(tx);
+        return own !== undefined && hasPlanOn(tx, EntityId.parse(own.id), today);
+      });
+    },
+
+    hasGoalVersion() {
+      return database.read((tx) => {
+        const own = readOwnPerson(tx);
+        return own !== undefined && hasGoalVersion(tx, EntityId.parse(own.id));
+      });
+    },
+
     changeGoals(draft) {
       const { today, tomorrow, at } = readClock();
       return database.transaction((tx): GoalChangeResult => {
@@ -233,9 +278,7 @@ export function createPlan(dependencies: PlanDependencies): Plan {
       const { today, tomorrow } = readClock();
       return database.read((tx) => {
         const personId = EntityId.parse(requireOwnPerson(tx).id);
-        const currentGoal = readGoalVersionOn(tx, personId, today)?.values ?? null;
-        const nextGoal = readGoalVersionOn(tx, personId, tomorrow)?.values;
-        const changed = nextGoal === undefined || nextGoal.validFrom <= today ? [] : changedGoalFields(currentGoal, nextGoal);
+        const goals = readGoalVersionsAround(tx, personId, today);
         const currentPlan = readWeeklyPlanOn(tx, personId, today);
         const nextPlan = readWeeklyPlanOn(tx, personId, tomorrow);
         const changedWeekdays = nextPlan === undefined || nextPlan.validFrom <= today
@@ -243,7 +286,7 @@ export function createPlan(dependencies: PlanDependencies): Plan {
           : Weekday.options.filter((weekday) => currentPlan === undefined || !sameValues(currentPlan.days[weekday], nextPlan.days[weekday]));
         return {
           today,
-          goal: { current: currentGoal, upcoming: nextGoal !== undefined && changed.length > 0 ? { version: nextGoal, changed } : null },
+          goal: { current: goals.current, upcoming: upcomingGoalOf(goals, today) },
           weeklyPlan: {
             current: currentPlan === undefined ? null : { validFrom: currentPlan.validFrom, days: currentPlan.days },
             upcoming: nextPlan !== undefined && changedWeekdays.length > 0 ? { validFrom: nextPlan.validFrom, days: nextPlan.days, changedWeekdays } : null,
@@ -251,6 +294,8 @@ export function createPlan(dependencies: PlanDependencies): Plan {
         };
       });
     },
+
+    goalSettings: (weightTrendReader, refresh) => goalSettingsSource({ database, clock }, weightTrendReader, refresh),
 
     ensureDailyGoals() {
       database.transaction((tx) => {
@@ -260,6 +305,36 @@ export function createPlan(dependencies: PlanDependencies): Plan {
     },
 
     materializeMissingDays: dailyGoals.missingDaysHook,
+
+    checkBudgetSuggestion: (readers) => budgetSuggestions.check(readers),
+
+    budgetSuggestion(suggestionId) {
+      const { today } = readClock();
+      return database.read((tx) => budgetSuggestions.view(tx, EntityId.parse(requireOwnPerson(tx).id), suggestionId, today));
+    },
+
+    decideBudgetSuggestion(suggestionId, decision) {
+      const { today, tomorrow, at } = readClock();
+      return database.transaction((tx): BudgetSuggestionDecision => {
+        const personId = EntityId.parse(requireOwnPerson(tx).id);
+        const open = budgetSuggestions.open(tx, personId, suggestionId);
+        if (open === undefined) return { type: 'nicht_offen' };
+        if (decision === 'ablehnen') {
+          budgetSuggestions.settle(tx, open, 'abgelehnt', at);
+          return { type: 'abgelehnt' };
+        }
+        const goal = acceptedGoalVersion(readGoalVersionOn(tx, personId, tomorrow), open.record.suggestedBudgetMilliKcal, tomorrow);
+        if (goal === null) {
+          budgetSuggestions.settle(tx, open, 'ueberholt', at);
+          return { type: 'nicht_offen' };
+        }
+        budgetSuggestions.accept(tx, open, goal, at);
+        persistence.reevaluateDailyGoals(tx, personId, planChangeDays(tomorrow, today), 'planaenderung');
+        return { type: 'angenommen', validFrom: tomorrow, goalVersionId: goalVersionId(personId, tomorrow) };
+      });
+    },
+
+    today: (evaluator) => createPlanToday({ database, clock, dailyGoals: evaluator }, { ...noBudgetNotices, budgetSuggestion: budgetSuggestions.notice }),
   };
 
   /** Heute, morgen und der Zeitpunkt aus einer Ablesung der Uhr. */
@@ -280,8 +355,7 @@ export function createPlan(dependencies: PlanDependencies): Plan {
     validFrom: LocalDate,
     inForce: StoredGoalVersion | undefined,
   ): { type: 'gueltig'; version: CreateGoalVersion } | { type: 'ungueltig'; errors: GoalInputError[] } {
-    const suggestedBudget = inForce?.values.budgetSource === 'budgetvorschlag' && draft.manualBudgetKcal !== null &&
-      draft.manualBudgetKcal * 1_000 === inForce.values.calorieBudgetMilliKcal ? inForce.values.calorieBudgetMilliKcal : null;
+    const suggestedBudget = keptSuggestedBudget(draft, inForce?.values);
     const input = calculatorInput({ ...draft, manualBudgetKcal: suggestedBudget === null ? draft.manualBudgetKcal : null }, validFrom);
     const calculation = calculateGoals(input);
     if (calculation.type === 'ungueltig') return calculation;
@@ -294,13 +368,15 @@ export function createPlan(dependencies: PlanDependencies): Plan {
 
   /**
    * Legt die Zielversion an oder ersetzt die desselben Tags. Gleicht sie der an ihrem `validFrom` ohnehin
-   * gültigen Fassung, entsteht nichts, und das Ergebnis ist `false`.
+   * gültigen Fassung, entsteht nichts, und das Ergebnis ist `false`. Eine neue Fassung setzt einen offenen
+   * Budgetvorschlag in derselben Transaktion auf `ueberholt` (Spezifikation 1, Abschnitt 7).
    */
   function saveGoalVersion(tx: TransactionContext, personId: EntityId, goal: CreateGoalVersion, at: Instant): boolean {
     const inForce = readGoalVersionOn(tx, personId, goal.validFrom);
     if (inForce !== undefined && sameValues({ ...inForce.values, validFrom: goal.validFrom }, goal)) return false;
     const id = goalVersionId(personId, goal.validFrom);
     writeGoalVersion(tx, id, personId, goal, at);
+    budgetSuggestions.supersede(tx, personId, at);
     writer.command(tx, {
       type: 'createGoalVersion',
       businessKey: planVersionKey('zielversion', personId, goal.validFrom, newId()),
@@ -330,35 +406,26 @@ export function createPlan(dependencies: PlanDependencies): Plan {
   }
 }
 
-function calculatorInput(draft: GoalDraft, calculationDate: LocalDate): GoalCalculatorInput {
-  return {
-    calculationDate,
-    calculationSex: draft.calculationSex,
-    ageYears: ageOn(draft.birthDate, calculationDate),
-    heightCm: draft.heightCm,
-    weightG: draft.weightG,
-    // Die Zielversion speichert keine Prognose; Basisgewicht der Berechnung ist die Eingabe.
-    weightTrendG: null,
-    activityLevel: draft.activityLevel,
-    pregnantOrBreastfeeding: draft.pregnantOrBreastfeeding,
-    knownEatingDisorder: draft.knownEatingDisorder,
-    goalWeightG: draft.goalWeightG,
-    pace: draft.pace,
-    manualBudgetKcal: draft.manualBudgetKcal,
-    waterTargetMl: draft.waterTargetMl,
-    weeklySportTargetMinutes: draft.weeklySportTargetMinutes,
-  };
+/**
+ * Die Zielversion aus einem angenommenen Vorschlag: die ab `validFrom` ohnehin gültige Fassung mit dem
+ * vorgeschlagenen Budget und der Herkunft `budgetvorschlag`, alle übrigen Werte übernommen (Spezifikation 1,
+ * Abschnitt 7). `null`, wenn der Vorschlag nicht mehr dazu passt: im Haltemodus, für den es keinen Vorschlag
+ * gibt, oder mit einem Budget außerhalb von Untergrenze und Gesamtumsatz dieser Fassung.
+ */
+function acceptedGoalVersion(inForce: StoredGoalVersion | undefined, suggestedBudgetMilliKcal: number, validFrom: LocalDate): CreateGoalVersion | null {
+  if (inForce === undefined || inForce.values.maintenanceReason !== null) return null;
+  const goal = AcceptBudgetSuggestion.shape.goalVersion.safeParse({
+    ...inForce.values,
+    validFrom,
+    calorieBudgetMilliKcal: suggestedBudgetMilliKcal,
+    budgetSource: 'budgetvorschlag',
+  });
+  return goal.success ? goal.data : null;
 }
 
 /** Ob an diesem Tag schon Zielversion und Wochenplanversion der Person gelten. */
 function hasPlanOn(tx: ReadContext, personId: EntityId, localDate: LocalDate): boolean {
   return readGoalVersionOn(tx, personId, localDate) !== undefined && readWeeklyPlanOn(tx, personId, localDate) !== undefined;
-}
-
-/** Felder, in denen sich die bevorstehende Fassung von der heute gültigen unterscheidet; ohne diese alle. */
-function changedGoalFields(current: GoalVersionValues | null, next: GoalVersionValues): GoalVersionField[] {
-  return (Object.keys(next) as (keyof GoalVersionValues)[])
-    .filter((field): field is GoalVersionField => field !== 'validFrom' && (current === null || current[field] !== next[field]));
 }
 
 /** Gleiche fachliche Werte, unabhängig von der Reihenfolge der Felder. */

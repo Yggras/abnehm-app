@@ -2,13 +2,15 @@ import { and, desc, eq, inArray, lt } from 'drizzle-orm';
 
 import { EntityId, Instant, LocalDate } from '@abnehm/contracts/base';
 import { CreateGoalVersion, goalVersionId, GoalVersionRecord } from '@abnehm/contracts/plan';
+import type { CanonicalChange } from '@abnehm/contracts/sync';
 
 import { policies } from '../authorization/authorization.ts';
 import type { DbExecutor } from '../database.ts';
 import { goalVersion } from '../db/schema/index.ts';
 import { CommandRejection, type ServerCommand } from '../sync/commands.ts';
 import type { ServerSyncEntity } from '../sync/registry.ts';
-import { planCommandTarget, savePlanVersion } from './plan-versions.ts';
+import { supersedeOpenBudgetSuggestions } from './budget-suggestion-entity.ts';
+import { planCommandTarget, requireVersionKey, savePlanVersion } from './plan-versions.ts';
 
 // Zielversion auf dem Server (Spezifikation 1, Abschnitte 4 und 11). Sie entsteht nur über den
 // Fachbefehl `createGoalVersion`; der Sync liest sie, kennt aber kein generisches Upsert oder Löschen.
@@ -44,19 +46,31 @@ export const createGoalVersionCommand: ServerCommand<CreateGoalVersion> = {
   // Jede Änderung trägt einen eigenen Schlüssel; ein Duplikat ist nur der Retry derselben Änderung.
   duplicate: () => [],
   async execute(tx, { actor, payload, businessKey, at }) {
+    requireVersionKey('zielversion', businessKey, payload.validFrom);
     // Ein Budget aus einem Budgetvorschlag entsteht nur mit `acceptBudgetSuggestion` (Spezifikation 1,
     // Abschnitt 7). „Ziele ändern“ darf es nur unverändert übernehmen; sonst umginge eine umbenannte
     // Herkunft das 10-kcal-Raster.
     if (payload.budgetSource === 'budgetvorschlag' && !(await carriesSuggestedBudget(tx, actor.personId, payload))) {
       throw new CommandRejection('invalid_payload');
     }
-    return savePlanVersion(tx, { kind: 'zielversion', entity: goalVersionEntity, personId: actor.personId,
-      validFrom: payload.validFrom, businessKey, at, async write(id, serverVersion) {
-        const fields = { ...payload, updatedAt: at, serverVersion };
-        await tx.insert(goalVersion).values({ ...fields, id, personId: actor.personId, createdAt: at }).onConflictDoUpdate({ target: goalVersion.id, set: fields });
-      } });
+    return saveGoalVersion(tx, actor.personId, payload, at);
   },
 };
+
+/**
+ * Legt die Zielversion der Person an oder ersetzt die noch nicht wirksame desselben Tags, wie
+ * `savePlanVersion` es beschreibt. Jede neue Zielversion überholt in derselben Transaktion einen offenen
+ * Budgetvorschlag, auch einen, den das schreibende Gerät noch nicht kannte (Spezifikation 1, Abschnitt 7;
+ * #150). Ein angenommener Vorschlag ist dann schon entschieden und bleibt.
+ */
+export async function saveGoalVersion(tx: DbExecutor, personId: EntityId, payload: CreateGoalVersion, at: Date): Promise<{ changes: CanonicalChange[]; idMappings: [] }> {
+  const saved = await savePlanVersion(tx, { kind: 'zielversion', entity: goalVersionEntity, personId,
+    validFrom: payload.validFrom, at, async write(id, serverVersion) {
+      const fields = { ...payload, updatedAt: at, serverVersion };
+      await tx.insert(goalVersion).values({ ...fields, id, personId, createdAt: at }).onConflictDoUpdate({ target: goalVersion.id, set: fields });
+    } });
+  return { ...saved, changes: [...saved.changes, ...(await supersedeOpenBudgetSuggestions(tx, personId, at))] };
+}
 
 /**
  * Ob die Fassung das Budget eines angenommenen Budgetvorschlags unverändert übernimmt: Die Fassung, die

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { EntityId, Instant, LocalDate, SyncCursor, TimeZone } from '../src/base.ts';
+import { InviteCode } from '../src/coupling.ts';
 import { DailyGoalCause } from '../src/daily-goals.ts';
 import { NotificationPermission } from '../src/notifications.ts';
 import { PhotoImageKey } from '../src/nutrition.ts';
@@ -14,7 +15,8 @@ import { InstallationId, OutboxOperation } from '../src/sync.ts';
 // Messwerte als Ganzzahl, `server_version` und Positionen als Dezimalzeichenfolge, JSON-Spalten als
 // JSON. Konten und Sitzungen (Better-Auth-Tabellen) stehen nicht als Zeilen im Manifest: Der Seeder
 // legt sie aus `accounts` an; nur dort steht die E-Mail. Verarbeitete Operationen nennt ein Sollzustand
-// ohne Hashes und gespeicherte Antwort (`derivedColumns` in `canonical.ts`).
+// ohne Hashes und gespeicherte Antwort (`derivedColumns` in `canonical.ts`), Einladungen ohne den HMAC ihres
+// Codes (`inviteCodes`).
 
 /** Version des Formats; ein inkompatibles Format zählt sie hoch. */
 export const seedFormatVersion = 1;
@@ -29,8 +31,15 @@ export const seedFormatVersion = 1;
  * `veralteter_partnerstand` sind die Randzustände aus Abschnitt 12 (#113), `zwei_installationen` und
  * `offline_sync` die Mehrgeräte- und Sync-Szenarien (#116). `solo-energie` (Laichkugel solo mit
  * gesammelter Energie) und `rollenwahl-offen` stammen aus Spezifikation 4, Abschnitt 13 (#180).
+ * `einladung-nach-entkopplung` ist der Ausgangszustand der Reaktivierung per Code aus Spezifikation 5 (#120).
  * `tage_ohne_app_oeffnung` und `zeitzonen_reisen` sind „Tage ohne App-Öffnung“ und „Zeitzonen“ aus
- * Spezifikation 1, Abschnitt 12 (#131).
+ * Spezifikation 1, Abschnitt 12 (#131). `solo-haltemodus-*` (je Sicherheitsgrund), `solo-budget-angehoben`
+ * und `solo-ziele-ab-morgen` sind „erzwungener Haltemodus“, „Budget angehoben“ und „bevorstehende Fassung
+ * ‚ab morgen‘“ aus Spezifikation 1, Abschnitt 12, für die Einstellungsseite „Ziele“ (#147).
+ * `ernaehrung-*` und `kalorienbudget-*` sind die Randzustände der Ernährung aus Spezifikation 2,
+ * Abschnitt 13 (#166). `levelaufstieg-ausstehend` ist „Levelaufstieg ausstehend vor und nach dem Pull“ aus
+ * Spezifikation 4, Abschnitt 13 (#200), `formwechsel` „Formwechsel bei Level 4“ (#204). `onboarding-unterbrochen`
+ * und `zweites-geraet` sind „Onboarding unterbrochen“ und „zweites Gerät“ aus Spezifikation 1, Abschnitt 12 (#146).
  */
 export const SeedScenarioKey = z.enum([
   'solo',
@@ -43,6 +52,11 @@ export const SeedScenarioKey = z.enum([
   'solo-gewicht-steigend',
   'solo-gewicht-ohne-14-tage',
   'solo-haltemodus',
+  'solo-haltemodus-schwanger',
+  'solo-haltemodus-essstoerung',
+  'solo-haltemodus-untergewicht',
+  'solo-budget-angehoben',
+  'solo-ziele-ab-morgen',
   'gekoppelt',
   'nach_entkopplung',
   'frisches_konto',
@@ -52,15 +66,36 @@ export const SeedScenarioKey = z.enum([
   'nach_erfuellung_korrigiert',
   'tagesende_offen',
   'tagesende_abgeschlossen',
+  'ernaehrung-offen',
+  'ernaehrung-teilweise',
+  'ernaehrung-erfuellt',
+  'ernaehrung-nach-erfuellung-korrigiert',
+  'kalorienbudget-unter-untergrenze',
+  'kalorienbudget-im-budget',
+  'kalorienbudget-ueber-budget',
   'veralteter_partnerstand',
   'zwei_installationen',
   'offline_sync',
   'solo-energie',
   'rollenwahl-offen',
+  'einladung-nach-entkopplung',
   'tage_ohne_app_oeffnung',
   'zeitzonen_reisen',
   'haelfte-voll',
   'doppelausgabe',
+  'feldkonflikt',
+  'ereignisse-voll',
+  'levelaufstieg-ausstehend',
+  'formwechsel',
+  'challenge-vorgeschlagen',
+  'challenge-verfallen',
+  'challenge-passt-nicht',
+  'projekt-abschluss',
+  'momo-schrank',
+  'budgetvorschlag-senken',
+  'budgetvorschlag-anheben',
+  'onboarding-unterbrochen',
+  'zweites-geraet',
 ]);
 export type SeedScenarioKey = z.infer<typeof SeedScenarioKey>;
 
@@ -138,10 +173,12 @@ export type SeedState = z.infer<typeof SeedState>;
 /** Benannte Operation zwischen Ausgangs- und Sollzustand. */
 export const SeedStep = z.discriminatedUnion('type', [
   /**
-   * Push und Pull einer Installation. Übernimmt der Pull tagesbezogene Entitäten, wertet der
-   * Persistenzdienst der Tagesziele (#105) deren Tage in derselben Transaktion neu aus.
+   * Push und Pull einer Installation. Übernimmt der Sync tagesbezogene Entitäten, wertet der
+   * Persistenzdienst der Tagesziele (#105) deren Tage in derselben Transaktion neu aus. Fehlt dabei ein
+   * Tag im Nachholfenster, legt das Plan-Modul ihn vorher an (#133); die Operations-IDs der so
+   * entstehenden Fachbefehle vergibt der Sync-Writer der Reihe nach aus `operationIds`.
    */
-  z.strictObject({ type: z.literal('sync'), installation: SeedKey }),
+  z.strictObject({ type: z.literal('sync'), installation: SeedKey, operationIds: z.array(EntityId).optional() }),
   /**
    * Der Persistenzdienst der Tagesziele (#105) einer Installation wertet Tage ihrer Person zur Uhr des
    * Manifests aus, etwa bei App-Öffnung (`app_oeffnung`) oder Tagesabschluss (`tagesabschluss`). Er legt
@@ -173,6 +210,13 @@ export const SeedStep = z.discriminatedUnion('type', [
     at: Instant.optional(),
     timeZone: TimeZone.optional(),
   }),
+  /**
+   * Die App-Öffnung prüft auf einer Installation den Budgetvorschlag über das Plan-Modul (Spezifikation 1,
+   * Abschnitt 7; #150), höchstens einmal je lokalem Tag. Die Operations-ID des Upserts eines neuen Vorschlags
+   * vergibt der Sync-Writer aus `operationIds`. Gewichtstrend und Tagesaufnahme liest die Prüfung über die
+   * Ports der Spezifikationen 2 und 3 aus der Gerätedatenbank.
+   */
+  z.strictObject({ type: z.literal('budgetvorschlag_pruefen'), installation: SeedKey, operationIds: z.array(EntityId) }),
   /**
    * Ein Mitglied entkoppelt über den Entkopplungs-Kern (#107) in eigener Transaktion, wie es der Befehl
    * `requestUncoupling` (Spezifikation 5) tun wird. Der Server nimmt die Entkopplung sofort an.
@@ -235,6 +279,16 @@ export const SeedExtensions = z.strictObject({
       z.strictObject({ version: z.literal(1), state: z.literal('reserviert'), actionId: EntityId, from: SeedKey, to: SeedKey }),
     ])
     .optional(),
+  /**
+   * Klartext der Codes offener Einladungen (#120), je Zeile in `invitation`. Der Server speichert nur den HMAC
+   * eines Codes unter seinem Einladungs-Secret; der Seeder bildet ihn beim Einfügen. Die Zeilen im Manifest
+   * nennen deshalb keinen `code_hmac`, und der kanonische Vergleich lässt ihn aus (`derivedColumns`).
+   */
+  inviteCodes: z
+    .discriminatedUnion('version', [
+      z.strictObject({ version: z.literal(1), codes: z.array(z.strictObject({ invitationId: EntityId, code: InviteCode })) }),
+    ])
+    .optional(),
 });
 export type SeedExtensions = z.infer<typeof SeedExtensions>;
 
@@ -289,11 +343,11 @@ export const SeedManifest = z
     // Eine Operations-ID gibt es nur einmal: in den Outboxen des Ausgangszustands und in den Schritten.
     const operationIds = [
       ...Object.values(manifest.initial.devices).flatMap((device) => device.outbox.map((operation) => operation.operationId)),
-      ...manifest.steps.flatMap((step) => ('operationIds' in step ? step.operationIds : [])),
+      ...manifest.steps.flatMap((step) => ('operationIds' in step ? (step.operationIds ?? []) : [])),
     ];
     for (const value of duplicates(operationIds)) problem(`Operations-ID doppelt: ${value}`);
 
-    const { mealPhotos, decoGift } = manifest.extensions ?? {};
+    const { mealPhotos, decoGift, inviteCodes } = manifest.extensions ?? {};
     const personOf = new Map(manifest.accounts.map((account) => [account.key, account.personId]));
     const rows = (table: string) => manifest.initial.server[table] ?? [];
     for (const photo of mealPhotos?.photos ?? []) {
@@ -312,6 +366,17 @@ export const SeedManifest = z
       const row = rows('photo_draft').find((candidate) => candidate.id === draft.id);
       if (row === undefined || row.person_id !== owner || row.image_key !== draft.imageKey) problem(`Fotoentwurf ${draft.id} fehlt im Ausgangszustand`);
       else if (String(row.expires_at) > manifest.clock.instant) problem(`Fotoentwurf ${draft.id} ist nicht abgelaufen`);
+    }
+    const codes = inviteCodes?.codes ?? [];
+    for (const value of duplicates(codes.map((entry) => entry.invitationId))) problem(`Einladungscode doppelt: ${value}`);
+    for (const [name, state] of [['initial', manifest.initial], ['target', manifest.target]] as const) {
+      for (const row of state.server.invitation ?? []) {
+        if ('code_hmac' in row) problem(`${name}: Einladung ${String(row.id)} nennt ihren HMAC; der Seeder bildet ihn aus \`inviteCodes\``);
+        if (!codes.some((entry) => entry.invitationId === row.id)) problem(`${name}: Einladung ${String(row.id)} ohne Code in \`inviteCodes\``);
+      }
+    }
+    for (const entry of codes) {
+      if (!rows('invitation').some((row) => row.id === entry.invitationId)) problem(`Einladungscode ${entry.invitationId}: Einladung fehlt im Ausgangszustand`);
     }
     if (decoGift !== undefined) {
       for (const key of [decoGift.from, decoGift.to]) if (!accountKeys.has(key)) problem(`Deko-Geschenk: unbekanntes Konto ${key}`);

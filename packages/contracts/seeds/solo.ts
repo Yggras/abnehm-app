@@ -1,4 +1,4 @@
-import { buildSeedState, type SeedPart } from './build.ts';
+import { buildSeedState, withLocalRows, type SeedEntity, type SeedPart } from './build.ts';
 import { seedAccounts, seedClock, seedDayEnds, seedDays, seedIds, seedInstallations } from './ids.ts';
 import { SeedManifest, type SeedScenarioKey } from './manifest.ts';
 import {
@@ -6,14 +6,19 @@ import {
   seedCreated as created,
   seedDailyGoals,
   seedDay as day,
+  seedFoodFavorite,
+  seedGoalVersion,
   seedManualOrigin,
+  seedOffCacheRow,
   seedOwnFood,
   seedSportEntry,
   seedWaterEntry,
   seedWeeklyPlan,
   type SeedWeeklyPlan,
 } from './rows.ts';
-import type { BausteinKey } from '../src/base.ts';
+import { EntityId, type BausteinKey } from '../src/base.ts';
+import { ownFoodBarcodeId } from '../src/nutrition.ts';
+import { goalSettingsVariants, type GoalSettingsVariant } from './ziele-einstellungen.ts';
 
 // Szenario `solo` (Spezifikation 0, Abschnitt 12): Philipp hat das Onboarding abgeschlossen, ist
 // nicht gekoppelt (Momo ist noch ein Ei: ohne Kopplung gibt es weder Rolle noch Insel), hat
@@ -25,8 +30,8 @@ import type { BausteinKey } from '../src/base.ts';
 
 const philipp = seedIds.person.philipp;
 
-/** Fundament: die fertige Person ohne Kopplung. */
-export const soloFundament: SeedPart = {
+/** Fundament: die fertige Person ohne Kopplung; Varianten ändern einzelne Angaben (#147). */
+const soloFundamentWith = (person: GoalSettingsVariant['person'] = {}): SeedPart => ({
   area: 'fundament',
   entities: [
     {
@@ -52,10 +57,13 @@ export const soloFundament: SeedPart = {
         created_at: '2026-10-01T07:00:00.000Z',
         updated_at: '2026-10-01T07:05:00.000Z',
         deleted_at: null,
+        ...person,
       },
     },
   ],
-};
+});
+
+export const soloFundament: SeedPart = soloFundamentWith();
 
 /** Wochenplan mit dem Tag von heute (Mittwoch), aus dem die drei Tagesziele von heute entstehen. */
 export type SoloWeeklyPlan = SeedWeeklyPlan & Readonly<{ mittwoch: readonly [BausteinKey, BausteinKey, BausteinKey] }>;
@@ -71,6 +79,9 @@ export const philippThresholds = {
   wasserziel: { targetMl: 2_500 },
   sporteinheit: { minimumSingleSessionMinutes: 20 },
 } as const;
+
+/** Schwellen der Tagesziele je Baustein, wie sie `seedDailyGoals` in die Snapshots schreibt. */
+export type SeedThresholds = Parameters<typeof seedDailyGoals>[0]['thresholds'];
 
 /**
  * Wochenplan von `solo`: Wiegetage sind Montag, Mittwoch, Donnerstag und Sonntag. Heute (Mittwoch) ist
@@ -108,51 +119,50 @@ const weeklyPlanOhneWiegetag = {
  * Zielrechner (`calculateGoals` mit `pace: null`), sodass die Fassung zu ihren Eingaben passt.
  */
 const haltemodus = {
-  calorie_budget_milli_kcal: 3_010_000,
-  basal_metabolic_rate_milli_kcal: 1_883_000,
-  total_energy_expenditure_milli_kcal: 3_012_000,
-  lower_bound_milli_kcal: 1_883_000,
-  deficit_milli_kcal: null,
-  maintenance_reason: 'gewaehlt',
+  calorieBudgetMilliKcal: 3_010_000,
+  basalMetabolicRateMilliKcal: 1_883_000,
+  totalEnergyExpenditureMilliKcal: 3_012_000,
+  lowerBoundMilliKcal: 1_883_000,
+  deficitMilliKcal: null,
+  maintenanceReason: 'gewaehlt',
   pace: null,
 } as const;
 
 /** Tempo der Zielversion: wie in `solo` „entspannt“ oder der Haltemodus (#176). */
 type SoloGoal = 'tempo' | 'haltemodus';
 
-/** Ziele (Spezifikation 1): Zielversion, Wochenplan und die drei Tagesziele von heute (Mittwoch). */
-export const soloZieleOf = (plan: SoloWeeklyPlan, goal: SoloGoal = 'tempo'): SeedPart => ({
+/**
+ * Ziele (Spezifikation 1): Zielversion, Wochenplan und die drei Tagesziele von heute (Mittwoch). Ohne
+ * `thresholds` gelten Philipps Schwellen (`philippThresholds`).
+ */
+export const soloZieleOf = (plan: SoloWeeklyPlan, goal: SoloGoal = 'tempo', thresholds: SeedThresholds = philippThresholds): SeedPart => ({
   area: 'ziele',
   entities: [
-    {
-      table: 'goal_version',
-      // Seit #128 beim Sync angemeldet: Die Fassung steht im Änderungsprotokoll.
-      entityType: 'goal_version',
-      ownerPersonId: philipp,
-      row: {
-        id: seedIds.goalVersion.philipp,
-        person_id: philipp,
-        valid_from: seedDays.zielstart,
-        calorie_budget_milli_kcal: 2_417_875,
-        basal_metabolic_rate_milli_kcal: 1_882_500,
-        total_energy_expenditure_milli_kcal: 2_917_875,
-        lower_bound_milli_kcal: 1_882_500,
-        deficit_milli_kcal: 500_000,
-        budget_source: 'berechnet',
-        calculation_sex: 'maennlich',
-        age_years: 36,
-        height_cm: 182,
-        weight_g: 92_000,
-        activity_level: 'maessig_aktiv',
-        maintenance_reason: null,
+    seedGoalVersion({
+      id: seedIds.goalVersion.philipp,
+      personId: philipp,
+      createdAt: '2026-10-01T07:05:00.000Z',
+      values: {
+        validFrom: seedDays.zielstart,
+        calorieBudgetMilliKcal: 2_417_875,
+        basalMetabolicRateMilliKcal: 1_882_500,
+        totalEnergyExpenditureMilliKcal: 2_917_875,
+        lowerBoundMilliKcal: 1_882_500,
+        deficitMilliKcal: 500_000,
+        budgetSource: 'berechnet',
+        calculationSex: 'maennlich',
+        ageYears: 36,
+        heightCm: 182,
+        weightG: 92_000,
+        activityLevel: 'maessig_aktiv',
+        maintenanceReason: null,
         pace: 'entspannt',
-        goal_weight_g: 84_000,
-        water_target_ml: 2_500,
-        weekly_sport_target_minutes: 150,
+        goalWeightG: 84_000,
+        waterTargetMl: 2_500,
+        weeklySportTargetMinutes: 150,
         ...(goal === 'haltemodus' ? haltemodus : {}),
-        ...created('2026-10-01T07:05:00.000Z'),
       },
-    },
+    }),
     seedWeeklyPlan({
       id: seedIds.weeklyPlanVersion.philipp,
       personId: philipp,
@@ -168,7 +178,7 @@ export const soloZieleOf = (plan: SoloWeeklyPlan, goal: SoloGoal = 'tempo'): See
       createdAt: '2026-10-14T05:00:00.000Z',
       bausteine: plan.mittwoch,
       // Gewogen hat keine Schwelle.
-      thresholds: philippThresholds,
+      thresholds,
     }),
   ],
 });
@@ -190,7 +200,10 @@ const waterToday = {
   ],
 } as const satisfies Partial<Record<SeedScenarioKey, WaterToday>>;
 
-/** Ein manueller Sporteintrag dieser Woche (Montag bis Sonntag), ohne Importe. */
+/** Philipps Wasser von heute in `solo`; die Partner-Szenarien übernehmen es (#181). */
+export const soloWaterToday: WaterToday = waterToday.solo;
+
+/** Ein manueller Sporteintrag, ohne Importe. */
 type SportUnit = Readonly<{ id: string; activity: string; startedAt: string; minutes: number; localDate: string; createdAt: string }>;
 
 /** Montag: Spaziergang am Abend; Dienstag: Radtour am Abend. */
@@ -221,11 +234,25 @@ const sportWeek = {
   ],
 } as const satisfies Partial<Record<SeedScenarioKey, readonly SportUnit[]>>;
 
-/** Eine manuelle Messung: ID, Gewicht in g, Zeitpunkt und lokaler Tag in Berlin. */
-type SeedWeighing = Readonly<{ id: string; weight: number; at: string; localDate: string }>;
+/**
+ * Philipps Vorwoche (5. bis 11.10.) in `solo` und seinen Varianten, für den Wochenwechsel des
+ * Sport-Detailbildschirms (#174): Montag ein Lauf, Donnerstag zwei Einheiten (Krafttraining morgens, Yoga
+ * abends), zusammen 80 Minuten. Die laufende Woche und damit Mini-Tracker und Tagesziele bleiben unberührt.
+ */
+const sportVorwoche: SeedPart = {
+  area: 'tracker',
+  entities: [
+    { id: seedIds.sportEntry.philippVorwoche[0], activity: 'laufen', startedAt: '2026-10-05T16:00:00.000Z', minutes: 30, localDate: '2026-10-05', createdAt: '2026-10-05T16:35:00.000Z' },
+    { id: seedIds.sportEntry.philippVorwoche[1], activity: 'krafttraining', startedAt: '2026-10-08T05:00:00.000Z', minutes: 30, localDate: '2026-10-08', createdAt: '2026-10-08T05:35:00.000Z' },
+    { id: seedIds.sportEntry.philippVorwoche[2], activity: 'yoga_dehnen', startedAt: '2026-10-08T17:30:00.000Z', minutes: 20, localDate: '2026-10-08', createdAt: '2026-10-08T17:55:00.000Z' },
+  ].map(({ id, activity, startedAt, minutes, localDate, createdAt }) => seedSportEntry({ id, personId: philipp, activity, startedAt, minutes, createdAt, localDate })),
+};
 
-/** Zwei Wiegungen bis gestern: unter drei Tagesgewichten, also noch ohne Trend (#175, #176). */
-const weighingsSolo: readonly SeedWeighing[] = [
+/** Eine manuelle Messung: ID, Gewicht in g, Zeitpunkt und lokaler Tag in Berlin. */
+export type SeedWeighing = Readonly<{ id: string; weight: number; at: string; localDate: string }>;
+
+/** Zwei Wiegungen bis gestern: unter drei Tagesgewichten, also noch ohne Trend (#175, #176). Die Partner-Szenarien ergänzen frühere (#181). */
+export const weighingsSolo: readonly SeedWeighing[] = [
   { id: seedIds.weightEntry.philippVorgestern, weight: 92_400, at: '2026-10-12T05:30:00.000Z', localDate: seedDays.vorgestern },
   { id: seedIds.weightEntry.philippGestern, weight: 91_800, at: '2026-10-13T05:45:00.000Z', localDate: seedDays.gestern },
 ];
@@ -256,14 +283,34 @@ const weighings = {
   ],
 } as const satisfies Partial<Record<SeedScenarioKey, readonly SeedWeighing[]>>;
 
-/** Was `solo` und seine Varianten unterscheidet: Wasser von heute, Sportwoche, Wochenplan, Messungen und Tempo. */
-type SoloVariant = Readonly<{ water: WaterToday; sport: readonly SportUnit[]; plan: SoloWeeklyPlan; weights?: readonly SeedWeighing[]; goal?: SoloGoal }>;
+/**
+ * Was `solo` und seine Varianten unterscheidet: Wasser von heute, Sportwoche, Wochenplan, Messungen und Tempo;
+ * die Varianten der Einstellungsseite „Ziele“ (#147) bringen Personenangaben, Zielversionen und Messungen mit.
+ */
+type SoloVariant = Readonly<{
+  water: WaterToday;
+  sport: readonly SportUnit[];
+  plan: SoloWeeklyPlan;
+  weights?: readonly SeedWeighing[];
+  goal?: SoloGoal;
+  goalSettings?: GoalSettingsVariant;
+}>;
+
+/** Eine Variante der Einstellungsseite „Ziele“ (#147) über `solo`. */
+const goalSettingsVariant = (variant: GoalSettingsVariant): SoloVariant => ({
+  water: waterToday.solo,
+  sport: sportWeek.solo,
+  plan: soloWeeklyPlan,
+  weights: variant.weights,
+  goalSettings: variant,
+});
 
 /**
  * `solo` und seine Varianten: `solo-wasser-*` zeigen die übrigen Status des Wasser-Mini-Trackers
  * (#171), `solo-sport-*` die des Sport-Mini-Trackers (#173), `solo-ohne-wiegetag` den
  * Gewichts-Mini-Tracker ohne Wiegetag im Wochenplan (#175), `solo-gewicht-*` und `solo-haltemodus` die
- * Randzustände des Gewichtstrends (#176).
+ * Randzustände des Gewichtstrends (#176). Die Varianten der Einstellungsseite „Ziele“ (#147) stehen in
+ * `ziele-einstellungen.ts`.
  */
 const soloVariants = {
   solo: { water: waterToday.solo, sport: sportWeek.solo, plan: soloWeeklyPlan },
@@ -276,6 +323,10 @@ const soloVariants = {
   'solo-gewicht-steigend': { water: waterToday.solo, sport: sportWeek.solo, plan: soloWeeklyPlan, weights: weighings['solo-gewicht-steigend'] },
   'solo-gewicht-ohne-14-tage': { water: waterToday.solo, sport: sportWeek.solo, plan: soloWeeklyPlan, weights: weighings['solo-gewicht-ohne-14-tage'] },
   'solo-haltemodus': { water: waterToday.solo, sport: sportWeek.solo, plan: soloWeeklyPlan, weights: weighings['solo-haltemodus'], goal: 'haltemodus' },
+  ...Object.fromEntries(Object.entries(goalSettingsVariants).map(([key, variant]) => [key, goalSettingsVariant(variant)])) as Record<
+    keyof typeof goalSettingsVariants,
+    SoloVariant
+  >,
 } as const satisfies Partial<Record<SeedScenarioKey, SoloVariant>>;
 
 type SoloScenario = keyof typeof soloVariants;
@@ -310,7 +361,8 @@ export const soloTrackerOf = (water: WaterToday, sport: readonly SportUnit[] = s
 /**
  * Ernährung (Spezifikation 2): heute ein Frühstück aus der Suche, ohne Mahlzeitenfoto und damit ohne
  * Fotofreigabe (#155). Mittagessen, Abendessen und Snacks bleiben leer, damit das Protokoll seine
- * Leerzustände zeigt. Mit nur einer Mahlzeit bleibt „Ernährung erfasst“ (mindestens 3) offen.
+ * Leerzustände zeigt. Mit nur einer Mahlzeit bleibt „Ernährung erfasst“ (mindestens 3) offen. Die
+ * Einträge am Vortag stehen in `soloErnaehrungVortag`.
  */
 export const soloErnaehrung: SeedPart = {
   area: 'ernaehrung',
@@ -324,6 +376,34 @@ export const soloErnaehrung: SeedPart = {
       id: seedIds.nutritionEntry.philippFruehstueck[1], personId: philipp, at: '2026-10-14T06:41:00.000Z', localDate: seedDays.heute, meal: 'fruehstueck',
       food: { key: 'F110100', name: 'Apfel roh', milliKcal: 58_000, proteinMg: 424, carbsMg: 11_700, fatMg: 500 },
       grams: 150,
+    }),
+  ],
+};
+
+/**
+ * Ernährung am Vortag (Spezifikation 2, Abschnitt 6; #156), nur in `solo` und seinen Varianten: Frühstück,
+ * Mittagessen und Snacks, das Abendessen fehlt, damit die Person es im Protokoll nachtragen kann. Mit 423 kcal
+ * liegt der Tag unter der Untergrenze; „Im Kalorienbudget“ von gestern bliebe damit offen. Ohne Fotofreigabe.
+ * Werte je 100 g aus dem BLS 4.0 wie im Testkatalog der App (`apps/mobile/src/nutrition/testing/test-catalog.ts`).
+ * Die Randzustände bauen ihren Vortag selbst und nutzen diesen Teil nicht.
+ */
+export const soloErnaehrungVortag: SeedPart = {
+  area: 'ernaehrung',
+  entities: [
+    seedBlsEntry({
+      id: seedIds.nutritionEntry.philippVortag[0], personId: philipp, at: '2026-10-13T06:15:00.000Z', localDate: seedDays.gestern, meal: 'fruehstueck',
+      food: { key: 'C512600', name: 'Müslimischung Bircher Art (mit Trockenfrüchten und Nüssen) ungesüßt', milliKcal: 366_000, proteinMg: 11_800, carbsMg: 49_400, fatMg: 11_000 },
+      grams: 60,
+    }),
+    seedBlsEntry({
+      id: seedIds.nutritionEntry.philippVortag[1], personId: philipp, at: '2026-10-13T10:45:00.000Z', localDate: seedDays.gestern, meal: 'mittagessen',
+      food: { key: 'X537063', name: 'Rotkohl mit Apfel gedünstet', milliKcal: 62_000, proteinMg: 1_010, carbsMg: 4_900, fatMg: 3_740 },
+      grams: 200,
+    }),
+    seedBlsEntry({
+      id: seedIds.nutritionEntry.philippVortag[2], personId: philipp, at: '2026-10-13T14:00:00.000Z', localDate: seedDays.gestern, meal: 'snacks',
+      food: { key: 'F506100', name: 'Granatapfel roh', milliKcal: 79_000, proteinMg: 700, carbsMg: 16_100, fatMg: 600 },
+      grams: 100,
     }),
   ],
 };
@@ -354,33 +434,130 @@ export const soloEigeneLebensmittel: SeedPart = {
   ],
 };
 
+/**
+ * Lebensmittelfavorit und „Zuletzt verwendet“ (Spezifikation 2, Abschnitt 7; #158), nur in `solo` und seinen
+ * Varianten: Das selbst gemachte Bircher-Müsli ist Lebensmittelfavorit. Dazu je ein Frühstück am ersten
+ * Tag im 30-Tage-Fenster von „Zuletzt verwendet“ (15.09., heute eingeschlossen) und am letzten Tag davor
+ * (14.09.): Die Knuspermischung erscheint im Frühstück unter „Zuletzt verwendet“, die Haferflocken-Nussplätzchen nicht.
+ * Beide Tage liegen vor dem Onboarding; Tagesziele gibt es dort nicht. Werte je 100 g aus dem BLS 4.0.
+ */
+export const soloLebensmittelfavoriten: SeedPart = {
+  area: 'ernaehrung',
+  entities: [
+    seedFoodFavorite({
+      personId: philipp, at: '2026-10-12T06:10:00.000Z',
+      favorite: {
+        foodRef: { type: 'eigen', key: EntityId.parse(seedIds.ownFood.philippBircher) },
+        snapshot: {
+          name: 'Bircher-Müsli, selbst gemacht', baseUnit: 'g', referenceAmount: 100_000, milliKcal: 150_000, proteinMg: 4_500, carbsMg: 21_000, fatMg: 5_200,
+          portions: [{ unit: 'portion', label: '1 Glas', baseAmount: 250_000 }], source: 'eigen', attribution: null,
+        },
+        removedAt: null,
+      },
+    }),
+    seedBlsEntry({
+      id: seedIds.nutritionEntry.philippZuletztFenster.innerhalb, personId: philipp, at: '2026-09-15T06:20:00.000Z', localDate: '2026-09-15', meal: 'fruehstueck',
+      food: { key: 'C514300', name: 'Knuspermüslimischung, klassisch, gesüßt, angereichert mit Vitaminen und Mineralstoffen', milliKcal: 421_000, proteinMg: 9_000, carbsMg: 56_400, fatMg: 15_950 },
+      grams: 50,
+    }),
+    seedBlsEntry({
+      id: seedIds.nutritionEntry.philippZuletztFenster.ausserhalb, personId: philipp, at: '2026-09-14T06:20:00.000Z', localDate: '2026-09-14', meal: 'fruehstueck',
+      food: { key: 'D701700', name: 'Haferflocken-Nussplätzchen', milliKcal: 517_000, proteinMg: 9_699, carbsMg: 37_900, fatMg: 35_161 },
+      grams: 40,
+    }),
+  ],
+};
+
+/**
+ * Gescannte Produkte (Spezifikation 2, Abschnitte 3, 5 und 13; #160), nur in `solo` und seinen Varianten. Barcodes,
+ * Namen und Werte sind erfunden, die GTIN-13-Prüfziffern gültig. Synchronisiert ist nur ein eigenes Lebensmittel mit
+ * Barcode-Herkunft: die Korrektur des Skyrs (4000000000051) mit deterministischer ID. Es überdeckt den
+ * Cache-Eintrag desselben Barcodes in Auflösung und Suche.
+ */
+export const soloBarcodeProdukte = {
+  skyr: '4000000000051',
+  haferdrink: '4000000000044',
+  knaeckebrot: '4000000000068',
+} as const;
+
+const soloBarcodeKorrektur: SeedPart = {
+  area: 'ernaehrung',
+  entities: [
+    seedOwnFood({
+      id: ownFoodBarcodeId(EntityId.parse(philipp), soloBarcodeProdukte.skyr), personId: philipp, at: '2026-10-13T07:00:00.000Z',
+      food: {
+        name: 'Skyr Natur', baseUnit: 'g', referenceAmount: 100_000, milliKcal: 63_000, proteinMg: 11_000, carbsMg: 4_000, fatMg: 200,
+        portions: [{ unit: 'portion', label: '1 Becher', baseAmount: 150_000 }], origin: { type: 'off', key: soloBarcodeProdukte.skyr },
+      },
+    }),
+  ],
+};
+
+/**
+ * Der lokale OFF-Cache des iPhones (nie synchronisiert): ein vollständiges Getränk in ml mit Portion, der Skyr
+ * in der Fassung von Open Food Facts (überdeckt von der Korrektur) und ein unvollständiges Produkt ohne kcal.
+ * Dessen Eintrag ist älter als 30 Tage; ein Online-Scan aktualisiert ihn im Hintergrund.
+ */
+const soloOffCache = [
+  seedOffCacheRow({
+    barcode: soloBarcodeProdukte.haferdrink, name: 'Haferdrink Barista', brand: 'Testmühle', baseUnit: 'ml',
+    milliKcal: 59_000, proteinMg: 1_000, carbsMg: 6_600, fatMg: 3_000, portions: [{ unit: 'portion', label: null, baseAmount: 200 }],
+    fetchedAt: '2026-10-12T16:00:00.000Z',
+  }),
+  seedOffCacheRow({
+    barcode: soloBarcodeProdukte.skyr, name: 'Skyr Natur', brand: 'Testmolkerei', baseUnit: 'g',
+    milliKcal: 66_000, proteinMg: 11_000, carbsMg: 4_000, fatMg: 200, portions: [],
+    fetchedAt: '2026-10-13T06:55:00.000Z',
+  }),
+  seedOffCacheRow({
+    barcode: soloBarcodeProdukte.knaeckebrot, name: 'Vollkornknäckebrot', brand: null, baseUnit: 'g',
+    milliKcal: null, proteinMg: 10_000, carbsMg: 60_000, fatMg: 2_000, portions: [],
+    fetchedAt: '2026-09-01T10:00:00.000Z',
+  }),
+];
+
 /** Beiträge des Szenarios in Reihenfolge; ein Bereich ergänzt hier seinen Beitrag. */
-const soloPartsWith = ({ water, sport, plan, weights, goal }: SoloVariant): readonly SeedPart[] => [
-  soloFundament,
-  soloZieleOf(plan, goal),
+const soloPartsWith = ({ water, sport, plan, weights, goal, goalSettings }: SoloVariant): readonly SeedPart[] => [
+  goalSettings === undefined ? soloFundament : soloFundamentWith(goalSettings.person),
+  goalSettings === undefined ? soloZieleOf(plan, goal) : withGoalVersions(soloZieleOf(plan), goalSettings.goals),
   soloTrackerOf(water, sport, weights),
   soloErnaehrung,
+  soloErnaehrungVortag,
 ];
+
+/** Die Ziele von `solo` mit anderen Zielversionen; Wochenplan und Tagesziele von heute bleiben. */
+function withGoalVersions(part: SeedPart, goals: readonly SeedEntity[]): SeedPart {
+  return { area: part.area, entities: [...goals, ...part.entities.filter((entity) => entity.table !== 'goal_version')] };
+}
 
 /** Beiträge von `solo`; `gekoppelt` übernimmt sie als Philipps Daten. */
 export const soloParts = soloPartsWith(soloVariants.solo);
 
-/** `solo` oder eine seiner Varianten; sie unterscheiden sich nur im Wasser von heute, in der Sportwoche oder im Wochenplan. */
+/** `solo` oder eine seiner Varianten (`SoloVariant`). */
 function soloScenario(scenario: SoloScenario): SeedManifest {
-  const state = buildSeedState({
-    parts: [...soloPartsWith(soloVariants[scenario]), soloEigeneLebensmittel],
-    createdAt: seedClock.instant,
-    devices: { [seedInstallations.philippIphone.key]: { personId: philipp, cursor: 'latest' } },
-  });
+  const state = withLocalRows(
+    buildSeedState({
+      parts: [...soloPartsWith(soloVariants[scenario]), soloEigeneLebensmittel, soloLebensmittelfavoriten, sportVorwoche, soloBarcodeKorrektur],
+      createdAt: seedClock.instant,
+      devices: { [seedInstallations.philippIphone.key]: { personId: philipp, cursor: 'latest' } },
+    }),
+    seedInstallations.philippIphone.key,
+    'off_cache',
+    soloOffCache,
+  );
   return SeedManifest.parse({
     formatVersion: 1,
     scenario,
+    // Revision 11: gescannte Produkte seit #160 (eine Barcode-Korrektur, drei Einträge im lokalen OFF-Cache).
+    // Revision 10: ein Lebensmittelfavorit und Frühstücke am Rand des 30-Tage-Fensters seit #158.
+    // Revision 9: Ernährungseinträge am Vortag ohne Abendessen seit #156.
+    // Revision 8: Sporteinträge der Vorwoche samt einem Tag mit zwei Einheiten seit #174.
     // Revision 7: unentschiedene Erlaubnis für Mitteilungen auf dem iPhone seit #125.
     // Revision 6: eigene Lebensmittel seit #157 (ein eigenes mit Portion, eine BLS-Korrektur).
     // Revision 5: Sporteinträge seit #173 im Änderungsprotokoll, eine Einheit mehr am Montag.
     // Revision 4: Gewichtseinträge seit #175 im Änderungsprotokoll, heute ist Wiegetag. Revision 3:
     // Philipps Frühstück aus der Suche seit #155; Revision 2: Wassereinträge seit #171 im Änderungsprotokoll.
-    revision: 7,
+    revision: 11,
     clock: seedClock,
     localDates: seedDays,
     catalogVersion: null,
@@ -393,7 +570,7 @@ function soloScenario(scenario: SoloScenario): SeedManifest {
   });
 }
 
-/** `solo` und seine Varianten (#171, #173, #175, #176). */
+/** `solo` und seine Varianten (#171, #173, #175, #176, #147). */
 export const soloManifests = Object.fromEntries(
   (Object.keys(soloVariants) as SoloScenario[]).map((scenario) => [scenario, soloScenario(scenario)]),
 ) as Readonly<Record<SoloScenario, SeedManifest>>;

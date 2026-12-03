@@ -1,9 +1,10 @@
-import { and, asc, desc, eq, isNull } from 'drizzle-orm';
+import { and, asc, between, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 
 import { EntityId, LocalDate, MealKey, type Instant, type ServerVersion } from '@abnehm/contracts/base';
-import { CaptureMethod, DisplayUnit, SnapshotSource, type FoodRef, type NutritionEntryRecord, type NutritionEntryUpsert } from '@abnehm/contracts/nutrition';
+import { CaptureMethod, DisplayUnit, FoodRef, foodRefKey, NutritionEntryUpsert, NutritionSnapshot, SnapshotSource, type NutritionEntryRecord } from '@abnehm/contracts/nutrition';
 
 import type { ReadContext, TransactionContext } from '../local-db';
+import { readOwnPerson } from '../local-db/person-header';
 import { nutritionEntry } from '../local-db/schema';
 import { sqliteOf } from '../local-db/sqlite';
 
@@ -29,6 +30,11 @@ export type LoggedEntry = Readonly<{
   displayUnit: DisplayUnit;
   displayAmountMilli: number;
   totalMilliKcal: number;
+  totalProteinMg: number;
+  totalCarbsMg: number;
+  totalFatMg: number;
+  /** Das Mahlzeitenfoto des Eintrags, gleich ob gelöscht; `null` ohne Foto. */
+  mealPhotoId: EntityId | null;
 }>;
 
 /** Die fachlichen Spalten einer Nutzlast bzw. eines kanonischen Datensatzes. */
@@ -105,12 +111,110 @@ export function readEntry(tx: ReadContext, entityId: EntityId): StoredEntry | un
     .from(nutritionEntry)
     .where(eq(nutritionEntry.id, entityId))
     .get();
-  return row && {
+  return row && storedOf(row);
+}
+
+/** Person, Tag, Löschzeitpunkt und Serverversion einer Zeile, wie sie `readEntry` und `readEntryContent` liefern. */
+function storedOf(row: { personId: string; localDate: string; deletedAt: string | null; serverVersion: string | null }): StoredEntry {
+  return {
     personId: EntityId.parse(row.personId),
     localDate: LocalDate.parse(row.localDate),
     deletedAt: row.deletedAt as Instant | null,
     serverVersion: row.serverVersion as ServerVersion | null,
   };
+}
+
+/** Ein gespeicherter Eintrag mit seinem vollständigen fachlichen Inhalt, wie ihn die Outbox überträgt. */
+export type StoredEntryContent = StoredEntry & Readonly<{ content: NutritionEntryUpsert }>;
+
+/** Ein nicht gelöschter Eintrag der eigenen Person mit vollständigem Inhalt; sonst `undefined`. */
+export function readOwnLivingEntry(tx: ReadContext, entityId: EntityId): StoredEntryContent | undefined {
+  const own = readOwnPerson(tx);
+  const stored = readEntryContent(tx, entityId);
+  return own !== undefined && stored !== undefined && stored.deletedAt === null && stored.personId === own.id ? stored : undefined;
+}
+
+/** Der vollständige Inhalt eines Eintrags; Ändern und „Rückgängig“ nach dem Löschen bauen darauf auf. */
+export function readEntryContent(tx: ReadContext, entityId: EntityId): StoredEntryContent | undefined {
+  const row = sqliteOf(tx).select().from(nutritionEntry).where(eq(nutritionEntry.id, entityId)).get();
+  if (row === undefined) return undefined;
+  return {
+    ...storedOf(row),
+    content: NutritionEntryUpsert.parse({
+      consumedAt: row.consumedAt,
+      localDate: row.localDate,
+      timeZone: row.timeZone,
+      utcOffsetMinutes: row.utcOffsetMinutes,
+      meal: row.meal,
+      captureMethod: row.captureMethod,
+      foodRef: row.foodRefType === null ? null : { type: row.foodRefType, key: row.foodRefKey },
+      snapshot: snapshotFields(row),
+      amount: { baseAmount: row.baseAmount, displayUnit: row.displayUnit, displayAmountMilli: row.displayAmountMilli },
+      totals: { milliKcal: row.totalMilliKcal, proteinMg: row.totalProteinMg, carbsMg: row.totalCarbsMg, fatMg: row.totalFatMg },
+      mealPhotoId: row.mealPhotoId,
+    }),
+  };
+}
+
+/** Die Snapshot-Spalten einer Zeile als Felder des Snapshots, noch ungeprüft. */
+function snapshotFields(row: typeof nutritionEntry.$inferSelect) {
+  return {
+    name: row.snapshotName,
+    baseUnit: row.snapshotBaseUnit,
+    referenceAmount: row.snapshotReferenceAmount,
+    milliKcal: row.snapshotMilliKcal,
+    proteinMg: row.snapshotProteinMg,
+    carbsMg: row.snapshotCarbsMg,
+    fatMg: row.snapshotFatMg,
+    portions: row.snapshotPortions,
+    source: row.snapshotSource,
+    attribution: row.snapshotAttribution,
+  };
+}
+
+/** Ein früherer Eintrag mit Lebensmittelreferenz, wie ihn „Zuletzt verwendet“ braucht. */
+export type UsedFood = Readonly<{
+  ref: FoodRef;
+  /** Der Snapshot des Eintrags: der Rückfall, wenn die Referenz nicht mehr verfügbar ist. */
+  snapshot: NutritionSnapshot;
+  displayUnit: DisplayUnit;
+  displayAmountMilli: number;
+}>;
+
+/**
+ * Die nicht gelöschten Einträge der Person mit Lebensmittelreferenz in einer Mahlzeit von `from` bis `to`,
+ * zuletzt erfasste zuerst (#158). Einträge ohne Referenz (KI-Schätzungen) fehlen.
+ */
+export function usedFoodsOfMeal(tx: ReadContext, personId: EntityId, meal: MealKey, from: LocalDate, to: LocalDate): UsedFood[] {
+  return sqliteOf(tx)
+    .select()
+    .from(nutritionEntry)
+    .where(and(
+      eq(nutritionEntry.personId, personId),
+      eq(nutritionEntry.meal, meal),
+      between(nutritionEntry.localDate, from, to),
+      isNotNull(nutritionEntry.foodRefType),
+      isNull(nutritionEntry.deletedAt),
+    ))
+    .orderBy(desc(nutritionEntry.consumedAt), desc(nutritionEntry.createdAt), desc(nutritionEntry.id))
+    .all()
+    .map((row) => ({
+      ref: FoodRef.parse({ type: row.foodRefType, key: row.foodRefKey }),
+      snapshot: NutritionSnapshot.parse(snapshotFields(row)),
+      displayUnit: DisplayUnit.parse(row.displayUnit),
+      displayAmountMilli: row.displayAmountMilli,
+    }));
+}
+
+/** Je Lebensmittelreferenz (`foodRefKey`) der Erfassungszeitpunkt des letzten nicht gelöschten Eintrags der Person. */
+export function lastUseByRef(tx: ReadContext, personId: EntityId): ReadonlyMap<string, Instant> {
+  const rows = sqliteOf(tx)
+    .select({ type: nutritionEntry.foodRefType, key: nutritionEntry.foodRefKey, at: sql<string>`max(${nutritionEntry.consumedAt})` })
+    .from(nutritionEntry)
+    .where(and(eq(nutritionEntry.personId, personId), isNotNull(nutritionEntry.foodRefType), isNull(nutritionEntry.deletedAt)))
+    .groupBy(nutritionEntry.foodRefType, nutritionEntry.foodRefKey)
+    .all();
+  return new Map(rows.map(({ type, key, at }) => [foodRefKey(FoodRef.parse({ type, key })), at as Instant]));
 }
 
 /** Die nicht gelöschten Einträge einer Person an einem lokalen Tag, in Erfassungsreihenfolge. */
@@ -125,6 +229,10 @@ export function entriesOfDay(tx: ReadContext, personId: EntityId, localDate: Loc
       displayUnit: nutritionEntry.displayUnit,
       displayAmountMilli: nutritionEntry.displayAmountMilli,
       totalMilliKcal: nutritionEntry.totalMilliKcal,
+      totalProteinMg: nutritionEntry.totalProteinMg,
+      totalCarbsMg: nutritionEntry.totalCarbsMg,
+      totalFatMg: nutritionEntry.totalFatMg,
+      mealPhotoId: nutritionEntry.mealPhotoId,
     })
     .from(nutritionEntry)
     .where(and(eq(nutritionEntry.personId, personId), eq(nutritionEntry.localDate, localDate), isNull(nutritionEntry.deletedAt)))
@@ -133,11 +241,33 @@ export function entriesOfDay(tx: ReadContext, personId: EntityId, localDate: Loc
     .map((row) => ({
       ...row,
       id: EntityId.parse(row.id),
+      mealPhotoId: row.mealPhotoId === null ? null : EntityId.parse(row.mealPhotoId),
       meal: MealKey.parse(row.meal),
       captureMethod: CaptureMethod.parse(row.captureMethod),
       source: SnapshotSource.parse(row.source),
       displayUnit: DisplayUnit.parse(row.displayUnit),
     }));
+}
+
+/** Aufnahme eines lokalen Tags: Summe der `milli_kcal` und Zahl der Mahlzeiten mit Einträgen (0–4). */
+export type DayIntake = Readonly<{ intakeMilliKcal: number; recordedMealCategories: number }>;
+
+/**
+ * Aufnahme je lokalem Tag von `from` bis `to` aus den nicht gelöschten Einträgen der Person. Tage ohne
+ * Einträge fehlen in der Map. Eine Mahlzeit zählt, sobald sie mindestens einen Eintrag hat.
+ */
+export function intakeByDay(tx: ReadContext, personId: EntityId, from: LocalDate, to: LocalDate): ReadonlyMap<LocalDate, DayIntake> {
+  const rows = sqliteOf(tx)
+    .select({
+      localDate: nutritionEntry.localDate,
+      intakeMilliKcal: sql<number>`sum(${nutritionEntry.totalMilliKcal})`,
+      recordedMealCategories: sql<number>`count(distinct ${nutritionEntry.meal})`,
+    })
+    .from(nutritionEntry)
+    .where(and(eq(nutritionEntry.personId, personId), between(nutritionEntry.localDate, from, to), isNull(nutritionEntry.deletedAt)))
+    .groupBy(nutritionEntry.localDate)
+    .all();
+  return new Map(rows.map(({ localDate, ...intake }) => [LocalDate.parse(localDate), intake]));
 }
 
 /** Menge und Einheit des zuletzt erfassten, nicht gelöschten Eintrags mit dieser Lebensmittelreferenz. */

@@ -8,10 +8,13 @@ import type * as React from 'react';
 import { startOfLocalDate } from '@abnehm/clock';
 import { createTestClock } from '@abnehm/clock/testing';
 import { DisplayName, Instant, LocalDate, TimeZone } from '@abnehm/contracts/base';
+import { seedManifests, type SeedManifest } from '@abnehm/contracts/seeds';
 
+import { Button } from '../design';
 import { hitArea } from '../design/testing/hit-area';
 import { textScale } from '../design/tokens';
 import type * as DeviceSession from '../session/device-session';
+import type * as OnboardingRegistryModule from '../shell/onboarding-registry';
 import { createOnboardingDevice, type OnboardingDevice } from './testing/harness';
 
 // Onboarding-Schritte 1 und 2 und die Einrichtung des Kontos mit dem echten `src/app` (#138): Das
@@ -36,6 +39,14 @@ jest.mock('../session/device-session', () => ({
   // Bildschirme und Onboarding-Modul lesen dieselbe Testuhr, wie auf dem Gerät dieselbe Uhr.
   appClock: mockClock,
 }));
+// Die Steckplätze 9–11 zeigen die Platzhalter der Registry (Spezifikation 1, „Testing Decisions“): Die Beiträge,
+// die der Composition Root beim Laden anmeldet, bleiben außen vor. Ein Test meldet eigene über `mockSlots` an.
+jest.mock('../shell/onboarding-registry', () => {
+  const actual = jest.requireActual<typeof OnboardingRegistryModule>('../shell/onboarding-registry');
+  const slots = actual.createOnboardingRegistry();
+  return { ...actual, mockSlots: slots, appOnboardingRegistry: { register: () => () => {}, element: slots.element } };
+});
+const { mockSlots } = jest.requireMock<{ mockSlots: OnboardingRegistryModule.OnboardingRegistry }>('../shell/onboarding-registry');
 // Jest zeichnet `@expo/ui` nicht: das Geburtsdatum als Textfeld mit dem Zeitpunkt, Sheets inline.
 jest.mock('../design/native/DateTimePicker', () => jest.requireActual('../design/testing/text-date-time-picker'));
 jest.mock('../design/native/Sheet', () => jest.requireActual('../design/testing/inline-sheet'));
@@ -430,7 +441,7 @@ describe('Sperre unter 18', () => {
     expect(await screen.findByRole('header', { name: 'Diese App ist für Erwachsene' })).toBeOnTheScreen();
   });
 
-  it('„Abmelden“ meldet über das Abmeldemodul ab und führt zurück zum Willkommen', async () => {
+  it('„Abmelden“ meldet über das Abmeldemodul ab und führt zum Anmeldebildschirm (#140)', async () => {
     await openStepThree();
     await fillBody({ born: '2010-01-01' });
     await next();
@@ -440,7 +451,9 @@ describe('Sperre unter 18', () => {
     // Die Bestätigung aus Schritt 1 liegt noch ungesichert in der Outbox.
     await user.press(await screen.findByRole('button', { name: 'Trotzdem abmelden' }));
 
-    expect(await screen.findByRole('header', { name: 'Willkommen bei Gemeinsam leichter' })).toBeOnTheScreen();
+    // Auf dem Gerät war ein Konto angemeldet; „Neues Konto anlegen“ führt von dort zu Schritt 1.
+    expect(await screen.findByRole('header', { name: 'Anmelden' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Neues Konto anlegen' })).toBeOnTheScreen();
     expect(screen).toHavePathname('/sitzung');
     expect(mockDevice.server.calls()).toContain('POST /v1/session/logout');
   });
@@ -547,6 +560,699 @@ describe('Schritt 4 „Sicherheits-Check“', () => {
   });
 });
 
+// Schritte 5–7 (#143) mit dem Referenzfall aus research/calorie-needs.md: Frau, 35 Jahre, 168 cm,
+// 80 kg → Grundumsatz 1.514 kcal, Gesamtumsatz 2.120 kcal bei PAL 1,4, Budget 1.620 kcal.
+
+async function answerSafety(pregnant: 'Ja' | 'Nein' = 'Nein', eatingDisorder: 'Ja' | 'Nein' = 'Nein') {
+  await user.press(screen.getByRole('radio', { name: `Schwanger oder stillend: ${pregnant}` }));
+  await user.press(screen.getByRole('radio', { name: `Bekannte Essstörung: ${eatingDisorder}` }));
+}
+
+async function openStepFive({ pregnant = 'Nein' as 'Ja' | 'Nein', ...body }: Parameters<typeof fillBody>[0] & { pregnant?: 'Ja' | 'Nein' } = {}) {
+  await openStepThree();
+  await fillBody(body);
+  await next();
+  await screen.findByRole('header', { name: 'Sicherheits-Check' });
+  await answerSafety(pregnant);
+  await next();
+  await screen.findByRole('header', { name: 'Aktivitätsstufe' });
+}
+
+async function openStepSix(options: Parameters<typeof openStepFive>[0] = {}) {
+  await openStepFive(options);
+  await next();
+  await screen.findByRole('header', { name: 'Zielgewicht und Tempo' });
+}
+
+async function openStepSeven(options: Parameters<typeof openStepFive>[0] = {}) {
+  await openStepSix(options);
+  await next();
+  await screen.findByRole('header', { name: 'Ergebnis' });
+}
+
+const levelCard = (name: string) => screen.getByRole('radio', { name });
+const lowLevel = 'wenig aktiv, überwiegend sitzend';
+const midLevel = 'mäßig aktiv, sitzend, zeitweise gehend oder stehend';
+const highLevel = 'aktiv, überwiegend gehend oder stehend';
+const relaxed = 'entspannt, etwa 0,5 kg pro Woche';
+const faster = 'zügiger, etwa 0,75 kg pro Woche';
+const forecastNote = 'Schätzung. Nach etwa drei Monaten verlangsamt sich die Abnahme meist.';
+
+async function typeGoalWeight(value: string) {
+  await user.clear(screen.getByLabelText('Zielgewicht'));
+  await user.type(screen.getByLabelText('Zielgewicht'), value);
+}
+
+describe('Schritt 5 „Aktivitätsstufe“', () => {
+  it('zeigt drei Karten, die niedrigste vorausgewählt, mit „im Zweifel die niedrigere“', async () => {
+    await openStepFive();
+
+    expect(progressOf()).toHaveAccessibilityValue({ text: 'Schritt 5 von 11' });
+    expect(levelCard(lowLevel)).toBeChecked();
+    expect(levelCard(midLevel)).not.toBeChecked();
+    expect(levelCard(highLevel)).not.toBeChecked();
+    expect(screen.getByText('Im Zweifel die niedrigere Stufe: So überschätzt die App deinen Bedarf nicht.')).toBeOnTheScreen();
+
+    await next();
+    expect(await screen.findByRole('header', { name: 'Zielgewicht und Tempo' })).toBeOnTheScreen();
+    expect(mockDevice.onboarding.readDraft().activityLevel).toBe('wenig_aktiv');
+  });
+
+  it('legt die gewählte Stufe sofort im Entwurf ab', async () => {
+    await openStepFive();
+
+    await user.press(levelCard(midLevel));
+
+    expect(levelCard(midLevel)).toBeChecked();
+    expect(levelCard(lowLevel)).not.toBeChecked();
+    expect(mockDevice.onboarding.readDraft().activityLevel).toBe('maessig_aktiv');
+  });
+});
+
+describe('Schritt 6 „Zielgewicht und Tempo“', () => {
+  it('wählt 5 % unter dem aktuellen Gewicht und „entspannt“ vor und zeigt die Prognose als Schätzung', async () => {
+    await openStepSix();
+
+    expect(progressOf()).toHaveAccessibilityValue({ text: 'Schritt 6 von 11' });
+    expect(screen.getByLabelText('Zielgewicht')).toHaveProp('value', '76,0');
+    // BMI 18,5 bei 168 cm sind 52,21… kg, aufgerundet auf 0,1 kg.
+    expect(screen.getByLabelText('Zielgewicht')).toHaveProp('accessibilityHint', 'Vorschlag: 72,0 bis 76,0 kg. Mindestens 52,3 kg.');
+    expect(screen.getByRole('radio', { name: relaxed })).toBeChecked();
+    // 4 kg bei 0,5 kg pro Woche: 8 Wochen ab dem 14.10.2026.
+    expect(screen.getByText('etwa Dezember 2026')).toBeOnTheScreen();
+    expect(screen.getByText(forecastNote)).toBeOnTheScreen();
+
+    await user.press(screen.getByRole('radio', { name: faster }));
+    // 4 kg bei 0,75 kg pro Woche: 38 Tage.
+    expect(screen.getByText('etwa November 2026')).toBeOnTheScreen();
+
+    await next();
+    expect(await screen.findByRole('header', { name: 'Ergebnis' })).toBeOnTheScreen();
+    expect(mockDevice.onboarding.readDraft()).toEqual(expect.objectContaining({ goalWeightG: 76_000, pace: 'zuegiger' }));
+  });
+
+  it('Untergrenze BMI 18,5 und 0,1-kg-Schritte: darunter und mit zwei Nachkommastellen geht es nicht weiter', async () => {
+    await openStepSix();
+
+    await typeGoalWeight('52,2');
+    expect(screen.getByLabelText('Zielgewicht')).toHaveProp('accessibilityHint', 'Fehler: Dein Zielgewicht muss mindestens 52,3 kg betragen, das entspricht einem BMI von 18,5.');
+    expect(screen.getByRole('button', { name: 'Weiter' })).toBeDisabled();
+
+    await typeGoalWeight('70,25');
+    expect(screen.getByLabelText('Zielgewicht')).toHaveProp('accessibilityHint', 'Fehler: Bitte gib dein Zielgewicht in kg mit höchstens einer Nachkommastelle ein.');
+    expect(screen.getByRole('button', { name: 'Weiter' })).toBeDisabled();
+
+    await typeGoalWeight('52,3');
+    expect(screen.getByRole('button', { name: 'Weiter' })).toBeEnabled();
+    expect(mockDevice.onboarding.readDraft().goalWeightG).toBe(52_300);
+  });
+
+  it('ein Zielgewicht nicht unter dem aktuellen führt mit Hinweis in den gewählten Haltemodus, ohne Tempo und Prognose', async () => {
+    await openStepSix();
+
+    await typeGoalWeight('80,0');
+
+    expect(screen.getByText(/^Dein Zielgewicht liegt nicht unter deinem aktuellen Gewicht von 80,0 kg\. .*\(Haltemodus\)/)).toBeOnTheScreen();
+    expect(screen.queryByRole('radio', { name: relaxed })).toBeNull();
+    expect(screen.queryByText(forecastNote)).toBeNull();
+
+    await typeGoalWeight('75,0');
+    expect(screen.getByRole('radio', { name: relaxed })).toBeChecked();
+    expect(screen.getByText(forecastNote)).toBeOnTheScreen();
+  });
+
+  it('erzwungener Haltemodus aus dem Sicherheits-Check: Hinweis, kein Tempo, keine Prognose', async () => {
+    await openStepSix({ pregnant: 'Ja' });
+
+    expect(screen.getByText(/^Wegen Schwangerschaft oder Stillzeit rechnet die App.*ärztlich begleiten/)).toBeOnTheScreen();
+    expect(screen.queryByRole('radio', { name: relaxed })).toBeNull();
+    expect(screen.queryByText(forecastNote)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Weiter' })).toBeEnabled();
+  });
+});
+
+describe('Schritt 7 „Ergebnis“', () => {
+  const budgetValue = (text: string) => screen.getByLabelText(`Kalorienbudget pro Tag: ${text}`);
+
+  it('zeigt das Budget mit aufklappbarer Herleitung aus Grundumsatz, Aktivitätsstufe und Defizit', async () => {
+    await openStepSeven();
+
+    expect(progressOf()).toHaveAccessibilityValue({ text: 'Schritt 7 von 11' });
+    expect(budgetValue('1.620 kcal')).toBeOnTheScreen();
+    expect(screen.queryByLabelText('Grundumsatz: 1.514 kcal')).toBeNull();
+
+    await user.press(screen.getByRole('button', { name: 'So entsteht dein Budget' }));
+
+    expect(screen.getByLabelText('Grundumsatz: 1.514 kcal')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Aktivitätsstufe wenig aktiv – überwiegend sitzend: mal 1,4')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Gesamtumsatz: 2.120 kcal')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Defizit für das Tempo entspannt: minus 500 kcal')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Untergrenze: 1.514 kcal')).toBeOnTheScreen();
+    expect(screen.queryByText(/angehoben/)).toBeNull();
+
+    await user.press(screen.getByRole('button', { name: 'Herleitung ausblenden' }));
+    expect(screen.queryByLabelText('Grundumsatz: 1.514 kcal')).toBeNull();
+  });
+
+  it('ändert das Budget in 10-kcal-Schritten als eigenes und kehrt zur Rechnung zurück', async () => {
+    await openStepSeven();
+
+    await user.press(screen.getByRole('button', { name: 'Kalorienbudget pro Tag erhöhen' }));
+    expect(budgetValue('1.630 kcal')).toBeOnTheScreen();
+    expect(screen.getByText('Selbst festgelegt. Möglich sind 1.520 bis 2.120 kcal.')).toBeOnTheScreen();
+    expect(mockDevice.onboarding.readDraft().manualBudgetKcal).toBe(1_630);
+
+    await user.press(screen.getByRole('button', { name: 'Zurück zu 1.620 kcal' }));
+    expect(budgetValue('1.620 kcal')).toBeOnTheScreen();
+    expect(screen.getByText('Berechnet. Möglich sind 1.520 bis 2.120 kcal.')).toBeOnTheScreen();
+    expect(mockDevice.onboarding.readDraft().manualBudgetKcal).toBeUndefined();
+  });
+
+  it('Anhebungshinweis mit Verweis auf ärztliche Begleitung; an der Untergrenze geht es nicht weiter nach unten', async () => {
+    await openStepSix();
+    await user.press(screen.getByRole('radio', { name: faster }));
+    await next();
+    await screen.findByRole('header', { name: 'Ergebnis' });
+
+    // 2.119,6 − 750 = 1.369,6 kcal liegt unter dem Grundumsatz; angehoben auf das nächste Vielfache von 10.
+    expect(budgetValue('1.520 kcal')).toBeOnTheScreen();
+    expect(screen.getByText(/^Die Rechnung lag unter deiner Untergrenze, deshalb ist dein Budget angehoben\..*ärztlich begleiten/)).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Kalorienbudget pro Tag verringern' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Kalorienbudget pro Tag erhöhen' })).toBeEnabled();
+  });
+
+  it('am Gesamtumsatz geht es nicht weiter nach oben', async () => {
+    await openStepSix();
+    await typeGoalWeight('80,0');
+    await next();
+    await screen.findByRole('header', { name: 'Ergebnis' });
+
+    expect(budgetValue('2.120 kcal')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Kalorienbudget pro Tag erhöhen' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Kalorienbudget pro Tag verringern' })).toBeEnabled();
+  });
+
+  it('im gewählten Haltemodus reicht der Bereich bis zum auf 10 kcal gerundeten Gesamtumsatz', async () => {
+    await openStepFive();
+    await user.press(levelCard(highLevel));
+    await next();
+    await screen.findByRole('header', { name: 'Zielgewicht und Tempo' });
+    await typeGoalWeight('80,0');
+    await next();
+    await screen.findByRole('header', { name: 'Ergebnis' });
+
+    // 1.514 × 1,8 = 2.725,2 kcal: Budget 2.730 kcal, ein eigenes höchstens 2.720 kcal.
+    expect(budgetValue('2.730 kcal')).toBeOnTheScreen();
+    expect(screen.getByText('Berechnet. Möglich sind 1.520 bis 2.730 kcal.')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Kalorienbudget pro Tag erhöhen' })).toBeDisabled();
+
+    await user.press(screen.getByRole('button', { name: 'Kalorienbudget pro Tag verringern' }));
+    expect(budgetValue('2.720 kcal')).toBeOnTheScreen();
+    expect(mockDevice.onboarding.readDraft().manualBudgetKcal).toBe(2_720);
+    await user.press(screen.getByRole('button', { name: 'Kalorienbudget pro Tag erhöhen' }));
+    expect(budgetValue('2.730 kcal')).toBeOnTheScreen();
+    expect(mockDevice.onboarding.readDraft().manualBudgetKcal).toBeUndefined();
+  });
+
+  it('im erzwungenen Haltemodus lässt sich das Budget nicht ändern', async () => {
+    await openStepSeven({ pregnant: 'Ja' });
+
+    expect(screen.getByLabelText('Kalorienbudget pro Tag: 2.120 kcal')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Kalorienbudget pro Tag erhöhen' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Kalorienbudget pro Tag verringern' })).toBeNull();
+    expect(screen.getByText(/^Wegen Schwangerschaft oder Stillzeit rechnet die App/)).toBeOnTheScreen();
+  });
+
+  it('Wasser in 250-ml-Schritten mit Hinweis auf Mehrbedarf, Sport in 10-Minuten-Schritten', async () => {
+    await openStepSeven();
+
+    expect(screen.getByLabelText('Wasserziel: 1,5 l')).toBeOnTheScreen();
+    expect(screen.getByText('Bei Hitze und Sport brauchst du mehr.')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Sportziel: 150 min')).toBeOnTheScreen();
+
+    await user.press(screen.getByRole('button', { name: 'Wasserziel erhöhen' }));
+    await user.press(screen.getByRole('button', { name: 'Sportziel verringern' }));
+
+    expect(screen.getByLabelText('Wasserziel: 1,75 l')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Sportziel: 140 min')).toBeOnTheScreen();
+    expect(mockDevice.onboarding.readDraft()).toEqual(expect.objectContaining({ waterTargetMl: 1_750, weeklySportTargetMinutes: 140 }));
+  });
+
+  it.each([
+    ['unteren', { waterTargetMl: 500, weeklySportTargetMinutes: 30 }, 'verringern'],
+    ['oberen', { waterTargetMl: 5_000, weeklySportTargetMinutes: 600 }, 'erhöhen'],
+  ] as const)('Stepper an der %s Grenze sperren die Richtung', async (_, targets, direction) => {
+    await openStepSix();
+    mockDevice.onboarding.updateDraft(targets);
+    await next();
+    await screen.findByRole('header', { name: 'Ergebnis' });
+
+    expect(screen.getByRole('button', { name: `Wasserziel ${direction}` })).toBeDisabled();
+    expect(screen.getByRole('button', { name: `Sportziel ${direction}` })).toBeDisabled();
+  });
+
+  it('„Weiter“ übernimmt die Vorschläge in den Entwurf und führt zu Schritt 8', async () => {
+    await openStepSeven();
+
+    await next();
+
+    expect(await screen.findByRole('header', { name: 'Wochenplan' })).toBeOnTheScreen();
+    expect(progressOf()).toHaveAccessibilityValue({ text: 'Schritt 8 von 11' });
+    expect(mockDevice.onboarding.readDraft()).toEqual(
+      expect.objectContaining({ activityLevel: 'wenig_aktiv', goalWeightG: 76_000, pace: 'entspannt', waterTargetMl: 1_500, weeklySportTargetMinutes: 150 }),
+    );
+    expect(mockDevice.onboarding.readDraft().manualBudgetKcal).toBeUndefined();
+  });
+});
+
+describe('Schritte 5–7 ohne Netz und mit „Zurück“', () => {
+  it('rufen keinen Server auf, und „Zurück“ behält alle Eingaben', async () => {
+    await openStepFive();
+    mockDevice.faults.set({ transport: 'offline' });
+    const calls = mockDevice.server.calls().length;
+
+    await user.press(levelCard(highLevel));
+    await next();
+    await screen.findByRole('header', { name: 'Zielgewicht und Tempo' });
+    await typeGoalWeight('75,0');
+    await user.press(screen.getByRole('radio', { name: faster }));
+    await next();
+    await screen.findByRole('header', { name: 'Ergebnis' });
+    await user.press(screen.getByRole('button', { name: 'Kalorienbudget pro Tag verringern' }));
+    await user.press(screen.getByRole('button', { name: 'Wasserziel erhöhen' }));
+    await user.press(screen.getByRole('button', { name: 'Sportziel erhöhen' }));
+    // aktiv: 1.514 × 1,8 − 750 = 1.975,2 kcal → 1.980 kcal, eins tiefer 1.970 kcal.
+    expect(screen.getByLabelText('Kalorienbudget pro Tag: 1.970 kcal')).toBeOnTheScreen();
+
+    await user.press(screen.getByRole('button', { name: 'Zurück' }));
+    expect(await screen.findByRole('header', { name: 'Zielgewicht und Tempo' })).toBeOnTheScreen();
+    expect(screen.getByLabelText('Zielgewicht')).toHaveProp('value', '75,0');
+    expect(screen.getByRole('radio', { name: faster })).toBeChecked();
+
+    await user.press(screen.getByRole('button', { name: 'Zurück' }));
+    expect(await screen.findByRole('header', { name: 'Aktivitätsstufe' })).toBeOnTheScreen();
+    expect(levelCard(highLevel)).toBeChecked();
+
+    await next();
+    await screen.findByRole('header', { name: 'Zielgewicht und Tempo' });
+    await next();
+    await screen.findByRole('header', { name: 'Ergebnis' });
+    expect(screen.getByLabelText('Kalorienbudget pro Tag: 1.970 kcal')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Wasserziel: 1,75 l')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Sportziel: 160 min')).toBeOnTheScreen();
+    expect(mockDevice.server.calls()).toHaveLength(calls);
+  });
+
+  it('ein eigenes Budget bleibt nach einer anderen Aktivitätsstufe, solange es im neuen Bereich liegt', async () => {
+    await openStepSeven();
+    await user.press(screen.getByRole('button', { name: 'Kalorienbudget pro Tag erhöhen' }));
+
+    await user.press(screen.getByRole('button', { name: 'Zurück' }));
+    await screen.findByRole('header', { name: 'Zielgewicht und Tempo' });
+    await user.press(screen.getByRole('button', { name: 'Zurück' }));
+    await screen.findByRole('header', { name: 'Aktivitätsstufe' });
+    await user.press(levelCard(midLevel));
+    await next();
+    await screen.findByRole('header', { name: 'Zielgewicht und Tempo' });
+    await next();
+    await screen.findByRole('header', { name: 'Ergebnis' });
+
+    // mäßig aktiv: 1.514 × 1,6 − 500 = 1.922,4 kcal → 1.920 kcal; die eigenen 1.630 kcal liegen im Bereich.
+    expect(screen.getByLabelText('Kalorienbudget pro Tag: 1.630 kcal')).toBeOnTheScreen();
+    expect(screen.getByText('Selbst festgelegt. Möglich sind 1.520 bis 2.420 kcal.')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Zurück zu 1.920 kcal' })).toBeOnTheScreen();
+  });
+});
+
+async function openStepEight(options: Parameters<typeof openStepFive>[0] = {}) {
+  await openStepSeven(options);
+  await next();
+  await screen.findByRole('header', { name: 'Wochenplan' });
+}
+
+// Sporttage sind Kästchen, der Wiegetag eine Einzelauswahl; beide heißen wie der Wochentag.
+const sportDay = (name: string) => screen.getByRole('checkbox', { name });
+const weighDay = (name: string) => screen.getByRole('radio', { name });
+const weekRow = (name: string) => screen.getByLabelText(name);
+const savePlan = () => user.press(screen.getByRole('button', { name: 'Plan speichern' }));
+/** Heute laut Testuhr: Mittwoch, 14.10.2026, in Europe/Berlin. */
+const today = LocalDate.parse('2026-10-14');
+
+describe('Schritt 8 „Wochenplan“', () => {
+  it('wählt Dienstag, Donnerstag und Samstag als Sporttage und Montag als Wiegetag vor', async () => {
+    await openStepEight();
+
+    expect(screen.queryByText(/gilt ab morgen/)).toBeNull();
+    expect(progressOf()).toHaveAccessibilityValue({ text: 'Schritt 8 von 11' });
+    for (const day of ['Dienstag', 'Donnerstag', 'Samstag']) expect(sportDay(day)).toBeChecked();
+    for (const day of ['Montag', 'Mittwoch', 'Freitag', 'Sonntag']) expect(sportDay(day)).not.toBeChecked();
+    expect(weighDay('Montag')).toBeChecked();
+    expect(screen.getAllByRole('radio', { checked: true })).toHaveLength(1);
+  });
+
+  it('Sporttag und Wiegetag sperren sich gegenseitig, und der gesperrte Chip sagt, warum', async () => {
+    await openStepEight();
+
+    // Der Wiegetag ist kein Sporttag, Sporttage sind kein Wiegetag.
+    expect(sportDay('Montag')).toBeDisabled();
+    expect(sportDay('Montag')).toHaveProp('accessibilityHint', 'Montag ist dein Wiegetag. Dort ist das dritte Tagesziel „Gewogen“, darum ist er kein Sporttag.');
+    for (const day of ['Dienstag', 'Donnerstag', 'Samstag']) {
+      expect(weighDay(day)).toBeDisabled();
+      expect(weighDay(day)).toHaveProp('accessibilityHint', `${day} ist ein Sporttag. Dort ist das dritte Tagesziel „Sporteinheit“, darum ist er kein Wiegetag.`);
+    }
+    expect(screen.getByText('Montag ist dein Wiegetag. Dort ist das dritte Tagesziel „Gewogen“, darum ist er kein Sporttag.')).toBeOnTheScreen();
+    expect(screen.getByText('Sporttage sind kein Wiegetag: Dort ist das dritte Tagesziel „Sporteinheit“.')).toBeOnTheScreen();
+
+    await user.press(weighDay('Sonntag'));
+    expect(weighDay('Sonntag')).toBeChecked();
+    expect(sportDay('Montag')).toBeEnabled();
+    expect(sportDay('Sonntag')).toBeDisabled();
+
+    await user.press(sportDay('Mittwoch'));
+    expect(sportDay('Mittwoch')).toBeChecked();
+    expect(weighDay('Mittwoch')).toBeDisabled();
+
+    await user.press(sportDay('Dienstag'));
+    expect(sportDay('Dienstag')).not.toBeChecked();
+    expect(weighDay('Dienstag')).toBeEnabled();
+    expect(mockDevice.onboarding.readDraft()).toEqual(expect.objectContaining({ sportDays: ['mittwoch', 'donnerstag', 'samstag'], weighDay: 'sonntag' }));
+  });
+
+  it('erlaubt 0 bis 6 Sporttage', async () => {
+    await openStepEight();
+
+    for (const day of ['Mittwoch', 'Freitag', 'Sonntag']) await user.press(sportDay(day));
+    expect(screen.getAllByRole('checkbox', { checked: true })).toHaveLength(6);
+    // Der siebte Tag ist der Wiegetag.
+    expect(sportDay('Montag')).toBeDisabled();
+
+    for (const day of ['Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag']) await user.press(sportDay(day));
+    expect(screen.queryAllByRole('checkbox', { checked: true })).toHaveLength(0);
+    expect(screen.getByRole('button', { name: 'Plan speichern' })).toBeEnabled();
+  });
+
+  it('zeigt die drei Tagesziele je Wochentag und die Mindestdauer einer Sporteinheit', async () => {
+    await openStepEight();
+
+    // Plätze 1 und 2 stehen einmal über der Liste, je Zeile nur der dritte; der zugängliche Name nennt alle drei.
+    expect(screen.getByText('Jeden Tag: Ernährung erfasst und Wasserziel. Dazu je Wochentag:')).toBeOnTheScreen();
+    expect(weekRow('Montag: Ernährung erfasst, Wasserziel und Gewogen')).toBeOnTheScreen();
+    expect(weekRow('Dienstag: Ernährung erfasst, Wasserziel und Sporteinheit')).toBeOnTheScreen();
+    expect(weekRow('Mittwoch: Ernährung erfasst, Wasserziel und Im Kalorienbudget')).toBeOnTheScreen();
+    // 150 Minuten ÷ 3 Sporttage.
+    expect(screen.getByText('Eine Sporteinheit zählt ab 50 Minuten: dein Sportziel von 150 Minuten pro Woche, verteilt auf 3 Sporttage.')).toBeOnTheScreen();
+
+    await user.press(sportDay('Mittwoch'));
+    expect(weekRow('Mittwoch: Ernährung erfasst, Wasserziel und Sporteinheit')).toBeOnTheScreen();
+    // 150 ÷ 4 = 37,5, aufgerundet.
+    expect(screen.getByText('Eine Sporteinheit zählt ab 38 Minuten: dein Sportziel von 150 Minuten pro Woche, verteilt auf 4 Sporttage.')).toBeOnTheScreen();
+
+    for (const day of ['Dienstag', 'Mittwoch', 'Donnerstag', 'Samstag']) await user.press(sportDay(day));
+    expect(screen.getByText('Ohne Sporttag gibt es kein Tagesziel „Sporteinheit“. Dein Sportziel von 150 Minuten pro Woche bleibt.')).toBeOnTheScreen();
+  });
+
+  it('speichert ohne Netz und führt zu Schritt 9; erneutes Speichern nach „Zurück“ ergibt ein Startgewicht und heute drei Tagesziele', async () => {
+    await openStepEight();
+    mockDevice.faults.set({ transport: 'offline' });
+    const calls = mockDevice.server.calls().length;
+
+    await savePlan();
+
+    expect(await screen.findByRole('header', { name: 'Gesundheitsdaten verbinden' })).toBeOnTheScreen();
+    expect(progressOf()).toHaveAccessibilityValue({ text: 'Schritt 9 von 11' });
+    expect(mockDevice.startWeights()).toEqual([expect.objectContaining({ weightG: 80_000, entryId: mockDevice.onboarding.readDraft().startWeightEntryId })]);
+    expect(mockDevice.dailyGoalsOn(today)).toHaveLength(3);
+
+    await user.press(screen.getByRole('button', { name: 'Zurück' }));
+    expect(await screen.findByRole('header', { name: 'Wochenplan' })).toBeOnTheScreen();
+    // Heute gilt schon ein Plan: Änderungen gelten ab morgen (Spezifikation 1, Abschnitt 4; Entscheidung in #134).
+    expect(screen.getByText('Dein Plan gilt schon ab heute. Was du hier änderst, gilt ab morgen; deine Tagesziele für heute bleiben.')).toBeOnTheScreen();
+    await user.press(sportDay('Mittwoch'));
+    await savePlan();
+
+    expect(await screen.findByRole('header', { name: 'Gesundheitsdaten verbinden' })).toBeOnTheScreen();
+    expect(mockDevice.startWeights()).toHaveLength(1);
+    expect(mockDevice.dailyGoalsOn(today)).toHaveLength(3);
+    expect(mockDevice.weeklyPlanVersions()).toEqual([today, LocalDate.parse('2026-10-15')]);
+    expect(mockDevice.server.calls()).toHaveLength(calls);
+  });
+
+  it('bietet nach einem Fehler Wiederholen an; danach entsteht genau ein Startgewicht', async () => {
+    await openStepEight();
+    mockDevice.failWeightRecorder('wirft');
+
+    await savePlan();
+
+    expect(await screen.findByText('Dein Plan ist noch nicht gespeichert. Versuch es bitte noch einmal.')).toBeOnTheScreen();
+    expect(screen.getByRole('header', { name: 'Wochenplan' })).toBeOnTheScreen();
+    expect(mockDevice.takeErrors()).toEqual([new Error('WeightRecorder: Transaktion gescheitert')]);
+    expect(mockDevice.dailyGoalsOn(today)).toEqual([]);
+
+    mockDevice.failWeightRecorder(false);
+    await user.press(screen.getByRole('button', { name: 'Erneut versuchen' }));
+
+    expect(await screen.findByRole('header', { name: 'Gesundheitsdaten verbinden' })).toBeOnTheScreen();
+    expect(mockDevice.startWeights()).toHaveLength(1);
+    expect(mockDevice.dailyGoalsOn(today)).toHaveLength(3);
+  });
+
+  it('„Zurück“ führt zu Schritt 7 und behält die Wahl', async () => {
+    await openStepEight();
+    await user.press(weighDay('Sonntag'));
+
+    await user.press(screen.getByRole('button', { name: 'Zurück' }));
+    expect(await screen.findByRole('header', { name: 'Ergebnis' })).toBeOnTheScreen();
+    await next();
+    await screen.findByRole('header', { name: 'Wochenplan' });
+
+    expect(weighDay('Sonntag')).toBeChecked();
+  });
+});
+
+const placeholder = 'Dieser Schritt ist noch in Arbeit.';
+const skip = () => user.press(screen.getByRole('button', { name: 'Überspringen' }));
+const back = () => user.press(screen.getByRole('button', { name: 'Zurück' }));
+
+/** Bis Schritt 8 ausgefüllt und den Plan gespeichert: Die App steht bei Schritt 9. */
+async function openStepNine() {
+  await openStepEight();
+  await savePlan();
+  await screen.findByRole('header', { name: 'Gesundheitsdaten verbinden' });
+}
+
+/** Startet die App neu: dasselbe Gerät mit derselben Kontodatenbank, die Oberfläche von vorn (wie unter 18). */
+async function restartApp() {
+  await renderRouter(appDir, { initialUrl: '/' });
+}
+
+/** Operationen der Outbox außer dem Person-Upsert, den jeder Schritt mit Personenfeldern ersetzt. */
+const otherOperations = () => mockDevice.outbox().filter((operation) => !(operation.type === 'upsert_entity' && operation.entityType === 'person'));
+
+/** Wartet, bis die Weiche nach dem Abschluss „Heute“ öffnet. */
+async function expectToday() {
+  await waitFor(() => expect(screen).toHavePathname('/'));
+  expect(mockDevice.gate.get()).toBe('today');
+}
+
+describe('Steckplätze 9–11 und Abschluss', () => {
+  const stops: (() => void)[] = [];
+  afterEach(() => {
+    for (const stop of stops.splice(0)) stop();
+  });
+
+  it('überspringt 9–11 mit den Platzhaltern, schließt ab und öffnet „Heute“; die Ergebnisse speichert es nicht', async () => {
+    await openStepNine();
+    const operations = otherOperations();
+
+    expect(progressOf()).toHaveAccessibilityValue({ text: 'Schritt 9 von 11' });
+    expect(screen.getByText(placeholder)).toBeOnTheScreen();
+    expect(screen.getByText('Kommt mit: Wasser, Sport, Gewicht & Health')).toBeOnTheScreen();
+    await skip();
+
+    expect(await screen.findByRole('header', { name: 'Benachrichtigungen' })).toBeOnTheScreen();
+    expect(progressOf()).toHaveAccessibilityValue({ text: 'Schritt 10 von 11' });
+    expect(screen.getByText('Kommt mit: Partner & Benachrichtigungen')).toBeOnTheScreen();
+    await skip();
+
+    expect(await screen.findByRole('header', { name: 'Partner einladen' })).toBeOnTheScreen();
+    expect(progressOf()).toHaveAccessibilityValue({ text: 'Schritt 11 von 11, erreicht' });
+    expect(mockDevice.ownPerson()?.onboardingStatus).toBe('begonnen');
+    await skip();
+
+    await expectToday();
+    expect(mockDevice.ownPerson()).toEqual(expect.objectContaining({ onboardingStatus: 'abgeschlossen', onboardingCompletedAt: clock.read().instant }));
+    expect(mockDevice.outbox()).toContainEqual(
+      expect.objectContaining({ entityType: 'person', payload: expect.objectContaining({ onboardingStatus: 'abgeschlossen' }) }),
+    );
+    // Nur der Onboarding-Stand an der Person ist neu; die Ergebnisse der Steckplätze landen nirgends.
+    expect(otherOperations()).toEqual(operations);
+  });
+
+  it('ein Beitrag zeichnet Inhalt und Hauptaktion; sein Ergebnis führt weiter wie „Überspringen“', async () => {
+    function HealthStep({ complete }: OnboardingRegistryModule.OnboardingStepProps<'health'>) {
+      return <Button label="Verbinden" onPress={() => complete({ type: 'health_connected' })} />;
+    }
+    function PartnerStep({ complete }: OnboardingRegistryModule.OnboardingStepProps<'partner'>) {
+      return <Button label="Code teilen" onPress={() => complete({ type: 'partner_invite_created' })} />;
+    }
+    stops.push(mockSlots.register('tracker', 'health', HealthStep), mockSlots.register('partner', 'partner', PartnerStep));
+    await openStepNine();
+
+    expect(screen.queryByText(placeholder)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Überspringen' })).toBeOnTheScreen();
+    await user.press(screen.getByRole('button', { name: 'Verbinden' }));
+
+    expect(await screen.findByRole('header', { name: 'Benachrichtigungen' })).toBeOnTheScreen();
+    await skip();
+    await screen.findByRole('header', { name: 'Partner einladen' });
+    await user.press(screen.getByRole('button', { name: 'Code teilen' }));
+
+    await expectToday();
+    expect(mockDevice.ownPerson()?.onboardingStatus).toBe('abgeschlossen');
+  });
+
+  it('„Zurück“ führt von Schritt 11 bis zu Schritt 8, und Schritt 9 folgt wieder auf „Plan speichern“', async () => {
+    await openStepNine();
+    await skip();
+    await screen.findByRole('header', { name: 'Benachrichtigungen' });
+    await skip();
+    await screen.findByRole('header', { name: 'Partner einladen' });
+
+    await back();
+    expect(await screen.findByRole('header', { name: 'Benachrichtigungen' })).toBeOnTheScreen();
+    await back();
+    expect(await screen.findByRole('header', { name: 'Gesundheitsdaten verbinden' })).toBeOnTheScreen();
+    await back();
+    expect(await screen.findByRole('header', { name: 'Wochenplan' })).toBeOnTheScreen();
+    await savePlan();
+    expect(await screen.findByRole('header', { name: 'Gesundheitsdaten verbinden' })).toBeOnTheScreen();
+    expect(mockDevice.ownPerson()?.onboardingStatus).toBe('begonnen');
+  });
+
+  it('nach einem Neustart am gemerkten der Schritte 9–11; geht der Fortschritt verloren, wieder bei Schritt 9', async () => {
+    await openStepNine();
+    await skip();
+    await screen.findByRole('header', { name: 'Benachrichtigungen' });
+
+    await restartApp();
+    expect(await screen.findByRole('header', { name: 'Benachrichtigungen' })).toBeOnTheScreen();
+    expect(progressOf()).toHaveAccessibilityValue({ text: 'Schritt 10 von 11' });
+
+    mockDevice.forgetDeviceState('onboarding_step');
+    await restartApp();
+    expect(await screen.findByRole('header', { name: 'Gesundheitsdaten verbinden' })).toBeOnTheScreen();
+    expect(progressOf()).toHaveAccessibilityValue({ text: 'Schritt 9 von 11' });
+  });
+});
+
+describe('Fortsetzen', () => {
+  it('nach einem Abbruch aus dem lokalen Entwurf am letzten offenen Schritt, mit allen Eingaben', async () => {
+    await openStepFive();
+    await user.press(levelCard(midLevel));
+    await next();
+    await screen.findByRole('header', { name: 'Zielgewicht und Tempo' });
+
+    await restartApp();
+
+    expect(await screen.findByRole('header', { name: 'Zielgewicht und Tempo' })).toBeOnTheScreen();
+    expect(progressOf()).toHaveAccessibilityValue({ text: 'Schritt 6 von 11' });
+    await back();
+    expect(await screen.findByRole('header', { name: 'Aktivitätsstufe' })).toBeOnTheScreen();
+    expect(levelCard(midLevel)).toBeChecked();
+  });
+});
+
+describe('Fortsetzen nach einer Anmeldung, bestimmt aus dem Pull-Stand', () => {
+  /** Meldet über „Ich habe schon ein Konto“ mit dem Testkonto des Szenarios an; sein erster Pull bringt den Stand. */
+  async function signInSeeded(manifest: SeedManifest, installation: string) {
+    const credentials = mockDevice.addSeededAccount(manifest, installation);
+    await openApp();
+    await toAccountStep();
+    await user.press(screen.getByRole('button', { name: 'Ich habe schon ein Konto' }));
+    await screen.findByRole('header', { name: 'Anmelden' });
+    await fill('E-Mail-Adresse', credentials.email);
+    await fill('Passwort', credentials.password);
+    await user.press(screen.getByRole('button', { name: 'Anmelden' }));
+  }
+
+  it('Onboarding abgeschlossen (`solo`): „Heute“', async () => {
+    await signInSeeded(seedManifests['solo'], 'philipp-iphone');
+
+    await expectToday();
+  });
+
+  it('Zielversion vorhanden (`zweites-geraet`): Schritt 9 auf diesem Gerät, ohne „Zurück“ in die Schritte davor', async () => {
+    await signInSeeded(seedManifests['zweites-geraet'], 'philipp-ipad');
+
+    expect(await screen.findByRole('header', { name: 'Gesundheitsdaten verbinden' })).toBeOnTheScreen();
+    expect(progressOf()).toHaveAccessibilityValue({ text: 'Schritt 9 von 11' });
+    expect(screen.queryByRole('button', { name: 'Zurück' })).toBeNull();
+    await skip();
+    await screen.findByRole('header', { name: 'Benachrichtigungen' });
+    await skip();
+    await screen.findByRole('header', { name: 'Partner einladen' });
+    await skip();
+
+    await expectToday();
+    expect(mockDevice.ownPerson()).toEqual(expect.objectContaining({ onboardingStatus: 'abgeschlossen', heightCm: 182 }));
+  });
+
+  it('Hinweis nicht bestätigt (`frisches_konto`): Schritt 1', async () => {
+    // Ohne Übergabe aus Schritt 1 dieses Geräts, etwa nach einem Neustart vor dem ersten Pull.
+    const credentials = mockDevice.addSeededAccount(seedManifests['frisches_konto'], 'philipp-iphone');
+    await mockDevice.session.auth.signIn(credentials);
+    await mockDevice.onboarding.setUpAccount();
+    await renderRouter(appDir, { initialUrl: '/' });
+
+    expect(await screen.findByRole('header', { name: 'Willkommen bei Gemeinsam leichter' })).toBeOnTheScreen();
+    expect(screen).toHavePathname('/onboarding');
+  });
+
+  it('sonst ab Schritt 3 mit dem lokalen Entwurf (`onboarding-unterbrochen`): am letzten offenen Schritt 6', async () => {
+    await signInSeeded(seedManifests['onboarding-unterbrochen'], 'philipp-iphone');
+
+    expect(await screen.findByRole('header', { name: 'Zielgewicht und Tempo' })).toBeOnTheScreen();
+    expect(progressOf()).toHaveAccessibilityValue({ text: 'Schritt 6 von 11' });
+    await back();
+    expect(await screen.findByRole('header', { name: 'Aktivitätsstufe' })).toBeOnTheScreen();
+    expect(levelCard(midLevel)).toBeChecked();
+  });
+
+  it('ohne Entwurf ab Schritt 3', async () => {
+    await mockDevice.addAccount(anna);
+    await openApp();
+    await toAccountStep();
+    await user.press(screen.getByRole('button', { name: 'Ich habe schon ein Konto' }));
+    await fill('E-Mail-Adresse', anna.email);
+    await fill('Passwort', anna.password);
+    await user.press(screen.getByRole('button', { name: 'Anmelden' }));
+
+    await expectStepThree();
+  });
+
+  it('bis der erste vollständige Pull angekommen ist, zeigt die App einen Ladezustand statt eines Onboardings', async () => {
+    await mockDevice.addAccount(anna);
+    mockDevice.interruptPull(true);
+    await openApp();
+    await toAccountStep();
+    await user.press(screen.getByRole('button', { name: 'Ich habe schon ein Konto' }));
+    await fill('E-Mail-Adresse', anna.email);
+    await fill('Passwort', anna.password);
+    await user.press(screen.getByRole('button', { name: 'Anmelden' }));
+
+    expect(await screen.findByLabelText('Einen Moment, wir holen deinen Stand.')).toBeOnTheScreen();
+    expect(screen).toHavePathname('/onboarding');
+    expect(screen.queryByRole('progressbar', { name: 'Fortschritt der Einrichtung' })).toBeNull();
+
+    mockDevice.interruptPull(false);
+    await act(async () => {
+      await mockDevice.pull();
+    });
+
+    await expectStepThree();
+  });
+});
+
 describe('Zugänglichkeit', () => {
   const interactiveRoles = ['button', 'checkbox', 'radio'];
 
@@ -611,6 +1317,70 @@ describe('Zugänglichkeit', () => {
     expect(within(screen.getByRole('radio', { name: 'Schwanger oder stillend: Ja' })).getByTestId('icon-check', { includeHiddenElements: true })).toBeOnTheScreen();
     expect(screen.getByText(/\(Haltemodus\)/)).toBeOnTheScreen();
     await expectAccessible();
+  });
+
+  it('Schritte 5–7: deutsche Namen, 48-dp-Aktionen, Schrift bis Faktor 2,0, Auswahl nicht nur über Farbe', async () => {
+    await openStepFive();
+    // Ausgewählt heißt Zustand und Häkchen (#95).
+    expect(within(levelCard(lowLevel)).getByTestId('icon-check', { includeHiddenElements: true })).toBeOnTheScreen();
+    await expectAccessible();
+
+    await next();
+    await screen.findByRole('header', { name: 'Zielgewicht und Tempo' });
+    expect(hitArea(screen.getByLabelText('Zielgewicht')).height).toBeGreaterThanOrEqual(48);
+    await expectAccessible();
+
+    await next();
+    await screen.findByRole('header', { name: 'Ergebnis' });
+    await user.press(screen.getByRole('button', { name: 'So entsteht dein Budget' }));
+    for (const name of ['Kalorienbudget pro Tag verringern', 'Kalorienbudget pro Tag erhöhen', 'Wasserziel verringern', 'Wasserziel erhöhen', 'Sportziel verringern', 'Sportziel erhöhen', 'Herleitung ausblenden']) {
+      expect(screen.getByRole('button', { name })).toBeOnTheScreen();
+    }
+    await expectAccessible();
+  });
+
+  it('Schritt 8: deutsche Namen, 48-dp-Aktionen, Schrift bis Faktor 2,0, Auswahl und Sperre nicht nur über Farbe', async () => {
+    await openStepEight();
+
+    expect(screen.getAllByRole('checkbox')).toHaveLength(7);
+    expect(screen.getAllByRole('radio')).toHaveLength(7);
+    // Beide Gruppen tragen eine Überschrift; die Sperre steht als Satz da, nicht nur als graue Fläche.
+    expect(screen.getByRole('header', { name: 'Sporttage' })).toBeOnTheScreen();
+    expect(screen.getByRole('header', { name: 'Wiegetag' })).toBeOnTheScreen();
+    expect(screen.getByText(/^Montag ist dein Wiegetag\./)).toBeOnTheScreen();
+    await expectAccessible();
+
+    mockDevice.failWeightRecorder('wirft');
+    await savePlan();
+    await screen.findByRole('button', { name: 'Erneut versuchen' });
+    mockDevice.takeErrors();
+    await expectAccessible();
+  });
+
+  it('Steckplätze 9–11: deutsche Namen, 48-dp-Aktionen, Schrift bis Faktor 2,0', async () => {
+    await openStepNine();
+    for (const next of ['Benachrichtigungen', 'Partner einladen']) {
+      expect(screen.getByRole('button', { name: 'Überspringen' })).toBeOnTheScreen();
+      expect(screen.getByRole('button', { name: 'Zurück' })).toBeOnTheScreen();
+      await expectAccessible();
+      await skip();
+      await screen.findByRole('header', { name: next });
+    }
+    await expectAccessible();
+  });
+
+  it('Ladezustand: deutscher zugänglicher Name, Schrift bis Faktor 2,0', async () => {
+    await mockDevice.addAccount(anna);
+    mockDevice.interruptPull(true);
+    await mockDevice.session.auth.signIn(anna);
+    await mockDevice.onboarding.setUpAccount();
+    await renderRouter(appDir, { initialUrl: '/' });
+
+    expect(await screen.findByLabelText('Einen Moment, wir holen deinen Stand.')).toBeOnTheScreen();
+    for (const text of screen.queryAllByText(/[\s\S]*/, { includeHiddenElements: true })) {
+      expect(text.props.allowFontScaling).not.toBe(false);
+      expect([textScale.max, ...Object.values(textScale.limit)]).toContain(text.props.maxFontSizeMultiplier);
+    }
   });
 });
 

@@ -1,12 +1,17 @@
 import { describe, expect, it } from 'vitest';
 
-import { standardWeekDays } from '../fixtures/plan.ts';
+import { referenceGoalVersion as referenceGoal, standardWeekDays } from '../fixtures/plan.ts';
 import { EntityId, Instant, LocalDate, TimeZone } from '../src/base.ts';
-import { dailyGoalId, dailyGoalsKey } from '../src/daily-goals.ts';
+import { dailyGoalId, dailyGoalsKey, dailyGoalsOfKey } from '../src/daily-goals.ts';
 import { calculateGoals, type GoalCalculation, type GoalCalculatorInput } from '../src/goal-calculator.ts';
 import {
+  AcceptBudgetSuggestion,
+  acceptBudgetSuggestionKey,
+  budgetSuggestionId,
+  budgetSuggestionOfAcceptKey,
   CreateGoalVersion,
   CreateWeeklyPlanVersion,
+  DailyGoalRecord,
   dailyGoalSnapshotsOf,
   effectivePlanOf,
   goalVersionId,
@@ -191,6 +196,13 @@ describe('IDs und fachliche Schlüssel', () => {
     expect(weeklyPlanVersionId(philipp, day('2026-10-14'))).not.toBe(goalVersionId(philipp, day('2026-10-14')));
   });
 
+  it('leiten die ID des Budgetvorschlags aus Person und Zeitraumende ab: zwei Geräte, derselbe Vorschlag', () => {
+    expect(budgetSuggestionId(philipp, day('2026-10-13'))).toBe(budgetSuggestionId(philipp, day('2026-10-13')));
+    expect(budgetSuggestionId(philipp, day('2026-10-13'))).not.toBe(budgetSuggestionId(philipp, day('2026-10-14')));
+    expect(budgetSuggestionId(philipp, day('2026-10-13'))).not.toBe(budgetSuggestionId(anna, day('2026-10-13')));
+    expect(budgetSuggestionId(philipp, day('2026-10-13'))).not.toBe(goalVersionId(philipp, day('2026-10-13')));
+  });
+
   it('tragen je Änderung einen eigenen Schlüssel, aus dem Person und valid_from hervorgehen', () => {
     const key = planVersionKey('zielversion', philipp, day('2026-10-14'), change);
     expect(planVersionOfKey('zielversion', key)).toEqual({ id: goalVersionId(philipp, day('2026-10-14')), personId: philipp, validFrom: '2026-10-14' });
@@ -202,6 +214,38 @@ describe('IDs und fachliche Schlüssel', () => {
     });
     expect(planVersionOfKey('zielversion', 'zielversion:kein-uuid:2026-10-14:x')).toBeNull();
     expect(planVersionOfKey('zielversion', `zielversion:${philipp}:2026-13-40:${change}`)).toBeNull();
+  });
+
+  it('tragen beim Annehmen eines Budgetvorschlags genau einen Schlüssel je Vorschlag: eine Wiederholung trifft dieselbe Annahme (#151)', () => {
+    const suggestion = budgetSuggestionId(philipp, day('2026-10-13'));
+    const key = acceptBudgetSuggestionKey(suggestion);
+    expect(key).toBe(acceptBudgetSuggestionKey(suggestion));
+    expect(key).not.toBe(acceptBudgetSuggestionKey(budgetSuggestionId(anna, day('2026-10-13'))));
+    expect(budgetSuggestionOfAcceptKey(key)).toBe(suggestion);
+    expect(budgetSuggestionOfAcceptKey(planVersionKey('zielversion', philipp, day('2026-10-14'), change))).toBeNull();
+    expect(budgetSuggestionOfAcceptKey('budgetvorschlag:kein-uuid')).toBeNull();
+  });
+});
+
+describe('Annehmen eines Budgetvorschlags (#151)', () => {
+  const suggestionId = budgetSuggestionId(philipp, day('2026-10-13'));
+  const accepted = { ...referenceGoal, validFrom: day('2026-10-15'), calorieBudgetMilliKcal: 1_770_000, budgetSource: 'budgetvorschlag' } as const;
+
+  it('trägt den Vorschlag und eine vollständige, stimmige Zielversion mit der Herkunft Budgetvorschlag', () => {
+    expect(AcceptBudgetSuggestion.parse({ suggestionId, goalVersion: accepted })).toEqual({ suggestionId, goalVersion: accepted });
+  });
+
+  it('lehnt eine andere Herkunft, eine unstimmige Zielversion und ein Budget außerhalb von Untergrenze und Gesamtumsatz ab', () => {
+    for (const goalVersion of [
+      { ...accepted, budgetSource: 'manuell' },
+      { ...accepted, budgetSource: 'berechnet', calorieBudgetMilliKcal: referenceGoal.calorieBudgetMilliKcal },
+      { ...accepted, basalMetabolicRateMilliKcal: 1_600_000 },
+      { ...accepted, calorieBudgetMilliKcal: 1_400_000 },
+      { ...accepted, calorieBudgetMilliKcal: 2_200_000 },
+    ]) {
+      expect(AcceptBudgetSuggestion.safeParse({ suggestionId, goalVersion }).success, JSON.stringify(goalVersion)).toBe(false);
+    }
+    expect(AcceptBudgetSuggestion.safeParse({ suggestionId, goalVersion: accepted, extra: true }).success).toBe(false);
   });
 });
 
@@ -288,5 +332,21 @@ describe('Snapshots der Tagesziele', () => {
     ];
     expect(new Set(ids).size).toBe(4);
     expect(dailyGoalsKey(philipp, day('2026-10-14'))).toBe(`tagesziele:${philipp}:2026-10-14`);
+  });
+
+  it('lesen Person und Tag aus dem Schlüssel von materializeDailyGoals; ein anderer Schlüssel nennt keine', () => {
+    expect(dailyGoalsOfKey(dailyGoalsKey(philipp, day('2026-10-14')))).toEqual({ personId: philipp, localDate: '2026-10-14' });
+    for (const key of [`tagesziele:${philipp}`, `tagesziele:${philipp}:2026-10-14:1`, `tagesziel:${philipp}:2026-10-14`, 'tagesziele:keine-id:2026-10-14',
+      `tagesziele:${philipp}:2026-13-01`]) {
+      expect(dailyGoalsOfKey(key), key).toBeNull();
+    }
+  });
+
+  it('reisen als kanonischer Datensatz mit ihrem Snapshot; Person und Snapshot passen zusammen', () => {
+    const [first] = snapshots('2026-10-14');
+    const record = { id: dailyGoalId(philipp, day('2026-10-14'), 1), personId: philipp, utcOffsetMinutes: 120, snapshot: first,
+      createdAt: '2026-10-14T10:00:00.000Z' };
+    expect(DailyGoalRecord.parse(record)).toEqual(record);
+    expect(DailyGoalRecord.safeParse({ ...record, personId: anna }).success).toBe(false);
   });
 });

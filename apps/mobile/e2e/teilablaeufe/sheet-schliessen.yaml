@@ -1,0 +1,17 @@
+# Schließt ein offenes natives Sheet: auf Android mit System-Zurück, auf iOS mit einem Wischen nach unten
+# (wie in `insel-ereignisse` und `projekt`).
+appId: ${APP_ID}
+---
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - back
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - swipe:
+          start: 50%, 20%
+          end: 50%, 95%
+          duration: 400

@@ -1,9 +1,10 @@
 import type { SeedEntity } from './build.ts';
+import type { SeedRow } from './manifest.ts';
 import { seedClock, seedUtcOffsetMinutes } from './ids.ts';
 import { EntityId, LocalDate, type BausteinKey, type MealKey } from '../src/base.ts';
 import { dailyGoalCompletionId, dailyGoalKey, type DailyGoalSlot } from '../src/daily-goals.ts';
 import { dailyBonusKey, energyBookingId } from '../src/energy.ts';
-import { entryAmount, entryTotals, NutritionSnapshot, OwnFoodUpsert } from '../src/nutrition.ts';
+import { entryAmount, entryTotals, FoodFavoriteUpsert, foodFavoriteId, FoodRef, NutritionSnapshot, OwnFoodUpsert, PortionConversion } from '../src/nutrition.ts';
 
 // Zeilenhelfer der Bereichsbeiträge: wiederkehrende Zeilenformen der Spezifikationen 1–3 in der
 // kanonischen Form des Manifests. Der Baukasten (`build.ts`) kennt sie nicht; er setzt nur zusammen.
@@ -18,6 +19,61 @@ export const seedCreated = (at: string) => ({ created_at: at, updated_at: at, de
 export const seedManualOrigin = { origin: 'manuell', external_key: null, source_app_id: null, source_app_name: null, hidden_at: null } as const;
 
 export type SeedWeeklyPlan = Readonly<Record<string, readonly [BausteinKey, BausteinKey, BausteinKey]>>;
+
+/**
+ * Fachliche Felder einer Zielversion wie in `CreateGoalVersion` (Spezifikation 1, Abschnitt 4). Seeds
+ * dürfen erfundene, nicht nachgerechnete Werte tragen (`solo`, `gekoppelt`); deshalb nur die Feldnamen.
+ */
+export type SeedGoalVersionValues = Readonly<{
+  validFrom: string;
+  calorieBudgetMilliKcal: number;
+  basalMetabolicRateMilliKcal: number;
+  totalEnergyExpenditureMilliKcal: number;
+  lowerBoundMilliKcal: number;
+  deficitMilliKcal: number | null;
+  budgetSource: string;
+  calculationSex: string;
+  ageYears: number;
+  heightCm: number;
+  weightG: number;
+  activityLevel: string;
+  maintenanceReason: string | null;
+  pace: string | null;
+  goalWeightG: number;
+  waterTargetMl: number;
+  weeklySportTargetMinutes: number;
+}>;
+
+/** Zielversion einer Person (Spezifikation 1), seit #128 beim Sync angemeldet und damit im Änderungsprotokoll. */
+export function seedGoalVersion({ id, personId, createdAt, values }: { id: string; personId: string; createdAt: string; values: SeedGoalVersionValues }): SeedEntity {
+  return {
+    table: 'goal_version',
+    entityType: 'goal_version',
+    ownerPersonId: personId,
+    row: {
+      id,
+      person_id: personId,
+      valid_from: values.validFrom,
+      calorie_budget_milli_kcal: values.calorieBudgetMilliKcal,
+      basal_metabolic_rate_milli_kcal: values.basalMetabolicRateMilliKcal,
+      total_energy_expenditure_milli_kcal: values.totalEnergyExpenditureMilliKcal,
+      lower_bound_milli_kcal: values.lowerBoundMilliKcal,
+      deficit_milli_kcal: values.deficitMilliKcal,
+      budget_source: values.budgetSource,
+      calculation_sex: values.calculationSex,
+      age_years: values.ageYears,
+      height_cm: values.heightCm,
+      weight_g: values.weightG,
+      activity_level: values.activityLevel,
+      maintenance_reason: values.maintenanceReason,
+      pace: values.pace,
+      goal_weight_g: values.goalWeightG,
+      water_target_ml: values.waterTargetMl,
+      weekly_sport_target_minutes: values.weeklySportTargetMinutes,
+      ...seedCreated(createdAt),
+    },
+  };
+}
 
 /** Wochenplanversion einer Person samt ihrer sieben Tage (Spezifikation 1). */
 export function seedWeeklyPlan(options: { id: string; personId: string; validFrom: string; createdAt: string; plan: SeedWeeklyPlan }): SeedEntity {
@@ -40,7 +96,10 @@ export function seedWeeklyPlan(options: { id: string; personId: string; validFro
   };
 }
 
-/** Die drei Tagesziele eines Tags nach dem Wochenplantag, mit den Schwellen aus der Zielversion (Spezifikation 1). */
+/**
+ * Die drei Tagesziele eines Tags nach dem Wochenplantag, mit den Schwellen aus der Zielversion (Spezifikation 1),
+ * im Änderungsprotokoll unter `daily_goal`, sodass der Pull sie auf jedes Gerät der Person bringt (#133).
+ */
 export function seedDailyGoals(options: {
   personId: string;
   ids: readonly [string, string, string];
@@ -54,6 +113,7 @@ export function seedDailyGoals(options: {
     const slot = index + 1;
     return {
       table: 'daily_goal',
+      entityType: 'daily_goal',
       ownerPersonId: options.personId,
       row: {
         id: options.ids[index] as string,
@@ -155,6 +215,58 @@ export function seedOwnFood(options: { id: string; personId: string; at: string;
       portions: food.portions,
       origin_type: food.origin?.type ?? null,
       origin_key: food.origin?.key ?? null,
+      ...seedCreated(options.at),
+    },
+  };
+}
+
+/**
+ * Ein Eintrag des lokalen Open-Food-Facts-Caches (Spezifikation 2, Abschnitt 3; #160): nur auf dem Gerät, nie
+ * synchronisiert. Werte je 100 g bzw. 100 ml; `null` fehlt bei OFF und macht das Produkt unvollständig.
+ */
+export function seedOffCacheRow(options: {
+  barcode: string;
+  name: string;
+  brand: string | null;
+  baseUnit: 'g' | 'ml';
+  milliKcal: number | null;
+  proteinMg: number | null;
+  carbsMg: number | null;
+  fatMg: number | null;
+  portions: readonly PortionConversion[];
+  fetchedAt: string;
+}): SeedRow {
+  return {
+    barcode: FoodRef.parse({ type: 'off', key: options.barcode }).key,
+    name: options.name,
+    brand: options.brand,
+    base_unit: options.baseUnit,
+    milli_kcal_per_100: options.milliKcal,
+    protein_mg_per_100: options.proteinMg,
+    carbs_mg_per_100: options.carbsMg,
+    fat_mg_per_100: options.fatMg,
+    portions: options.portions.map((portion) => PortionConversion.parse(portion)),
+    fetched_at: options.fetchedAt,
+  };
+}
+
+/**
+ * Markierter Lebensmittelfavorit (Spezifikation 2, Abschnitt 7), seit #158 beim Sync angemeldet. Die ID
+ * folgt deterministisch aus Person und Lebensmittelreferenz; Referenz und Fassung prüft der Vertrag.
+ */
+export function seedFoodFavorite(options: { personId: string; at: string; favorite: FoodFavoriteUpsert }): SeedEntity {
+  const favorite = FoodFavoriteUpsert.parse(options.favorite);
+  return {
+    table: 'food_favorite',
+    entityType: 'food_favorite',
+    ownerPersonId: options.personId,
+    row: {
+      id: foodFavoriteId(EntityId.parse(options.personId), favorite.foodRef),
+      person_id: options.personId,
+      food_ref_type: favorite.foodRef.type,
+      food_ref_key: favorite.foodRef.key,
+      snapshot: favorite.snapshot,
+      removed_at: favorite.removedAt,
       ...seedCreated(options.at),
     },
   };
@@ -352,6 +464,65 @@ export function seedDailyBonus(options: { personId: string; localDate: string; a
       community_project_id: null,
       original_booking_id: null,
       created_at: options.at,
+    },
+  };
+}
+
+/** Herkunft eines importierten Eintrags (Spezifikation 3, Abschnitt 6); in den Seeds schreibt immer Fitbit nach Apple Health bzw. Health Connect (#181). */
+export type SeedImport = Readonly<{ origin: 'apple_health' | 'health_connect'; externalKey: string; hiddenAt?: string }>;
+
+const seedImportOrigin = ({ origin, externalKey, hiddenAt }: SeedImport) =>
+  ({ origin, external_key: externalKey, source_app_id: 'com.fitbit.FitbitMobile', source_app_name: 'Fitbit', hidden_at: hiddenAt ?? null });
+
+/** Ein importiertes Training (#181); `at` ist der Import, `updatedAt` etwa das Ausblenden. */
+export function seedImportedSportEntry(options: {
+  id: string;
+  person: string;
+  activity: string;
+  startedAt: string;
+  minutes: number;
+  milliKcal: number;
+  localDate: string;
+  at: string;
+  updatedAt?: string;
+  from: SeedImport;
+}): SeedEntity {
+  return {
+    table: 'sport_entry',
+    entityType: 'sport_entry',
+    ownerPersonId: options.person,
+    row: {
+      id: options.id,
+      person_id: options.person,
+      activity_type: options.activity,
+      override_activity_type: null,
+      started_at: options.startedAt,
+      duration_minutes: options.minutes,
+      active_milli_kcal: options.milliKcal,
+      ...seedImportOrigin(options.from),
+      replaced_by_entry_id: null,
+      reactivated_at: null,
+      ...seedDay(options.localDate),
+      ...seedCreated(options.at),
+      updated_at: options.updatedAt ?? options.at,
+    },
+  };
+}
+
+/** Ein Gewichtseintrag, manuell oder als Waagenwert importiert (#181). */
+export function seedWeightEntry(options: { id: string; person: string; weightG: number; at: string; localDate: string; from?: SeedImport }): SeedEntity {
+  return {
+    table: 'weight_entry',
+    entityType: 'weight_entry',
+    ownerPersonId: options.person,
+    row: {
+      id: options.id,
+      person_id: options.person,
+      weight_g: options.weightG,
+      measured_at: options.at,
+      ...(options.from === undefined ? seedManualOrigin : seedImportOrigin(options.from)),
+      ...seedDay(options.localDate),
+      ...seedCreated(options.at),
     },
   };
 }

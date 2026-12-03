@@ -159,6 +159,62 @@ export const GoalVersionRecord = z
   });
 export type GoalVersionRecord = z.infer<typeof GoalVersionRecord>;
 
+/** Richtung eines Budgetvorschlags: um 150 kcal senken oder anheben (Spezifikation 1, Abschnitt 7). */
+export const BudgetSuggestionDirection = z.enum(['senken', 'anheben']);
+export type BudgetSuggestionDirection = z.infer<typeof BudgetSuggestionDirection>;
+
+/**
+ * Status eines Budgetvorschlags: `offen` bis zur Entscheidung; `angenommen` nur über den Fachbefehl
+ * `acceptBudgetSuggestion`, `abgelehnt` als Upsert; `ueberholt`, sobald eine andere neue Zielversion entsteht.
+ */
+export const BudgetSuggestionStatus = z.enum(['offen', 'angenommen', 'abgelehnt', 'ueberholt']);
+export type BudgetSuggestionStatus = z.infer<typeof BudgetSuggestionStatus>;
+
+const budgetSuggestionFields = {
+  /** Erster und letzter lokaler Tag des geprüften Zeitraums; das Zeitraumende ist Teil des natürlichen Schlüssels. */
+  periodFrom: LocalDate,
+  periodTo: LocalDate,
+  previousBudgetMilliKcal: storedKcal,
+  suggestedBudgetMilliKcal: storedKcal,
+  direction: BudgetSuggestionDirection,
+  status: BudgetSuggestionStatus,
+};
+
+type BudgetSuggestionValues = Omit<z.infer<z.ZodObject<typeof budgetSuggestionFields>>, 'status'>;
+
+/** Dieselben Regeln wie die `CHECK`s beider Datenbanken: Richtung passt zum Betrag, Zeitraum aufsteigend. */
+function checkBudgetSuggestion(suggestion: BudgetSuggestionValues, context: z.RefinementCtx): void {
+  const { previousBudgetMilliKcal: previous, suggestedBudgetMilliKcal: suggested } = suggestion;
+  if (suggested === previous || (suggestion.direction === 'senken') !== (suggested < previous)) {
+    context.addIssue({ code: 'custom', message: 'Vorschlag passt nicht zur Richtung', path: ['suggestedBudgetMilliKcal'] });
+  }
+  if (suggestion.periodFrom > suggestion.periodTo) context.addIssue({ code: 'custom', message: 'Zeitraum endet vor seinem Beginn', path: ['periodTo'] });
+}
+
+/**
+ * Nutzlast des generischen Upserts `budget_suggestion` (Spezifikation 1, Abschnitte 7 und 11): der
+ * vollständige Vorschlag ohne Eigentümer und Serverfelder. Er synchronisiert innerhalb der eigenen
+ * Eigentumsgrenze, Last-Write-Wins; die ID ist `budgetSuggestionId` aus Person und Zeitraumende.
+ */
+export const BudgetSuggestionUpsert = z.strictObject(budgetSuggestionFields).superRefine(checkBudgetSuggestion);
+export type BudgetSuggestionUpsert = z.infer<typeof BudgetSuggestionUpsert>;
+
+/** Kanonischer Budgetvorschlag im Sync; nur der Eigentümer erhält ihn. */
+export const BudgetSuggestionRecord = z
+  .strictObject({ ...budgetSuggestionFields, personId: EntityId, createdAt: Instant, updatedAt: Instant })
+  .superRefine(checkBudgetSuggestion);
+export type BudgetSuggestionRecord = z.infer<typeof BudgetSuggestionRecord>;
+
+const budgetSuggestionNamespace = 'a3c1f0e2-5b7d-4e9a-8c6f-1d2e3f4a5b6a';
+
+/**
+ * Deterministische ID eines Budgetvorschlags (UUIDv5) aus Person und Zeitraumende, dem natürlichen
+ * Schlüssel: Prüfen zwei Geräte am selben Tag, meinen sie denselben Vorschlag.
+ */
+export function budgetSuggestionId(personId: EntityId, periodTo: LocalDate): EntityId {
+  return EntityId.parse(uuidV5(budgetSuggestionNamespace, `budget_suggestion:${personId}:${periodTo}`));
+}
+
 /** Drei verschiedene Bausteine auf den Plätzen 1–3 eines Wochentags. */
 const DayBausteine = z
   .tuple([BausteinKey, BausteinKey, BausteinKey])
@@ -254,6 +310,26 @@ export type DailyGoalTargets = Readonly<{
 }>;
 
 /**
+ * Kalorien einer Zielversion in ganzen kcal, wie im Tagesziel-Snapshot: Ein Rest wird abgeschnitten. Auch
+ * „Heute“ zeigt das Kalorienbudget eines Tags ohne Snapshot so (Spezifikation 1, Abschnitt 6).
+ */
+export function kcalOfMilliKcal(milliKcal: number): number {
+  return Math.floor(milliKcal / 1_000);
+}
+
+/** Was die Tagesziele eines Tags bestimmt: Person, Tag, Zone und Tagesende des Geräts und die am Tag gültigen Fassungen. */
+export type DailyGoalDayInput = Readonly<{
+  personId: EntityId;
+  localDate: LocalDate;
+  timeZone: TimeZone;
+  /** Beginn des Folgetags in `timeZone`. */
+  dayEndsAt: Instant;
+  goal: DailyGoalTargets;
+  /** Alle sieben Tage der gültigen Wochenplanversion; ihre Sporttage bestimmen die Schwelle der Sporteinheit. */
+  days: WeeklyPlanDays;
+}>;
+
+/**
  * Die drei Snapshots eines Tags nach Platz (Spezifikation 1, Abschnitt 5): Bausteine aus dem Wochentag
  * der gültigen Wochenplanversion, Schwellen aus der gültigen Zielversion, die Schwelle der Sporteinheit
  * aus dem Sportwochenziel und den Sporttagen dieser Wochenplanversion. Kalorien stehen im Snapshot in
@@ -268,16 +344,7 @@ export function dailyGoalSnapshotsOf({
   dayEndsAt,
   goal,
   days,
-}: Readonly<{
-  personId: EntityId;
-  localDate: LocalDate;
-  timeZone: TimeZone;
-  /** Beginn des Folgetags in `timeZone`. */
-  dayEndsAt: Instant;
-  goal: DailyGoalTargets;
-  /** Alle sieben Tage der gültigen Wochenplanversion; ihre Sporttage bestimmen die Schwelle der Sporteinheit. */
-  days: WeeklyPlanDays;
-}>): [DailyGoalSnapshot, DailyGoalSnapshot, DailyGoalSnapshot] {
+}: DailyGoalDayInput): [DailyGoalSnapshot, DailyGoalSnapshot, DailyGoalSnapshot] {
   const sportDayCount = Weekday.options.filter((weekday) => days[weekday].includes('sporteinheit')).length;
   const snapshotOf = (baustein: BausteinKey, index: number): DailyGoalSnapshot => {
     const base = { personId, localDate, slot: index + 1, timeZone, dayEndsAt };
@@ -288,8 +355,8 @@ export function dailyGoalSnapshotsOf({
         return DailyGoalSnapshot.parse({
           type: baustein,
           ...base,
-          budgetKcal: Math.floor(goal.calorieBudgetMilliKcal / 1_000),
-          lowerBoundKcal: Math.floor(goal.lowerBoundMilliKcal / 1_000),
+          budgetKcal: kcalOfMilliKcal(goal.calorieBudgetMilliKcal),
+          lowerBoundKcal: kcalOfMilliKcal(goal.lowerBoundMilliKcal),
         });
       case 'wasserziel':
         return DailyGoalSnapshot.parse({ type: baustein, ...base, targetMl: goal.waterTargetMl });
@@ -336,6 +403,28 @@ export const MaterializeDailyGoals = z
   });
 export type MaterializeDailyGoals = z.infer<typeof MaterializeDailyGoals>;
 
+/**
+ * Nutzlast von `materializeDailyGoals` für einen Tag: die Snapshots aus `dailyGoalSnapshotsOf` mit ihren
+ * IDs aus Person, Tag und Platz. App, Server und Seeds bilden die Tagesziele eines Tags so (#133);
+ * `dayEndsAt` rechnet der Aufrufer mit der Uhr, die das Vertragsmodul nicht kennt.
+ */
+export function materializationOf(input: DailyGoalDayInput): MaterializeDailyGoals {
+  const { personId, localDate } = input;
+  const goals = dailyGoalSnapshotsOf(input).map((snapshot) => ({ id: dailyGoalId(personId, localDate, snapshot.slot), snapshot }));
+  return MaterializeDailyGoals.parse({ localDate, goals });
+}
+
+/**
+ * Ein materialisiertes Tagesziel, wie der Sync es überträgt (Entität `daily_goal`, #133): unveränderlich,
+ * mit dem festgeschriebenen Snapshot. Tag, Platz, Baustein, Zone und Tagesende stehen nur im Snapshot;
+ * `utcOffsetMinutes` ist der Offset zu Beginn des Tags in dessen Zone. Die ID leitet nur eine neue
+ * Materialisierung aus Person, Tag und Platz ab (`MaterializeDailyGoals`); Tagesziele aus Seeds tragen feste IDs.
+ */
+export const DailyGoalRecord = z
+  .strictObject({ id: EntityId, personId: EntityId, utcOffsetMinutes: z.int().min(-18 * 60).max(18 * 60), snapshot: DailyGoalSnapshot, createdAt: Instant })
+  .refine(({ personId, snapshot }) => snapshot.personId === personId, { message: 'Snapshot einer anderen Person', path: ['snapshot'] });
+export type DailyGoalRecord = z.infer<typeof DailyGoalRecord>;
+
 /** Art einer Fassung im fachlichen Schlüssel. */
 export type PlanVersionKind = 'zielversion' | 'wochenplan';
 
@@ -347,6 +436,35 @@ const versionNamespaces: Record<PlanVersionKind, string> = {
 /** Deterministische ID einer Fassung aus Art, Person und `valid_from`; zwei Geräte meinen dieselbe Fassung. */
 export function planVersionId(kind: PlanVersionKind, personId: EntityId, validFrom: LocalDate): EntityId {
   return EntityId.parse(uuidV5(versionNamespaces[kind], `${kind}:${personId}:${validFrom}`));
+}
+
+/**
+ * Nutzlast von `acceptBudgetSuggestion` (Spezifikation 1, Abschnitt 7; #151): der angenommene Vorschlag und
+ * die vollständige Zielversion ab morgen, die sein Budget mit der Herkunft `budgetvorschlag` trägt. Sie ist
+ * stimmig wie bei `createGoalVersion`; das Budget liegt zwischen Untergrenze und Gesamtumsatz.
+ */
+export const AcceptBudgetSuggestion = z.strictObject({
+  suggestionId: EntityId,
+  goalVersion: CreateGoalVersion.refine((goal) => goal.budgetSource === 'budgetvorschlag', {
+    message: 'Herkunft ist der Budgetvorschlag',
+    path: ['budgetSource'],
+  }),
+});
+export type AcceptBudgetSuggestion = z.infer<typeof AcceptBudgetSuggestion>;
+
+const acceptKeyPrefix = 'budgetvorschlag:';
+
+/**
+ * Fachlicher Schlüssel von `acceptBudgetSuggestion`: genau einer je Vorschlag. Nimmt ein zweites Gerät
+ * denselben Vorschlag an, trifft es dieselbe Annahme, und es entsteht keine zweite Zielversion.
+ */
+export const acceptBudgetSuggestionKey = (suggestionId: EntityId) => `${acceptKeyPrefix}${suggestionId}`;
+
+/** Der Vorschlag eines Schlüssels von `acceptBudgetSuggestion`; `null` bei jeder anderen Form. */
+export function budgetSuggestionOfAcceptKey(key: string): EntityId | null {
+  if (!key.startsWith(acceptKeyPrefix)) return null;
+  const id = EntityId.safeParse(key.slice(acceptKeyPrefix.length));
+  return id.success ? id.data : null;
 }
 
 /** ID der Zielversion einer Person ab `validFrom`. */

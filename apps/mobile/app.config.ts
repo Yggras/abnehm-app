@@ -6,6 +6,21 @@ type AppVariant = 'development' | 'e2e' | 'production';
 /** Exact-Alarm-Berechtigungen, die die App nie haben darf (Spezifikation 5, Abschnitt 8). */
 export const exactAlarmPermissions = ['android.permission.SCHEDULE_EXACT_ALARM', 'android.permission.USE_EXACT_ALARM'];
 
+/** HealthKit nur lesend (Spezifikation 3, Abschnitt 6; #193): deutsche Lese-, keine Schreib-Nutzungsbeschreibung. */
+export const healthKitPluginProps = {
+  NSHealthShareUsageDescription:
+    'Die App liest deine Trainings und dein Gewicht aus Apple Health, damit sie als Sport und Gewicht zählen. Sie schreibt nichts in Apple Health.',
+  NSHealthUpdateUsageDescription: false,
+  background: false,
+} as const;
+
+/** Kamera nur zum Barcode-Scan (#160): deutsche Nutzungsbeschreibung, kein Mikrofon. */
+export const cameraPluginProps = {
+  cameraPermission: 'Die App nutzt die Kamera, um den Barcode eines Lebensmittels zu scannen. Bilder werden nicht gespeichert.',
+  microphonePermission: false,
+  recordAudioAndroid: false,
+} as const;
+
 /**
  * `APP_VARIANT=development` erzeugt den Development Build (mit expo-dev-client), `APP_VARIANT=e2e`
  * den E2E-Build (#114), alles andere den Produktionsbuild. Der Standard ist bewusst die Produktion:
@@ -106,6 +121,13 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       // (https://developer.android.com/about/versions/14/changes/schedule-exact-alarms).
       // `scripts/app-artefakt-pruefen` prüft das Manifest jeder Produktions-APK.
       blockedPermissions: exactAlarmPermissions,
+      // Health Connect (Spezifikation 3, Abschnitt 6; #195): nur Lesezugriff auf Trainings und Gewicht.
+      // Keine Schreib-Berechtigung und kein `READ_HEALTH_DATA_HISTORY`: Ohne sie liefert Health Connect
+      // Daten bis 30 Tage vor der ersten Berechtigung
+      // (https://developer.android.com/health-and-fitness/guides/health-connect/develop/read-data).
+      // Expo fügt die Liste beim Prebuild dem Manifest hinzu
+      // (https://docs.expo.dev/versions/v58.0.0/config/app/#permissions).
+      permissions: ['android.permission.health.READ_EXERCISE', 'android.permission.health.READ_WEIGHT'],
     },
     plugins: [
       'expo-router',
@@ -121,6 +143,24 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       // Push-Ticket; bis dahin bleibt es aus (`enableRemoteNotifications`,
       // https://docs.expo.dev/versions/v58.0.0/sdk/notifications/).
       ['expo-notifications', { enableRemoteNotifications: false }],
+      // Health Connect (#195): Das Plugin trägt die Aktivität für die Begründung der Berechtigungen ein
+      // (bis Android 13 `ACTION_SHOW_PERMISSIONS_RATIONALE`, ab 14 `VIEW_PERMISSION_USAGE`) und meldet den
+      // Berechtigungsdialog an (README von react-native-health-connect 4.1.3, „Expo installation“). Die
+      // Bibliothek verlangt mindestens API 26; React Native 0.88 setzt 24 (`minSdk` in
+      // react-native/gradle/libs.versions.toml).
+      'react-native-health-connect',
+      ['expo-build-properties', { android: { minSdkVersion: 26 } }],
+      // HealthKit (Spezifikation 3, Abschnitt 6; #193): Das Plugin setzt das Entitlement
+      // `com.apple.developer.healthkit` und die Lese-Nutzungsbeschreibung, die Pflicht ist
+      // (https://developer.apple.com/documentation/healthkit/protecting-user-privacy). Die App schreibt nie:
+      // keine Schreib-Nutzungsbeschreibung (`false`). Background Delivery und ihr Entitlement kommen mit dem
+      // Hintergrund-Import (#197); bis dahin bleibt es aus (`background: false`, README von
+      // @kingstinct/react-native-healthkit 16.2.0).
+      ['@kingstinct/react-native-healthkit', healthKitPluginProps],
+      // Barcode-Scan (Spezifikation 2, Abschnitt 5; #160): Kamera mit deutscher Nutzungsbeschreibung, ohne
+      // Mikrofon. `false` entfernt die iOS-Beschreibung, `recordAudioAndroid: false` die Android-Berechtigung
+      // `RECORD_AUDIO` (https://docs.expo.dev/versions/v58.0.0/sdk/camera/#configuration-in-app-config).
+      ['expo-camera', cameraPluginProps],
     ],
     experiments: {
       reactCompiler: true,

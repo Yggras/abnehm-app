@@ -6,19 +6,27 @@ import { createTestClock } from '@abnehm/clock/testing';
 import { EntityId } from '@abnehm/contracts/base';
 import { canonicalRows, seedIds, seedManifests, type SeedKey, type SeedManifest, type SeedState } from '@abnehm/contracts/seeds';
 import { InstallationId } from '@abnehm/contracts/sync';
+import { indexCatalog } from '@abnehm/game-rules/catalog';
+import { gameCatalog } from '@abnehm/game-rules/content';
+import { zoneOf } from '@abnehm/game-rules/events';
 
 import { islandSyncEntities } from '../../mobile/src/island/island-entities.ts';
 import { dailyGoalCompletionEntity } from '../../mobile/src/daily-goals/index.ts';
 import { energyBookingEntity } from '../../mobile/src/energy/index.ts';
-import { buildObjectCommand } from '../../mobile/src/island/build-object.ts';
+import { islandEventCommands } from '../../mobile/src/island/island-events.ts';
+import { momoWardrobeCommands } from '../../mobile/src/island/momo-wardrobe.ts';
+import { communityProjectCommands } from '../../mobile/src/island/community-project.ts';
+import { islandObjectCommands } from '../../mobile/src/island/object-commands.ts';
 import { createGameService, type GameService } from '../../mobile/src/island/game-service.ts';
+import type { MomoReaction } from '../../mobile/src/island/momo-reactions.ts';
 import type { IslandStage } from '../../mobile/src/island/role-choice.ts';
 import { sharedActionCommands } from '../../mobile/src/island/shared-action-commands.ts';
+import { quietGameDependencies } from '../../mobile/src/island/testing/quiet-game.ts';
 import type { LocalDatabase } from '../../mobile/src/local-db/index.ts';
 import { createLocalDatabases } from '../../mobile/src/local-db/local-databases.ts';
 import { createBetterSqliteFiles } from '../../mobile/src/local-db/testing/better-sqlite.ts';
-import { mealPhotoEntity, nutritionEntryEntity, ownFoodEntity } from '../../mobile/src/nutrition/index.ts';
-import { goalVersionEntity, weeklyPlanVersionEntity } from '../../mobile/src/plan/index.ts';
+import { foodFavoriteEntity, mealPhotoEntity, nutritionEntryEntity, ownFoodEntity } from '../../mobile/src/nutrition/index.ts';
+import { dailyGoalEntity, goalVersionEntity, weeklyPlanVersionEntity } from '../../mobile/src/plan/index.ts';
 import {
   createHttpSyncTransport,
   createLocalCommandRegistry,
@@ -33,6 +41,11 @@ import { waterEntryEntity, weightEntryEntity } from '../../mobile/src/trackers/i
 import { dumpServer, seedServer } from '../dev/seed/server-seed.ts';
 import { createTestBackend, testBaseUrl, type TestBackend } from './support/app.ts';
 import { signIn } from './support/auth-client.ts';
+import { notificationSettingEntity } from '../../mobile/src/notifications/notification-setting-entity.ts';
+import { encouragementEntity } from '../../mobile/src/partner/encouragement.ts';
+import { planReaderOf } from '../../mobile/src/plan/plan-reader.ts';
+import { pendingOperations } from '../../mobile/src/sync/outbox.ts';
+import { challengeLocalCommands, challengeSyncEntities, type ChallengeStage } from '../../mobile/src/island/challenges.ts';
 
 // Nachweis für #180: die Szenarien `solo-energie` und `rollenwahl-offen` (Spezifikation 4, Abschnitt 13)
 // auf Postgres und den Geräten, deren Engine, Adapter und Spieldienst auf echtem SQLite (better-sqlite3)
@@ -47,10 +60,10 @@ afterEach(() => {
 
 /** Alle Sync-Entitäten der App, wie im Composition Root (`src/session/device-session.ts`). */
 const registry = createSyncRegistry([
-  ...foundationSyncEntities, ...islandSyncEntities, goalVersionEntity, weeklyPlanVersionEntity, dailyGoalCompletionEntity, energyBookingEntity, waterEntryEntity, weightEntryEntity, nutritionEntryEntity, mealPhotoEntity, ownFoodEntity,
+  ...foundationSyncEntities, ...islandSyncEntities, ...challengeSyncEntities, goalVersionEntity, weeklyPlanVersionEntity, dailyGoalEntity, dailyGoalCompletionEntity, energyBookingEntity, waterEntryEntity, weightEntryEntity, nutritionEntryEntity, mealPhotoEntity, ownFoodEntity, foodFavoriteEntity, notificationSettingEntity, encouragementEntity,
 ]);
 
-type Phone = Readonly<{ database: LocalDatabase; game: GameService; stage(): IslandStage; sync(): Promise<void> }>;
+type Phone = Readonly<{ database: LocalDatabase; game: GameService; stage(): IslandStage; challenges(): ChallengeStage; outbox(): number; sync(): Promise<void> }>;
 
 async function phone(backend: TestBackend, manifest: SeedManifest, key: SeedKey): Promise<Phone> {
   const installation = manifest.installations.find((candidate) => candidate.key === key)!;
@@ -82,15 +95,20 @@ async function phone(backend: TestBackend, manifest: SeedManifest, key: SeedKey)
     }),
     clock,
     installationId: InstallationId.parse(installation.installationId),
-    commands: createLocalCommandRegistry({ database, writer, commands: [...foundationLocalCommands, ...sharedActionCommands, buildObjectCommand] }),
+    commands: createLocalCommandRegistry({ database, writer, commands: [...foundationLocalCommands, ...sharedActionCommands, ...challengeLocalCommands, ...islandObjectCommands, ...communityProjectCommands, ...islandEventCommands, ...momoWardrobeCommands] }),
   });
-  const game = createGameService({ database, writer, clock, newId });
+  // Die Vorschau der Challenge-Anteile liest den Wochenplan des Seeds aus der Gerätedatenbank (#210).
+  const game = createGameService({ database, writer, clock, newId, ...quietGameDependencies, planReader: planReaderOf(database) });
   let stage: IslandStage | null = null;
   cleanups.push(game.observeStage((next) => (stage = next)));
+  let challenges: ChallengeStage | null = null;
+  cleanups.push(game.observeChallenges((next) => (challenges = next)));
   return {
     database,
     game,
     stage: () => stage!,
+    challenges: () => challenges!,
+    outbox: () => database.read((tx) => pendingOperations(tx, 100)).length,
     async sync() {
       expect(await engine.sync()).toEqual({ push: expect.stringMatching(/^(done|nothing_to_do)$/), pull: 'done' });
     },
@@ -101,7 +119,7 @@ type World = Readonly<{ backend: TestBackend; phones: Readonly<Record<SeedKey, P
 
 async function seeded(manifest: SeedManifest): Promise<World> {
   const backend = await createTestBackend({ clock: createTestClock(manifest.clock) });
-  await seedServer(backend.database, manifest);
+  await seedServer(backend.database, manifest, backend.inviteCodes);
   const phones: Record<SeedKey, Phone> = {};
   for (const { key } of manifest.installations) phones[key] = await phone(backend, manifest, key);
   return { backend, phones };
@@ -126,7 +144,7 @@ async function runSyncSteps(manifest: SeedManifest, { phones }: World) {
   }
 }
 
-describe.each(['solo-energie', 'rollenwahl-offen', 'haelfte-voll'] as const)('Szenario %s', { timeout: 30_000 }, (scenario) => {
+describe.each(['solo-energie', 'rollenwahl-offen', 'haelfte-voll', 'challenge-vorgeschlagen', 'challenge-verfallen', 'challenge-passt-nicht', 'momo-schrank'] as const)('Szenario %s', { timeout: 30_000 }, (scenario) => {
   const manifest = seedManifests[scenario];
 
   it('stellt Postgres und die Geräte exakt her, wiederholbar; nach den benannten Schritten gilt der Sollzustand', async () => {
@@ -136,7 +154,7 @@ describe.each(['solo-energie', 'rollenwahl-offen', 'haelfte-voll'] as const)('Sz
     await runSyncSteps(manifest, world);
     expect(await stateOf(world)).toEqual(canonical(manifest.target));
 
-    await seedServer(world.backend.database, manifest);
+    await seedServer(world.backend.database, manifest, world.backend.inviteCodes);
     for (const [key, { database }] of Object.entries(world.phones)) seedLocalDatabase(database, manifest, key);
     expect(await stateOf(world)).toEqual(canonical(manifest.initial));
   });
@@ -188,6 +206,168 @@ describe('Spieldienst auf den geseedeten Geräten', () => {
       expect(islandOf(phone)).toMatchObject({ energy: 0, halves: { level: 3, own: { halfPercent: 100 } } });
       expect(islandOf(phone).objects).toHaveLength(20 + 8);
     }
+  });
+
+  it('feldkonflikt: Beide Geräte stellen offline auf dasselbe Feld; nach dem Sync liegt die zuerst platzierte Laterne auf beiden im Lager (#194)', { timeout: 30_000 }, async () => {
+    const world = await seeded(seedManifests.feldkonflikt);
+    const [iphone, ipad] = [world.phones['philipp-iphone']!, world.phones['philipp-ipad']!];
+    const [first, second] = [seedIds.islandObject(1), seedIds.islandObject(2)];
+    const at = (phone: Phone, id: string) => islandOf(phone).objects.find((object) => object.id === id)?.fieldKey;
+    // Offline steht auf jedem Gerät die eigene Laterne auf `grundinsel:2:2`.
+    expect(at(iphone, first)).toBe('grundinsel:2:2');
+    expect(at(ipad, second)).toBe('grundinsel:2:2');
+
+    await runSyncSteps(seedManifests.feldkonflikt, world);
+
+    for (const phone of [iphone, ipad]) {
+      expect(at(phone, second)).toBe('grundinsel:2:2');
+      expect(islandOf(phone).storage.map((object) => object.id)).toEqual([first]);
+      expect(islandOf(phone).energy).toBe(23);
+    }
+  });
+
+  it('projekt-abschluss: Philipp hat offline eingezahlt; sein Sync macht das Gartenhäuschen fertig, und der Ausbau beginnt (#208)', { timeout: 30_000 }, async () => {
+    const manifest = seedManifests['projekt-abschluss'];
+    const world = await seeded(manifest);
+    const iphone = world.phones['philipp-iphone']!;
+    // Offline ist Philipps Anteil voll; Annas Einzahlung kennt das iPhone noch nicht.
+    expect(islandOf(iphone).project).toMatchObject({ templateKey: 'gartenhaeuschen', name: 'Gartenhäuschen', own: { paid: 20, need: 20 }, stage: 'gestartet' });
+    expect(islandOf(iphone).landmarks).toEqual([]);
+
+    await runSyncSteps(manifest, world);
+
+    expect(islandOf(iphone).project).toMatchObject({ templateKey: 'gartenhaeuschen_ausbau', kind: 'ausbau', name: 'Gartenhäuschen-Ausbau', own: { paid: 0, need: 30 }, stage: 'gestartet' });
+    expect(islandOf(iphone).landmarks).toEqual([{ projectKey: 'gartenhaeuschen', site: 'grundinsel:7:2', art: 'gartenhaeuschen', size: 1 }]);
+    expect(islandOf(iphone).progress.level).toBe(2);
+    // Abschluss und Aufstieg entstehen im selben Befehl, zur selben Zeit.
+    expect(islandOf(iphone).sharedEvents.map((event) => event.type).sort()).toEqual(['levelaufstieg', 'momo_geschluepft', 'projektabschluss']);
+  });
+
+  it('ereignisse-voll: Philipp sieht seine 4 offenen Wünsche; der Pull bringt ihm keinen neuen Besuch (#202)', { timeout: 30_000 }, async () => {
+    const world = await seeded(seedManifests['ereignisse-voll']);
+    const iphone = world.phones['philipp-iphone']!;
+    expect(islandOf(iphone).events.open).toHaveLength(4);
+
+    await runSyncSteps(seedManifests['ereignisse-voll'], world);
+
+    expect(islandOf(iphone).events.open.map((event) => (event.kind === 'besuch' ? event.visitor.name : event.kind))).toEqual(['Eule Otto', 'Schwan Selma', 'Fuchs Fridolin', 'Igel Ilse']);
+  });
+
+  it('momo-schrank: Philipp erfüllt Momos Wunsch, holt die Muschelkette ab und legt sie an; Annas Gerät zeigt Momo damit (#206)', { timeout: 30_000 }, async () => {
+    const manifest = seedManifests['momo-schrank'];
+    const world = await seeded(manifest);
+    const [iphone, android] = [world.phones['philipp-iphone']!, world.phones['anna-android']!];
+    await runSyncSteps(manifest, world);
+    const wishOf = () => islandOf(iphone).events.open.find((event) => event.kind === 'momos_wunsch');
+    expect(wishOf()).toMatchObject({ seen: false, claimable: false, reward: { key: 'muschelkette', name: 'Muschelkette', slot: 'hals' } });
+    expect(islandOf(iphone).wardrobe).toEqual({ items: [], worn: { kopf: null, hals: null } });
+
+    // Ein freies Feld in Philipps Ecke: Dort baut er einen Holzweg.
+    const island = islandOf(iphone);
+    const taken = new Set(island.objects.map((object) => object.fieldKey));
+    const free = island.fields.find((field) => field.ownerPersonId === island.viewerPersonId && zoneOf(indexCatalog(gameCatalog), field.key) === 'ecke' && !taken.has(field.key))!;
+    expect(iphone.game.build({ fieldId: free.id, blueprintKey: 'holzweg' })).toMatchObject({ type: 'gebaut' });
+    expect(wishOf()?.claimable).toBe(true);
+    expect(iphone.game.claimEventReward(wishOf()!.stateId)).toMatchObject({ type: 'abgeholt', rewards: [{ type: 'accessoire', key: 'muschelkette' }] });
+    expect(iphone.game.dress('hals', 'muschelkette')).toEqual({ type: 'angezogen' });
+    await iphone.sync();
+    await android.sync();
+
+    for (const phone of [iphone, android]) {
+      expect(islandOf(phone).wardrobe.items).toEqual([expect.objectContaining({ key: 'muschelkette', worn: true })]);
+      expect(islandOf(phone).appearance.accessories).toEqual({ kopf: null, hals: 'muschelkette' });
+    }
+    expect(iphone.outbox()).toBe(0);
+  });
+
+  it('levelaufstieg-ausstehend: Vor dem Pull wartet Momo auf Anna; danach feiern beide Geräte Level 4 genau einmal, Philipp beim nächsten sichtbaren Moment (#200)', { timeout: 30_000 }, async () => {
+    const manifest = seedManifests['levelaufstieg-ausstehend'];
+    const world = await seeded(manifest);
+    const [iphone, android] = [world.phones['philipp-iphone']!, world.phones['anna-android']!];
+    const levelUps = (phone: Phone) => {
+      const reactions: MomoReaction[] = [];
+      cleanups.push(phone.game.observeReactions((reaction) => reactions.push(reaction)));
+      return () => reactions.flatMap((reaction) => (reaction.level === null ? [] : [reaction.level]));
+    };
+    // Anna sieht ihre Insel beim Sync; Philipps Oberfläche erscheint erst nach seinem Pull. Beide Geräte haben
+    // Level 3 schon gefeiert (Seed), die Feier hängt also nicht daran, ob die Oberfläche vor dem Pull steht.
+    const annasFeiern = levelUps(android);
+    expect(islandOf(iphone)).toMatchObject({ halves: { level: 3, own: { halfFull: true }, waitingForPartner: true } });
+    // Offline wirken Annas Bauten sofort auf ihre eigene Hälfte, das Level kommt erst über den Sync.
+    expect(islandOf(android)).toMatchObject({ halves: { level: 3, own: { halfFull: true }, partner: { halfFull: true }, waitingForPartner: false } });
+
+    await runSyncSteps(manifest, world);
+    const philippsFeiern = levelUps(iphone);
+
+    for (const phone of [iphone, android]) {
+      expect(islandOf(phone)).toMatchObject({ halves: { level: 4, waitingForPartner: false } });
+      // Level 4 ist ein Formlevel: Dazu kommen Hüpfer, Schilfwiese und Entdeckung (#204).
+      expect(islandOf(phone).sharedEvents.map((event) => event.type).sort()).toEqual(['gebiet', 'levelaufstieg', 'momo_geschluepft']);
+      expect(islandOf(phone)).toMatchObject({ appearance: { formKey: 'huepfer' }, unlockedAreas: ['schilfwiese'] });
+    }
+    expect(philippsFeiern()).toEqual([4]);
+    expect(annasFeiern()).toEqual([4]);
+  });
+
+  it('formwechsel: Beim nächsten Öffnen des Tabs „Momo“ verwandelt sich Momo in den Hüpfer, und beide sehen die Entdeckung (#204)', { timeout: 30_000 }, async () => {
+    const manifest = seedManifests.formwechsel;
+    const world = await seeded(manifest);
+    await runSyncSteps(manifest, world);
+
+    for (const phone of [world.phones['philipp-iphone']!, world.phones['anna-android']!]) {
+      expect(islandOf(phone)).toMatchObject({ appearance: { formKey: 'huepfer' }, unlockedAreas: ['schilfwiese'] });
+      // Neben den Besuchen von heute aus `gekoppelt` wartet die Entdeckung.
+      expect(islandOf(phone).events.open.filter((event) => event.kind === 'entdeckung')).toEqual([
+        expect.objectContaining({ area: { key: 'schilfwiese', name: 'Schilfwiese' }, seen: false, claimable: true }),
+      ]);
+      expect(phone.game.takeTransformation()).toEqual({ from: 'kaulquappe', areas: ['schilfwiese'] });
+      expect(phone.game.takeTransformation()).toBeNull();
+    }
+  });
+});
+
+describe('Challenges auf den geseedeten Geräten (#210)', () => {
+  it('challenge-vorgeschlagen: Anna muss auf Philipps Vorschlag antworten, Philipp sieht „Vorschlag gesendet“', { timeout: 30_000 }, async () => {
+    const { phones } = await seeded(seedManifests['challenge-vorgeschlagen']);
+    const [philipp, anna] = [phones['philipp-iphone']!, phones['anna-android']!];
+    const challengeId = seedIds.challenge.philippsVorschlag;
+
+    expect(anna.challenges()).toMatchObject({ type: 'vorschlag', partnerDisplayName: 'Philipp', proposal: { challengeId, by: 'partner', templateKey: 'gut_getrunken', expiresAt: '2026-10-16T07:00:00.000Z' } });
+    expect(philipp.challenges()).toMatchObject({ type: 'vorschlag', proposal: { challengeId, by: 'self' } });
+
+    // Vom geseedeten Stand aus lässt sich annehmen; der echte `PlanReader` über Postgres schreibt die Anteile fest.
+    expect(anna.game.acceptChallenge(EntityId.parse(challengeId))).toBe('vorgemerkt');
+    await anna.sync();
+    await philipp.sync();
+    // Philipp plant jeden Tag das Wasserziel (6), Anna ebenso.
+    expect(anna.challenges()).toMatchObject({ type: 'aktiv', challengeId, ownRequired: 6 });
+    expect(philipp.challenges()).toMatchObject({ type: 'aktiv', challengeId, ownRequired: 6 });
+  });
+
+  it('challenge-verfallen: lokal ab der Frist nicht mehr offen; der Pull schreibt den Verfall fest', { timeout: 30_000 }, async () => {
+    const manifest = seedManifests['challenge-verfallen'];
+    const world = await seeded(manifest);
+    const [philipp, anna] = [world.phones['philipp-iphone']!, world.phones['anna-android']!];
+    expect(anna.challenges()).toMatchObject({ type: 'frei' });
+
+    await runSyncSteps(manifest, world);
+
+    expect(anna.challenges()).toMatchObject({ type: 'frei' });
+    expect(philipp.game.proposeChallenge('gut_getrunken')).toBe('vorgemerkt');
+  });
+
+  it('challenge-passt-nicht: Anna sieht „Ernährung im Blick“ als unpassend; Philipps Vorschlag lehnt der Server ab', { timeout: 30_000 }, async () => {
+    const { phones } = await seeded(seedManifests['challenge-passt-nicht']);
+    const [philipp, anna] = [phones['philipp-iphone']!, phones['anna-android']!];
+
+    expect((await anna.game.challengeShares()).ernaehrung_im_blick).toEqual({ type: 'passt_nicht' });
+    // Philipp plant „Ernährung erfasst“ montags, freitags und sonntags: ceil(6/7 × 3) = 3.
+    expect((await philipp.game.challengeShares()).ernaehrung_im_blick).toEqual({ type: 'passt', required: 3, planned: 3, possible: 3 });
+
+    expect(philipp.game.proposeChallenge('ernaehrung_im_blick')).toBe('vorgemerkt');
+    await philipp.sync();
+    expect(philipp.outbox()).toBe(0);
+    expect(philipp.challenges()).toMatchObject({ type: 'frei', unfitToday: ['ernaehrung_im_blick'] });
   });
 });
 

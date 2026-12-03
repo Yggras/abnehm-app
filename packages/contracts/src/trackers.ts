@@ -127,16 +127,36 @@ export const SportEntryRecord = z.discriminatedUnion('origin', [
 ]);
 export type SportEntryRecord = z.infer<typeof SportEntryRecord>;
 
-/** Werte der Meldung nach dem Eintragen, etwa „30 min Laufen eingetragen · Rückgängig“. */
-export const SportRecordedValues = z.strictObject({ activityType: ActivityType, durationMinutes: ManualSportMinutes });
-export type SportRecordedValues = z.infer<typeof SportRecordedValues>;
+/**
+ * Werte der Meldungen nach Eintragen, Bearbeiten und Löschen einer manuellen Einheit, etwa
+ * „30 min Laufen eingetragen · Rückgängig“: Art und Dauer der Einheit.
+ */
+export const SportMessageValues = z.strictObject({ activityType: ActivityType, durationMinutes: ManualSportMinutes });
+export type SportMessageValues = z.infer<typeof SportMessageValues>;
 
 /** Ergebnis von `recordSport`: Meldung samt typisierten Werten und flüchtigem, nie synchronisiertem Undo-Token. */
 export const SportRecordedOutcome = QuickCommandOutcome.extend({
   messageKey: z.literal('sport.eingetragen'),
-  values: SportRecordedValues,
+  values: SportMessageValues,
 });
 export type SportRecordedOutcome = z.infer<typeof SportRecordedOutcome>;
+
+/**
+ * Ergebnis von `updateSport` (Art, Dauer, Beginn oder Kalorien einer manuellen Einheit geändert), etwa
+ * „45 min Laufen gespeichert · Rückgängig“; die Werte sind die neuen.
+ */
+export const SportUpdatedOutcome = QuickCommandOutcome.extend({
+  messageKey: z.literal('sport.geaendert'),
+  values: SportMessageValues,
+});
+export type SportUpdatedOutcome = z.infer<typeof SportUpdatedOutcome>;
+
+/** Ergebnis von `deleteSport` ohne Bestätigungsdialog, etwa „30 min Laufen gelöscht · Rückgängig“. */
+export const SportDeletedOutcome = QuickCommandOutcome.extend({
+  messageKey: z.literal('sport.geloescht'),
+  values: SportMessageValues,
+});
+export type SportDeletedOutcome = z.infer<typeof SportDeletedOutcome>;
 
 /** Manuell eingegebenes Körpergewicht in g: 20,0–350,0 kg in 100-g-Schritten (Spezifikation 3, Abschnitt 3). */
 export const ManualWeightG = z.int().min(manualWeightG.min).max(manualWeightG.max).multipleOf(manualWeightG.step);
@@ -225,3 +245,41 @@ export const WeightDeletedOutcome = QuickCommandOutcome.extend({
   values: WeightMessageValues,
 });
 export type WeightDeletedOutcome = z.infer<typeof WeightDeletedOutcome>;
+
+/**
+ * Werte der Meldungen zu einem importierten Training, etwa „45 min Laufen ausgeblendet · Rückgängig“: die
+ * angezeigte Art und die Dauer in den Grenzen des Schemas (1–1440 Minuten; Spezifikation 3, Abschnitt 4; #186).
+ */
+export const ImportedSportMessageValues = z.strictObject({
+  activityType: ActivityType,
+  durationMinutes: z.int().min(sportEntryMinutes.min).max(sportEntryMinutes.max),
+});
+export type ImportedSportMessageValues = z.infer<typeof ImportedSportMessageValues>;
+
+/** Werte der Meldung zu einem importierten Gewicht, etwa „82,4 kg ausgeblendet · Rückgängig“: genaue Gramm. */
+export const ImportedWeightMessageValues = z.strictObject({ weightG: z.int().min(importedWeightG.min).max(importedWeightG.max) });
+export type ImportedWeightMessageValues = z.infer<typeof ImportedWeightMessageValues>;
+
+/**
+ * Ergebnis von `hideImported` ohne Bestätigungsdialog (Spezifikation 3, Abschnitt 4; #186): je nach Eintrag
+ * „45 min Laufen ausgeblendet“ oder „82,4 kg ausgeblendet“, mit flüchtigem Undo-Token für „Rückgängig“.
+ */
+export const ImportHiddenOutcome = z.discriminatedUnion('messageKey', [
+  QuickCommandOutcome.extend({ messageKey: z.literal('sport.ausgeblendet'), values: ImportedSportMessageValues }),
+  QuickCommandOutcome.extend({ messageKey: z.literal('gewicht.ausgeblendet'), values: ImportedWeightMessageValues }),
+]);
+export type ImportHiddenOutcome = z.infer<typeof ImportHiddenOutcome>;
+
+/**
+ * Werte der Meldung nach dem Ändern der Aktivitätsart, etwa „Jetzt Krafttraining statt Radfahren · Rückgängig“:
+ * die neue und die vorher angezeigte Art (#186, Ergebnis der Impeccable-Kritik).
+ */
+export const ActivityTypeOverriddenValues = z.strictObject({ activityType: ActivityType, previousActivityType: ActivityType });
+export type ActivityTypeOverriddenValues = z.infer<typeof ActivityTypeOverriddenValues>;
+
+/** Ergebnis von `overrideActivityType` (#186) samt flüchtigem Undo-Token für „Rückgängig“. */
+export const ActivityTypeOverriddenOutcome = QuickCommandOutcome.extend({
+  messageKey: z.literal('sport.art_geaendert'),
+  values: ActivityTypeOverriddenValues,
+});
+export type ActivityTypeOverriddenOutcome = z.infer<typeof ActivityTypeOverriddenOutcome>;

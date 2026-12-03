@@ -1,8 +1,9 @@
 import { EnergyBooking } from '@abnehm/contracts/energy';
+import { MomoForm } from '@abnehm/contracts/island';
 
 import { baseIsland } from '../content/base-island.ts';
 import { rect, stageArt } from '../content/define.ts';
-import type { Area, Blueprint, Deko, GameCatalog, LandscapeTemplate } from '../src/catalog.ts';
+import type { Accessory, Area, Blueprint, Deko, GameCatalog, LandscapeTemplate } from '../src/catalog.ts';
 
 // Fixtures der Spielregeln; nur in Tests verwenden.
 //
@@ -60,7 +61,7 @@ export const tracer = {
 const blueprint = (key: string, role: Blueprint['role'], origin: 'level' | 'entdeckung' | 'besucher', priceLevel: number): Blueprint => ({
   key, name: key, role, origin, priceLevel, art: stageArt(key),
 });
-const deko = (key: string): Deko => ({ key, name: key, origin: 'entdeckung', art: key });
+const deko = (key: string, origin: 'entdeckung' | 'besucher' = 'entdeckung'): Deko => ({ key, name: key, origin, art: key });
 
 /** Feldplan eines Gebiets: je Seite 10 Felder Ecke und 30 Rollenbereich, 16 × 5 ab (x, y). */
 export function areaFields(x: number, y: number) {
@@ -92,6 +93,13 @@ const template = (name: string, reuse: number): LandscapeTemplate => ({
 });
 
 const areas = [area(1, 4, -5), area(2, 8, -10)];
+const accessory = (key: string, slot: Accessory['slot']): Accessory => ({
+  key,
+  name: key,
+  slot,
+  art: key,
+  fit: Object.fromEntries(MomoForm.options.map((form) => [form, { x: 0, y: 0, rotation: 0, scale: 1 }])) as Accessory['fit'],
+});
 
 export function testCatalog(): GameCatalog {
   return {
@@ -107,6 +115,10 @@ export function testCatalog(): GameCatalog {
       blueprint('t_natur_2', 'natur', 'level', 2),
       blueprint('t_bauen_4', 'bauen', 'level', 4),
       blueprint('t_natur_4', 'natur', 'level', 4),
+      // Besucher-Baupläne (Spezifikation 4, Abschnitt 9): zwei für Bauen, einer für Natur.
+      blueprint('t_bes_bauen_a', 'bauen', 'besucher', 2),
+      blueprint('t_bes_bauen_b', 'bauen', 'besucher', 3),
+      blueprint('t_bes_natur_a', 'natur', 'besucher', 2),
       ...areas.flatMap((a) => [
         ...a.discoveryBlueprints.bauen.map((key) => blueprint(key, 'bauen', 'entdeckung', a.unlockLevel)),
         ...a.discoveryBlueprints.natur.map((key) => blueprint(key, 'natur', 'entdeckung', a.unlockLevel)),
@@ -121,10 +133,15 @@ export function testCatalog(): GameCatalog {
     baseIsland,
     areas,
     landscapeTemplates: [template('erste', 1), template('zweite', 2)],
-    deko: areas.flatMap((a) => a.discoveryDeko.map(deko)),
-    visitorTemplates: [],
-    accessories: [],
+    deko: [...areas.flatMap((a) => a.discoveryDeko.map((key) => deko(key))), deko('t_bes_deko_1', 'besucher'), deko('t_bes_deko_2', 'besucher')],
+    visitorTemplates: [
+      { key: 't_igel', name: 'Igel', animal: 't_igel', wish: 'bauplan_bauen', rewards: { blueprints: ['t_bes_bauen_a', 't_bes_natur_a'], deko: ['t_bes_deko_1'] } },
+      { key: 't_fuchs', name: 'Fuchs', animal: 't_fuchs', wish: 'bauplan_bauen', rewards: { blueprints: ['t_bes_bauen_b'], deko: ['t_bes_deko_2'] } },
+    ],
+    // Drei Accessoires für Momos Wunsch (#206): zwei für den Kopf, eines für den Hals.
+    accessories: [accessory('t_hut', 'kopf'), accessory('t_kette', 'hals'), accessory('t_schleife', 'kopf')],
     projects: [{ key: 't_projekt', name: 'Testprojekt', landmark: 't_projekt', site: 'grundinsel:7:2' }],
+    projectExpansions: [{ key: 't_projekt_ausbau', name: 'Testausbau', project: 't_projekt' }],
     challengeTemplates: [],
   };
 }

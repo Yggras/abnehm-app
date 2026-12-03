@@ -73,9 +73,14 @@ describe('Schlüpfen', { timeout: 20_000 }, () => {
       );
       const [project] = values(recordsOf(changes, 'community_project'));
       expect(project).toMatchObject({ islandId, sequenceNumber: 1, templateKey: gameCatalog.projects[0]!.key, buildNeed: 20, natureNeed: 20, status: 'aktiv' });
-      expect(values(recordsOf(changes, 'island_event'))).toEqual([
+      // Derselbe Pull bringt schon die ersten Ereignisse des Inseltags (#202): Momos ersten Wunsch für Philipp,
+      // der die Rollenwahl angenommen hat (#206), und einen Besucher für Anna.
+      const events = values(recordsOf(changes, 'island_event'));
+      expect(events.filter((event) => event.type !== 'besuch' && event.type !== 'momos_wunsch')).toEqual([
         expect.objectContaining({ islandId, type: 'momo_geschluepft', status: 'abgeschlossen', occurredAt: hatchedAt.toISOString() }),
       ]);
+      expect(events.filter((event) => event.type === 'momos_wunsch')).toEqual([expect.objectContaining({ responsiblePersonId: philipp.personId, occasionKey: 'momowunsch:1' })]);
+      expect(events.filter((event) => event.type === 'besuch')).toEqual([expect.objectContaining({ responsiblePersonId: anna.personId })]);
       const [progress] = values(recordsOf(changes, 'island_progress'));
       expect(IslandProgress.parse(progress)).toMatchObject({
         islandId,

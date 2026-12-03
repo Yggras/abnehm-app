@@ -1,3 +1,4 @@
+import type { BausteinKey, LocalDate, Weekday } from '@abnehm/contracts/base';
 import type { OnboardingStepKey } from '@abnehm/contracts/onboarding';
 import type { ActivityType } from '@abnehm/contracts/trackers';
 import type { RouteName, RouteTarget } from '@abnehm/contracts/routes';
@@ -21,6 +22,30 @@ export const activityNames: Readonly<Record<ActivityType, string>> = {
   yoga_dehnen: 'Yoga & Dehnen',
   mannschaftssport: 'Mannschaftssport',
   sonstiges: 'Sonstiges',
+};
+
+/** Aufzählung: „A“, „A und B“, „A, B und C“. */
+export function germanList(items: readonly string[]): string {
+  return items.length <= 1 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} und ${items.at(-1)}`;
+}
+
+/** Wochentage ausgeschrieben, etwa als zugänglicher Name eines Wochentag-Chips. */
+export const weekdayNames: Readonly<Record<Weekday, string>> = {
+  montag: 'Montag', dienstag: 'Dienstag', mittwoch: 'Mittwoch', donnerstag: 'Donnerstag', freitag: 'Freitag', samstag: 'Samstag', sonntag: 'Sonntag',
+};
+
+/** Wochentage kurz, etwa auf quadratischen Chips. */
+export const weekdayShortNames: Readonly<Record<Weekday, string>> = {
+  montag: 'Mo', dienstag: 'Di', mittwoch: 'Mi', donnerstag: 'Do', freitag: 'Fr', samstag: 'Sa', sonntag: 'So',
+};
+
+/** Namen der Tagesziel-Bausteine, auf „Heute“ und in „‹Baustein› erfüllt · +1 Energie“. */
+export const bausteinNames: Readonly<Record<BausteinKey, string>> = {
+  ernaehrung_erfasst: 'Ernährung erfasst',
+  im_kalorienbudget: 'Im Kalorienbudget',
+  wasserziel: 'Wasserziel',
+  sporteinheit: 'Sporteinheit',
+  gewogen: 'Gewogen',
 };
 
 /**
@@ -101,6 +126,15 @@ const quickCommandOwners: Record<QuickCommandKey, Owner> = {
 /** Name des Bereichs, der den Handler eines Quick-Commands liefert. */
 export function quickCommandOwnerName(commandKey: QuickCommandKey): string {
   return ownerNames[quickCommandOwners[commandKey]];
+}
+
+/** Monatsnamen, Januar zuerst, etwa für „13. Dezember 2026“ oder „etwa Mai 2027“. */
+export const monthNames = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'] as const;
+
+/** Datum ausgeschrieben, etwa „13. Dezember 2026“. */
+export function longDateText(localDate: LocalDate): string {
+  const [year, month, day] = localDate.split('-').map(Number) as [number, number, number];
+  return `${day}. ${monthNames[month - 1]} ${year}`;
 }
 
 /**

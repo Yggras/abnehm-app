@@ -1,13 +1,14 @@
-import { inArray } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 
 import { EntityId, Instant, LocalDate, Weekday } from '@abnehm/contracts/base';
-import { CreateWeeklyPlanVersion, weeklyPlanDaysOf, WeeklyPlanVersionRecord } from '@abnehm/contracts/plan';
+import { CreateWeeklyPlanVersion, weeklyPlanDaysOf, WeeklyPlanVersionRecord, type WeeklyPlanDays } from '@abnehm/contracts/plan';
 
 import { policies } from '../authorization/authorization.ts';
+import type { DbExecutor } from '../database.ts';
 import { weeklyPlanDay, weeklyPlanVersion } from '../db/schema/index.ts';
 import type { ServerCommand } from '../sync/commands.ts';
 import type { ServerSyncEntity } from '../sync/registry.ts';
-import { planCommandTarget, savePlanVersion } from './plan-versions.ts';
+import { planCommandTarget, requireVersionKey, savePlanVersion } from './plan-versions.ts';
 
 // Wochenplanversion auf dem Server (Spezifikation 1, Abschnitte 4 und 11): eine Zeile samt ihren sieben
 // Wochentagen mit je drei verschiedenen, geordneten Bausteinen. Sie entsteht nur über den Fachbefehl
@@ -47,6 +48,12 @@ export const weeklyPlanVersionEntity: ServerSyncEntity = {
   },
 };
 
+/** Die sieben Tage einer Wochenplanversion, in der Transaktion des Aufrufers; `undefined`, wenn es sie nicht gibt. */
+export async function weeklyPlanDays(tx: DbExecutor, weeklyPlanVersionId: EntityId): Promise<WeeklyPlanDays | undefined> {
+  const days = await tx.select().from(weeklyPlanDay).where(eq(weeklyPlanDay.weeklyPlanVersionId, weeklyPlanVersionId));
+  return days.length === 0 ? undefined : weeklyPlanDaysOf(days);
+}
+
 export const createWeeklyPlanVersionCommand: ServerCommand<CreateWeeklyPlanVersion> = {
   type: 'createWeeklyPlanVersion',
   identity: 'none',
@@ -56,8 +63,9 @@ export const createWeeklyPlanVersionCommand: ServerCommand<CreateWeeklyPlanVersi
   canonicalRequest: (operation) => CreateWeeklyPlanVersion.parse(operation.payload),
   duplicate: () => [],
   async execute(tx, { actor, payload, businessKey, at }) {
+    requireVersionKey('wochenplan', businessKey, payload.validFrom);
     return savePlanVersion(tx, { kind: 'wochenplan', entity: weeklyPlanVersionEntity, personId: actor.personId,
-      validFrom: payload.validFrom, businessKey, at, async write(id, serverVersion) {
+      validFrom: payload.validFrom, at, async write(id, serverVersion) {
         await tx
           .insert(weeklyPlanVersion)
           .values({ id, personId: actor.personId, validFrom: payload.validFrom, createdAt: at, updatedAt: at, serverVersion })

@@ -15,7 +15,7 @@ require('react-native-gesture-handler/jestSetup');
 jest.mock('@shopify/react-native-skia', () => {
   const { View } = require('react-native');
   const nothing = () => null;
-  return { Canvas: View, Circle: nothing, Fill: nothing, Group: nothing, Oval: nothing, Path: nothing };
+  return { Canvas: View, Circle: nothing, Fill: nothing, Group: nothing, Oval: nothing, Path: nothing, PathOp: {}, Skia: { Path: { MakeFromSVGString: nothing, MakeFromOp: nothing } } };
 });
 
 // Mitteilungs-Port (#125): Die Jest-Attrappe von expo-notifications ist unvollständig (etwa
@@ -25,3 +25,18 @@ jest.mock('@shopify/react-native-skia', () => {
 jest.mock('../src/notifications/expo-port', () => ({
   expoNotificationPort: require('../src/test-capabilities/notifications').createFakeNotificationPort({ permission: 'undetermined' }),
 }));
+
+// Health-Plattform des Geräts (#193): HealthKit lädt beim Import ein natives Nitro-Modul, das es in Jest
+// nicht gibt. Tests mit der echten App bekommen deshalb eine Plattform ohne Health; den HealthKit-Adapter
+// prüft `src/health/healthkit.test.ts` mit einer Attrappe des Clients, den Import die Attrappe der Naht.
+jest.mock('../src/health/device-platform', () => ({
+  deviceHealthPlatform: () => require('../src/health/platform').unavailableHealthPlatform('apple_health'),
+}));
+
+// Installationsspeicher (#140): `expo-sqlite/kv-store` braucht das native Modul. Tests mit der echten App
+// bekommen den Speicher im Arbeitsspeicher wie eine frische Installation; das Onboarding-Modul prüft
+// `src/onboarding/onboarding.test.ts` mit dem eigenen Speicher des Testgeräts (`testing/harness.ts`).
+jest.mock('../src/local-db/installation-memory', () => {
+  const memory = require('../src/local-db/testing/installation-memory').createMemoryInstallationMemory();
+  return { installationMemory: () => memory };
+});

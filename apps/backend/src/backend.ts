@@ -1,4 +1,5 @@
 import { createSystemClock, type Clock } from '@abnehm/clock';
+import type { PlanReader } from '@abnehm/contracts/ports';
 
 import { createApp } from './app.ts';
 import { createAuthModule, type AuthSettings } from './auth/auth-module.ts';
@@ -13,26 +14,46 @@ import { createUncoupling } from './coupling/uncoupling.ts';
 import { dailyGoalCommands, dailyGoalCompletionEntity } from './daily-goals/completions.ts';
 import { energyBookingEntity } from './energy/bookings.ts';
 import { buildObjectCommand } from './island/build-object.ts';
+import { challengeSyncEntities, createChallenges } from './island/challenges.ts';
+import { contributeToProjectCommand } from './island/community-projects.ts';
+import { placeObjectCommand, upgradeObjectCommand } from './island/object-commands.ts';
 import { islandSyncEntities } from './island/island-entities.ts';
+import { generateIslandEvents, islandEventCommands } from './island/island-events.ts';
+import { dressMomoCommand } from './island/momo-outfit.ts';
 import { roleChoiceKind } from './island/role-choice.ts';
 import type { Database } from './database.ts';
 import { createJobRegistry } from './jobs/job-registry.ts';
 import { createLogout } from './logout/logout.ts';
 import { nutritionEntryEntity } from './nutrition/entry-entity.ts';
+import { foodFavoriteEntity } from './nutrition/food-favorite-entity.ts';
 import type { MealVisionAnalyzer } from './nutrition/meal-vision.ts';
 import { createMealPhotos } from './nutrition/meal-photos.ts';
+import { createPartnerPhotos } from './nutrition/partner-photos.ts';
+import { encouragementEntity, sendEncouragementCommand, writeBackEncouragementPushStatus } from './notifications/encouragement.ts';
+import type { ExpoPushPort } from './notifications/expo-push.ts';
+import { createPushDelivery } from './notifications/push-delivery.ts';
+import { notificationSettingEntity } from './notifications/notification-setting-entity.ts';
+import { createPushInstallations } from './notifications/push-installations.ts';
 import { ownFoodEntity } from './nutrition/own-food-entity.ts';
+import { nutritionPartnerSummaryProjector } from './nutrition/partner-summary.ts';
 import { createPhotoDrafts } from './nutrition/photo-drafts.ts';
 import { createPhotoStorage } from './nutrition/photo-storage.ts';
 import { partnerProjectionEntities } from './partner-projections/entities.ts';
+import { invalidatingPartnerSummaries } from './partner-projections/invalidations.ts';
 import { createPartnerProjections } from './partner-projections/projections.ts';
+import type { AnyPartnerSummaryProjector, ReaderPort } from './partner-projections/projector.ts';
 import { sharingSyncEntities } from './partner-projections/sharing-entities.ts';
 import { personTimeZoneCommand } from './person/time-zone.ts';
+import { acceptBudgetSuggestionCommand } from './plan/accept-budget-suggestion.ts';
+import { budgetSuggestionEntity } from './plan/budget-suggestion-entity.ts';
+import { dailyGoalEntity, materializeDailyGoalsCommand } from './plan/daily-goals.ts';
 import { createGoalVersionCommand, goalVersionEntity } from './plan/goal-versions.ts';
+import { postgresPlanReader } from './plan/plan-reader.ts';
 import { createWeeklyPlanVersionCommand, weeklyPlanVersionEntity } from './plan/weekly-plan-versions.ts';
 import { createSecurityLog } from './security-log/security-log.ts';
 import { personEntity } from './sync/person-entity.ts';
 import { createSync } from './sync/sync.ts';
+import { trackerPartnerSummaryProjectors } from './trackers/partner-summaries.ts';
 import { sportEntryEntity } from './trackers/sport-entity.ts';
 import { waterEntryEntity } from './trackers/water-entity.ts';
 import { weightEntryEntity } from './trackers/weight-entity.ts';
@@ -55,6 +76,9 @@ export function createBackend({
   syncPullPageSize,
   photoStorageDirectory,
   mealVisionAnalyzer,
+  expoPush,
+  planReader = postgresPlanReader,
+  partnerSummaryProjectors = [nutritionPartnerSummaryProjector(), ...Object.values(trackerPartnerSummaryProjectors({ planReader }))],
 }: {
   database: Database;
   authSettings: AuthSettings;
@@ -66,10 +90,25 @@ export function createBackend({
    * Development-Backend der Fake der Testfähigkeit `fake-fotoanalyse`.
    */
   mealVisionAnalyzer: MealVisionAnalyzer;
+  /**
+   * Expo-Push-Port des Zustellers: produktiv und im Development-Backend der HTTP-Adapter
+   * (`createExpoPushClient`), in Tests der Fake der Testfähigkeit `fake-expo-push`.
+   */
+  expoPush: ExpoPushPort;
   /** Der Server rechnet in UTC; lokale Tage einer Person liest er mit `clock.read(person.timeZone)`. */
   clock?: Clock;
   /** Einträge je Pull-Seite; Tests wählen wenige, um mehrere Seiten zu erzwingen. */
   syncPullPageSize?: number;
+  /**
+   * `PlanReader` von Spezifikation 1 in der Transaktion des Aufrufers, standardmäßig über Postgres. Tests
+   * der Challenge-Anteile (#210) geben den Fake mit hinterlegten Wochenplänen.
+   */
+  planReader?: ReaderPort<PlanReader>;
+  /**
+   * Partner-Projectors der Bereiche, standardmäßig die echten über Postgres. Nur Tests des
+   * Projektionsmechanismus (#106) geben eigene, etwa mit dem `PlanReader`-Fake aus #104.
+   */
+  partnerSummaryProjectors?: readonly AnyPartnerSummaryProjector[];
 }) {
   const securityLog = createSecurityLog({ database, clock });
   const auth = createAuthModule({ database, clock, securityLog, passwordBlocklist: bundledPasswordBlocklist(), settings: authSettings });
@@ -85,53 +124,96 @@ export function createBackend({
   const sharedActions = createSharedActions();
   for (const command of sharedActions.commands) sync.registerCommand(command);
   // Momo, Insel & Challenges (Spezifikation 4): Rollenwahl (#180), deren Annahme das Schlüpfen ist,
-  // die Inselinhalte im Sync (#184) und Bauen (#191).
+  // die Inselinhalte im Sync (#184), Bauen (#191), Aufwerten und Platzieren (#194) sowie Insel-Ereignisse (#202).
   sharedActions.registerKind(roleChoiceKind);
   for (const entity of islandSyncEntities) sync.registerEntity(entity);
   sync.registerCommand(buildObjectCommand);
+  sync.registerCommand(upgradeObjectCommand);
+  sync.registerCommand(placeObjectCommand);
+  // Gemeinschaftsprojekte (#208): Einzahlen samt Projektabschluss im selben Befehl.
+  sync.registerCommand(contributeToProjectCommand);
+  // Insel-Ereignisse (#202): der Ereignisgenerator vor jedem Pull, Ansehen und Abholen.
+  for (const command of islandEventCommands) sync.registerCommand(command);
+  sync.registerPrePullStep('island_events', generateIslandEvents);
+  // Momo ankleiden (#206): Accessoire aus dem gemeinsamen Schrank an- und ablegen, Last-Write-Wins.
+  sync.registerCommand(dressMomoCommand);
   // Entkopplungs-Kern: Spezifikation 4 meldet ihre Beobachter an, Spezifikation 5 ruft ihn aus `requestUncoupling` auf.
   const uncoupling = createUncoupling();
-  // Ziele und Wochenplan (Spezifikation 1): Fassungen nur über ihre Fachbefehle.
+  // Gemeinsame Challenges (#210): Vorschlag, Annahme mit den Anteilen aus dem Wochenplan und der Verfall nach
+  // 48 Stunden vor jedem Pull; beim Entkoppeln enden offene Vorschläge neutral.
+  const challenges = createChallenges({ planReader });
+  for (const entity of challengeSyncEntities) sync.registerEntity(entity);
+  for (const command of challenges.commands) sync.registerCommand(command);
+  sync.registerPrePullStep('challenge_proposals', challenges.expireProposals);
+  uncoupling.registerObserver('challenges', challenges.withdrawOnUncoupling);
+  // Ziele und Wochenplan (Spezifikation 1): Fassungen nur über ihre Fachbefehle; der Budgetvorschlag als
+  // Upsert innerhalb der eigenen Eigentumsgrenze (#150), angenommen nur über seinen Fachbefehl (#151).
   sync.registerEntity(goalVersionEntity);
   sync.registerEntity(weeklyPlanVersionEntity);
+  sync.registerEntity(budgetSuggestionEntity);
   sync.registerCommand(createGoalVersionCommand);
   sync.registerCommand(createWeeklyPlanVersionCommand);
+  sync.registerCommand(acceptBudgetSuggestionCommand);
+  // Tagesziele (#133): nur über `materializeDailyGoals`, je Person und Tag genau drei, unveränderlich.
+  sync.registerEntity(dailyGoalEntity);
+  sync.registerCommand(materializeDailyGoalsCommand);
   sync.registerEntity(dailyGoalCompletionEntity);
   sync.registerEntity(energyBookingEntity);
   for (const command of dailyGoalCommands) sync.registerCommand(command);
-  // Ernährung (Spezifikation 2): Einträge, eigene Lebensmittel, Fotoentwürfe und Mahlzeitenfotos samt Fotoablage.
-  const nutritionEntries = nutritionEntryEntity({ clock });
+  // Ernährung (Spezifikation 2): Einträge, eigene Lebensmittel, Lebensmittelfavoriten, Fotoentwürfe und Mahlzeitenfotos samt Fotoablage.
+  // Jede Annahme eines Eintrags invalidiert die Zusammenfassung `ernaehrung` (#167), auch über `confirmPhotoDraft`,
+  // das seine Einträge über diese Entität schreibt.
+  const nutritionEntries = invalidatingPartnerSummaries('ernaehrung', nutritionEntryEntity({ clock }));
   sync.registerEntity(nutritionEntries);
   sync.registerEntity(ownFoodEntity);
+  sync.registerEntity(foodFavoriteEntity);
   const photoStorage = createPhotoStorage({ directory: photoStorageDirectory });
   const photoDrafts = createPhotoDrafts({ database, clock, analyzer: mealVisionAnalyzer, storage: photoStorage });
-  const mealPhotos = createMealPhotos({ database, storage: photoStorage, entries: nutritionEntries });
+  const mealPhotos = createMealPhotos({ database, clock, storage: photoStorage, entries: nutritionEntries });
   sync.registerEntity(mealPhotos.entity);
   sync.registerCommand(mealPhotos.confirmCommand);
-  // Wasser, Sport und Gewicht (Spezifikation 3).
-  sync.registerEntity(waterEntryEntity);
-  sync.registerEntity(weightEntryEntity);
-  sync.registerEntity(sportEntryEntity);
-  // Partner-Projektionen: Die Bereiche melden ihre Projectors an `partnerProjections` an.
+  // Fotoliste und Bildabruf für den Partner (#165): reine Online-Abläufe, keine Sync-Entität.
+  const partnerPhotos = createPartnerPhotos({ database, clock, storage: photoStorage });
+  // Wasser, Sport und Gewicht (Spezifikation 3); jede Push-Annahme invalidiert die Zusammenfassung ihres Bereichs (#181).
+  sync.registerEntity(invalidatingPartnerSummaries('wasser', waterEntryEntity));
+  sync.registerEntity(invalidatingPartnerSummaries('gewicht', weightEntryEntity));
+  sync.registerEntity(invalidatingPartnerSummaries('sport', sportEntryEntity));
+  // Partner-Projektionen: Die Bereiche melden ihre Projectors an `partnerProjections` an, Spezifikation 2
+  // den für Ernährung (#167), Spezifikation 3 die für Wasser, Sport und Gewicht (#181).
   const partnerProjections = createPartnerProjections({ clock });
+  for (const projector of partnerSummaryProjectors) partnerProjections.registerProjector(projector);
   for (const entity of [...partnerProjectionEntities, ...sharingSyncEntities({ clock, securityLog })]) sync.registerEntity(entity);
   sync.registerPrePullStep('partner_projections', partnerProjections.prePullStep);
+  // Partner & Benachrichtigungen (Spezifikation 5): die Benachrichtigungseinstellung je Person (#132) und Anfeuern (#123).
+  sync.registerEntity(notificationSettingEntity);
+  sync.registerEntity(encouragementEntity);
+  sync.registerCommand(sendEncouragementCommand);
+  // Einladungscodes unter dem Einladungs-Secret; der Seeder des Development-Backends bildet damit die HMACs geseedeter Codes (#120).
+  const inviteCodes = createInviteCodes(invitationSettings.codeSecret);
   const invitations = invitationRoutes({
     database,
     clock,
-    codes: createInviteCodes(invitationSettings.codeSecret),
+    codes: inviteCodes,
     limiter: createInvitationLimiter({ clock }),
     securityLog,
     ipAddressOf: auth.ipAddressOf,
   });
-  // Serverseitige Abmelde-Haken melden die Bereiche hier an, etwa Spezifikation 5 die Push-Deaktivierung.
+  // Serverseitige Abmelde-Haken melden die Bereiche hier an.
   const logout = createLogout({ database, clock, auth, securityLog });
+  // Push-Installation (Spezifikation 5, Abschnitt 9; #139): eigener Endpunkt, das Abmelden deaktiviert sie.
+  const pushInstallations = createPushInstallations({ database, clock });
+  logout.registerHook(pushInstallations.logoutHook);
+  // Push-Zusteller (#142): stellt die Intents aller Bereiche zu; Anfeuern erhält seinen Endstatus zurück.
+  const pushDelivery = createPushDelivery({ database, clock, port: expoPush, sessions: auth.sessions });
+  pushDelivery.onFinalStatus('anfeuern', writeBackEncouragementPushStatus);
   const jobs = createJobRegistry({ clock });
   jobs.register(securityLog.cleanupJob);
   jobs.register(photoDrafts.cleanupJob);
   jobs.register(mealPhotos.storageCleanupJob);
+  jobs.register(mealPhotos.orphanCleanupJob);
+  for (const job of pushDelivery.jobs) jobs.register(job);
   return {
-    app: createApp({ database, clock, auth, authorization, sync, invitations, logout, photoDrafts }),
+    app: createApp({ database, clock, auth, authorization, sync, invitations, logout, photoDrafts, mealPhotos, partnerPhotos, pushInstallations }),
     clock,
     photoStorage,
     securityLog,
@@ -142,7 +224,9 @@ export function createBackend({
     partnerProjections,
     sharedActions,
     uncoupling,
+    inviteCodes,
     jobs,
+    pushDelivery,
   };
 }
 

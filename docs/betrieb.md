@@ -59,8 +59,11 @@ Docker-Stack `abnehm-prod` (compose.prod.yaml)
 ```sh
 scripts/prod-secrets                           # legt Datenbankpasswort, Better-Auth- und Einladungs-Secret an
 scripts/prod-secrets setzen anthropic_api_key  # API-Schlüssel der Fotoanalyse, Eingabe unsichtbar
+scripts/prod-secrets setzen expo_access_token  # nur bei erweiterter Push-Sicherheit von Expo
 scripts/prod-secrets pruefen
 ```
+
+- `expo_access_token` ist optional (#142). `scripts/prod-secrets` legt die Datei leer an, weil Docker Compose jedes genannte Secret einbindet. Leer sendet das Backend ohne Token. Wer in Expo die erweiterte Push-Sicherheit einschaltet, muss das Token setzen. Danach lehnt Expo Anfragen ohne gültiges Token mit `UNAUTHORIZED` ab ([Expo: Additional security](https://docs.expo.dev/push-notifications/sending-notifications/#additional-security)).
 
 - Die Dateien liegen in `~/Library/Application Support/abnehm-app/produktion/secrets/`: Verzeichnis `0700`, Dateien `0600`. Damit stehen sie außerhalb jedes Checkouts, also nicht in Git, im Build-Kontext oder im Image. Docker Compose bindet sie zur Laufzeit unter `/run/secrets/` ein ([Docker Compose Secrets](https://docs.docker.com/compose/how-tos/use-secrets/)). Jeder Dienst erhält nur seine Secrets, Postgres nur das Datenbankpasswort (`test/produktivbetrieb.test.ts`).
 - Das Backend liest Geheimnisse nur aus `*_FILE`-Dateien und nennt in Fehlern nur Variablennamen (`apps/backend/src/config.ts`). Die App enthält keine Secrets.
@@ -118,7 +121,7 @@ Voraussetzungen: Docker Desktop läuft, das Samsung Galaxy A34 und das iPhone SE
 - Testfähigkeiten fehlen im Produktionsbinary. Maestro, On-Device-Suite und Gerätesmoke prüfen deshalb die **E2E-Binaries desselben Commits** (Nutzerentscheidung vom 24.10.2026 in [#114](https://github.com/Yggras/abnehm-app/issues/114)). Das Protokoll hält beide Artefaktarten fest.
 - Protokoll, Logs, E2E-Läufe und Bildschirmfotos liegen unter `~/Library/Logs/abnehm-app/release/<Zeitpunkt>/`. Nur ein vollständiger grüner Lauf auf `origin/main` legt `freigaben/<commit>.md` an, dazu die freigegebenen Image- und Artefakt-IDs.
 - Ohne Terminal (etwa in einer Agenten-Session) bleiben die Bestätigungen offen; der Lauf ist dann nicht grün.
-- Vor dem ersten Geräteschritt wartet der Lauf auf die Gerätesperre ([`entwicklung.md`](entwicklung.md) › „Gerätesperre“) und hält sie bis zum Ende. Hat er sie selbst genommen, gibt er sie danach frei: Simulatoren und Emulatoren fahren herunter, und das E2E-Backend verschwindet samt seiner Freigabe im WLAN.
+- Mit Geräteschritten läuft der ganze Lauf unter der Gerätesperre (`scripts/geraete-slot mit`, [`entwicklung.md`](entwicklung.md) › „Gerätesperre“) und hält sie bis zum Ende, auch über die Handschritte dazwischen. Danach ist sie frei; Simulatoren und Emulatoren laufen weiter, bis ein anderer Worktree die Sperre nimmt. Das E2E-Backend lauscht nach dem iPhone-Schritt wieder nur auf `127.0.0.1` (der Lauf stellt es selbst zurück).
 - Die Release-Sperren gelten damit doppelt: als Tests am Export (`release-sperren`) und an den freigegebenen Artefakten selbst (`backend-image`, `produktion-binaries`). Die Gegenprobe am E2E-Bundle und am Development-Image findet die Marker (geprüft am 04.11.2026).
 - Vor der Freigabe prüft der Schritt `commit-bindung`, dass der Checkout noch derselbe saubere Commit ist und jedes geprüfte Artefakt (Produktions- und E2E-Binaries) aus genau diesem Commit stammt.
 - `--nur <schritt>,…` wiederholt einzelne Schritte zur Fehlersuche und gibt nie frei. `ABNEHM_RELEASE_BELIEBIGER_STAND=1` erlaubt Probeläufe auf anderen Ständen, ebenfalls ohne Freigabe.

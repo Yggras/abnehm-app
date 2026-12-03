@@ -1,6 +1,11 @@
 import { LocalDate } from '@abnehm/contracts/base';
 import type { MomoAppearance } from '@abnehm/contracts/island';
 
+import { areaUnlockAt, sidesOf } from '@abnehm/game-rules/areas';
+import { gameCatalog } from '@abnehm/game-rules/content';
+import { hatching } from '@abnehm/game-rules/hatching';
+
+import { areaCells, islandLayout } from './layout';
 import { islandScene, type IslandSceneInput, type IslandSceneRequest, type SceneItem } from './scene-model';
 import { anna, philipp } from './testing/persons';
 
@@ -23,6 +28,8 @@ const island: IslandSceneInput = {
   fog: [],
   objects: [],
   momo,
+  landmarks: [],
+  scaffold: null,
 };
 
 const request = (overrides: Partial<IslandSceneRequest> = {}): IslandSceneRequest => ({
@@ -142,7 +149,7 @@ describe('Zeichenreihenfolge', () => {
     const items = islandScene(withObjects).items;
 
     expect(ofType(items, 'momo')).toEqual([
-      { layer: 'objekte', type: 'momo', field: 'grundinsel:1:0', at: { x: 32, y: 32 }, appearance: momo },
+      { layer: 'objekte', type: 'momo', field: 'grundinsel:1:0', at: { x: 32, y: 32 }, appearance: momo, from: null },
     ]);
     expect(ofType(items, 'objekt').find((item) => item.id === 'a')).toEqual({
       layer: 'objekte', type: 'objekt', id: 'a', field: 'grundinsel:2:1', at: { x: 32, y: 64 }, art: 'laterne_1', appearing: false,
@@ -192,7 +199,7 @@ describe('Nebel', () => {
     // Feld (0, −1): obere Ecke (32, −16); Feld (1, −1): obere Ecke (64, 0).
     expect(ofType(items, 'nebel')).toEqual([
       {
-        layer: 'nebel', type: 'nebel', area: 'nordstrand', tone: 'surfaceCard', opacity: 0.85,
+        layer: 'nebel', type: 'nebel', area: 'nordstrand', tone: 'surfaceCard', opacity: 0.85, lifting: false,
         cells: [
           [{ x: 32, y: -16 }, { x: 64, y: 0 }, { x: 32, y: 16 }, { x: 0, y: 0 }],
           [{ x: 64, y: 0 }, { x: 96, y: 16 }, { x: 64, y: 32 }, { x: 32, y: 16 }],
@@ -220,6 +227,50 @@ describe('Nebel', () => {
     expect(sides).not.toContain('nordstrand:1:-1 links');
   });
 });
+
+describe('Gebietsfreischaltung (#204)', () => {
+  // Die ausgelieferte Insel: Grundinsel nach dem Schlüpfen, Gebiet 1 (Schilfwiese) bis Level 4 unter Nebel.
+  const hatched = hatching(gameCatalog, { proposerPersonId: anna, proposerRole: 'natur', partnerPersonId: philipp }).fields;
+  const unlocked = areaUnlockAt(gameCatalog, { level: 4, sides: sidesOf(gameCatalog, hatched)! })!;
+  const sceneOf = (fields: typeof hatched, unlockedAreas: readonly string[], transformation: IslandSceneRequest['transformation'] = null) =>
+    islandScene(request({ island: { ...islandLayout(gameCatalog, { fields, unlockedAreas }), objects: [], momo, landmarks: [], scaffold: null }, transformation }));
+
+  test('der Nebel ist weg, sobald ein Gebiet freigeschaltet ist; seine Felder gehören dann ihren Personen', () => {
+    const before = sceneOf(hatched, []);
+    const after = sceneOf([...hatched, ...unlocked.fields], ['schilfwiese']);
+
+    expect(ofType(before.items, 'nebel').map((item) => item.area)).toEqual(['schilfwiese']);
+    expect(before.hitAt(centerOf(before, 'schilfwiese:0:-1'))).toEqual({ type: 'nebel', area: 'schilfwiese' });
+    expect(ofType(after.items, 'nebel')).toEqual([]);
+    expect(after.hitAt(centerOf(after, 'schilfwiese:0:-1'))).toEqual({ type: 'feld', field: 'schilfwiese:0:-1', kind: 'ecke', owner: 'self' });
+    expect(after.hitAt(centerOf(after, 'schilfwiese:15:-1'))).toMatchObject({ owner: 'partner' });
+  });
+
+  test('während der Verwandlung blendet Momo von der alten Form über, und über dem neuen Gebiet liegt Nebel, der abzieht', () => {
+    const from: MomoAppearance = { ...momo, formKey: 'kaulquappe' };
+    const scene = sceneOf([...hatched, ...unlocked.fields], ['schilfwiese'], { from, lifting: areaCells(gameCatalog, ['schilfwiese']) });
+
+    expect(ofType(scene.items, 'momo')).toMatchObject([{ from }]);
+    expect(ofType(scene.items, 'nebel')).toMatchObject([{ area: 'schilfwiese', lifting: true, opacity: 0.85 }]);
+    expect(ofType(scene.items, 'nebel')[0]!.cells).toHaveLength(80);
+    // Der abziehende Nebel sperrt nichts: Ein Tipp trifft schon das Feld.
+    expect(scene.hitAt(centerOf(scene, 'schilfwiese:0:-1'))).toMatchObject({ type: 'feld' });
+    // Die Ansicht schwenkt zur Mitte des Gebiets. Felder (0..15, −5..−1) mit oberer Ecke ((x − y) · 32, (x + y) · 16):
+    // waagrecht von (1 · 32 − 32) = 0 bis (20 · 32 + 32) = 672, senkrecht von −5 · 16 = −80 bis 14 · 16 + 32 = 256.
+    expect(scene.reveal).toEqual({ x: 336, y: 88 });
+  });
+
+  test('ohne Verwandlung steht Momo nur in der aktuellen Form, und die Ansicht bleibt', () => {
+    expect(ofType(sceneOf(hatched, []).items, 'momo')).toMatchObject([{ from: null }]);
+    expect(sceneOf(hatched, []).reveal).toBeNull();
+  });
+});
+
+/** Mitte eines Felds in der Szene, aus seiner Raute. */
+function centerOf(scene: ReturnType<typeof islandScene>, field: string) {
+  const diamond = ofType(scene.items, 'feld').find((item) => item.field === field)!.polygon;
+  return { x: diamond[0]!.x, y: (diamond[0]!.y + diamond[2]!.y) / 2 };
+}
 
 describe('Abend', () => {
   const lantern = { ...island, objects: [
@@ -431,17 +482,17 @@ describe('Treffer-Umkehrung', () => {
     expect(islandScene(request({ zoom: 2 })).hitAt({ x: 64, y: 16 })).toEqual({ type: 'momo' });
   });
 
-  test('Momos Trefferfläche ist mindestens 44 × 44 dp: ein Quadrat um die Figur, deren Mitte 12 dp über der Feldmitte liegt', () => {
+  test('Momos Trefferfläche ist mindestens 44 × 44 dp: ein Rechteck um das Rig, dessen Mitte 19 dp über der Feldmitte liegt (#187)', () => {
     const scene = islandScene(request());
 
-    // Figurmitte (32, 20); das Quadrat reicht von (10, −2) bis (54, 42).
-    expect(scene.hitAt({ x: 10, y: 20 })).toEqual({ type: 'momo' });
-    expect(scene.hitAt({ x: 54, y: 20 })).toEqual({ type: 'momo' });
-    expect(scene.hitAt({ x: 32, y: -2 })).toEqual({ type: 'momo' });
-    expect(scene.hitAt({ x: 32, y: 42 })).toEqual({ type: 'momo' });
-    // Rand von Momos eigenem Feld (1, 0), außerhalb des Quadrats: das Feld, nicht Momo.
+    // Figurmitte (32, 13); das Rechteck reicht von (10, −10) bis (54, 36), bis über Krone und Strohhütchen.
+    expect(scene.hitAt({ x: 10, y: 13 })).toEqual({ type: 'momo' });
+    expect(scene.hitAt({ x: 54, y: 13 })).toEqual({ type: 'momo' });
+    expect(scene.hitAt({ x: 32, y: -10 })).toEqual({ type: 'momo' });
+    expect(scene.hitAt({ x: 32, y: 36 })).toEqual({ type: 'momo' });
+    // Rand von Momos eigenem Feld (1, 0), außerhalb des Rechtecks: das Feld, nicht Momo.
     expect(scene.hitAt({ x: 58, y: 34 })).toMatchObject({ type: 'feld', field: 'grundinsel:1:0' });
-    expect(scene.hitAt({ x: 32, y: 44 })).toMatchObject({ type: 'feld' });
+    expect(scene.hitAt({ x: 32, y: 38 })).toMatchObject({ type: 'feld' });
   });
 
   test('ohne Lichtung gibt es keinen Momo-Treffer', () => {
@@ -455,6 +506,42 @@ describe('Treffer-Umkehrung', () => {
 
     expect(scene.hitAt({ x: -40, y: 16 })).toBeNull();
     expect(scene.hitAt({ x: 32, y: 120 })).toBeNull();
+  });
+});
+
+describe('Gemeinschaftsprojekt (#208)', () => {
+  // Der Bauplatz liegt auf dem Strand-Feld (2, 1); seine Mitte bei Zoom 1 ist (32, 64).
+  const site = 'grundinsel:2:1';
+
+  test.each([
+    ['gestartet', 'geruest_gestartet'],
+    ['gut_unterwegs', 'geruest_gut_unterwegs'],
+    ['fast_geschafft', 'geruest_fast_geschafft'],
+  ] as const)('das Gerüst steht mittig auf dem Bauplatz und wächst mit der Stufe: %s', (stage, art) => {
+    const scene = islandScene(request({ island: { ...island, scaffold: { site, stage } } }));
+
+    expect(ofType(scene.items, 'geruest')).toEqual([{ layer: 'objekte', type: 'geruest', field: site, at: { x: 32, y: 64 }, art }]);
+  });
+
+  test('ein fertiges Wahrzeichen steht mit seiner Größe auf seinem Bauplatz; wie es wächst, zeichnet `landmarkDrawing`', () => {
+    const scene = islandScene(request({ island: { ...island, landmarks: [{ site, art: 'gartenhaeuschen', size: 4 }] } }));
+
+    expect(ofType(scene.items, 'wahrzeichen')).toEqual([{ layer: 'objekte', type: 'wahrzeichen', field: site, at: { x: 32, y: 64 }, art: 'gartenhaeuschen', size: 4 }]);
+  });
+
+  test('beim Ausbau steht das Gerüst um das vorhandene Wahrzeichen, davor gezeichnet; beides zwischen den Objekten nach Zeile + Spalte', () => {
+    const scene = islandScene(request({ island: { ...island, landmarks: [{ site, art: 'gartenhaeuschen', size: 1 }], scaffold: { site, stage: 'gestartet' } } }));
+    const standing = scene.items.filter((item) => item.layer === 'objekte').map((item) => item.type);
+
+    // Momo auf (1, 0) steht weiter hinten als der Bauplatz (2, 1).
+    expect(standing).toEqual(['momo', 'wahrzeichen', 'geruest']);
+  });
+
+  test('ohne Projekt gibt es weder Gerüst noch Wahrzeichen', () => {
+    const scene = islandScene(request());
+
+    expect(ofType(scene.items, 'geruest')).toEqual([]);
+    expect(ofType(scene.items, 'wahrzeichen')).toEqual([]);
   });
 });
 

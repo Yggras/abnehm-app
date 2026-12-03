@@ -1,35 +1,42 @@
-import type { AreaKey } from '@abnehm/contracts/base';
+import { Fragment } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { Button, Card, color, Icon, Notice, size, Skeleton, space, Text, useLargeTextLayout, type IconName } from '../design';
+import { Button, Card, color, Icon, Notice, size, Skeleton, space, Text, useLargeTextLayout } from '../design';
 import { openTarget } from '../navigation';
-import { MomoFigure } from '../shell/MomoFigure';
+import { MomoFigure } from '../momo';
+import { areaIcons } from '../shell/area-icons';
 import { ScreenFrame } from '../shell/ScreenFrame';
-import { usePartner, useWirPartner } from './app-partner';
+import { usePartner, useWirPartner, useWirShared } from './app-partner';
 import { PartnerAvatar } from './PartnerAvatar';
 import { PartnerStage } from './PartnerStage';
 import { partnerActions, type CoupledPartner, type WirPartner } from './partner-view';
 import { areaNames, partnerHeadline, partnerTexts, standText, summaryText, type Spoken } from './texts';
+import type { WirShared } from './wir-shared';
+import { PhotosRow, useTodayPhotos, type TodayPhotos } from './WirPhotos';
+import { Responses, SharedSections } from './WirShared';
 
-// Tab „Wir“ (Spezifikation 5, Abschnitt 2; #121): ohne Kopplung der Leerzustand „Momo wartet im Ei“,
-// gekoppelt die Partnerübersicht und die Anfeuern-Karte. Antwortbedürftige Vorgänge, Challenge,
-// Gemeinschaftsprojekt und „Neu bei euch“ (#124), Fotos von heute (#122) und erhaltene Anfeuerungen
-// samt „Danke“ (#126) ergänzen ihre Tickets. Partnerinhalte tragen die Partnerfarbe und stehen nie neben
-// eigenen Werten.
+// Tab „Wir“ (Spezifikation 5, Abschnitt 2; #121, #124): ohne Kopplung der Leerzustand „Momo wartet im Ei“,
+// gekoppelt antwortbedürftige Vorgänge, Partnerübersicht, Anfeuern-Karte, Challenge, Gemeinschaftsprojekt und
+// „Neu bei euch“. „Fotos von heute“ (#122) steht beim Bereich Ernährung; erhaltene Anfeuerungen samt „Danke“
+// (#126) ergänzt ihr Ticket.
+// Partnerinhalte tragen die Partnerfarbe und stehen nie neben eigenen Werten.
 
-const areaIcons: Readonly<Record<AreaKey, IconName>> = { ernaehrung: 'plate', wasser: 'drop', sport: 'sport', gewicht: 'scale' };
 
 export function WirScreen() {
   const partner = usePartner();
   const state = useWirPartner(partner);
+  const shared = useWirShared(partner);
+  const photos = useTodayPhotos(partner?.photos ?? null, state.type === 'coupled' && state.online);
+  // Pull-to-Refresh startet den Sync und lädt „Fotos von heute“ neu (Spezifikation 5, Abschnitt 2).
+  const refresh = partner === null ? undefined : () => Promise.all([partner.refresh(), photos.reload()]);
   return (
-    <ScreenFrame title={partnerTexts.title} presentation="tab" onRefresh={partner?.refresh}>
-      <WirContent state={state} />
+    <ScreenFrame title={partnerTexts.title} presentation="tab" onRefresh={refresh}>
+      <WirContent state={state} shared={shared} photos={photos} />
     </ScreenFrame>
   );
 }
 
-function WirContent({ state }: { state: WirPartner }) {
+function WirContent({ state, shared, photos }: { state: WirPartner; shared: WirShared; photos: TodayPhotos }) {
   switch (state.type) {
     case 'loading':
       return (
@@ -41,7 +48,7 @@ function WirContent({ state }: { state: WirPartner }) {
     case 'solo':
       return <Solo />;
     case 'coupled':
-      return <Coupled partner={state} />;
+      return <Coupled partner={state} shared={shared} photos={photos} />;
   }
 }
 
@@ -64,12 +71,17 @@ function Solo() {
   );
 }
 
-function Coupled({ partner }: { partner: Readonly<{ type: 'coupled' } & CoupledPartner> }) {
+/**
+ * Feste Reihenfolge nach Spezifikation 5, Abschnitt 2: antwortbedürftige Vorgänge, Partnerübersicht (mit dem
+ * neutralen Offline-Hinweis darüber), Anfeuern, Challenge, Gemeinschaftsprojekt, „Neu bei euch“.
+ */
+function Coupled({ partner, shared, photos }: { partner: Readonly<{ type: 'coupled' } & CoupledPartner>; shared: WirShared; photos: TodayPhotos }) {
   const stand = partner.age === null ? null : standText(partner.age, partner.stale);
   return (
     <>
+      <Responses shared={shared} partnerName={partner.displayName} />
       {partner.stale ? <Notice tone="neutral" icon="offline" text={stand?.shown ?? partnerTexts.offline} /> : null}
-      <Overview partner={partner} stand={stand} />
+      <Overview partner={partner} stand={stand} photos={photos} />
       <Card>
         <View testID="wir-anfeuern" style={styles.group}>
           <Text variant="headline" accessibilityRole="header">
@@ -79,16 +91,23 @@ function Coupled({ partner }: { partner: Readonly<{ type: 'coupled' } & CoupledP
           <Button label={partnerTexts.encourage} onPress={() => openTarget(partnerActions.encourage.target)} />
         </View>
       </Card>
+      <SharedSections shared={shared} />
     </>
   );
 }
 
-/** Partnerübersicht: Avatar, Name, grober Tageszielstand und je freigegebenem Bereich eine Zeile. */
-function Overview({ partner, stand }: { partner: CoupledPartner; stand: Spoken | null }) {
+/**
+ * Partnerübersicht: Avatar, Name, grober Tageszielstand und je freigegebenem Bereich eine Zeile. „Fotos von heute“
+ * steht beim Bereich Ernährung, also direkt nach dessen Zeile oder, ohne Ernährungsfreigabe, an ihrer Stelle.
+ */
+function Overview({ partner, stand, photos }: { partner: CoupledPartner; stand: Spoken | null; photos: TodayPhotos }) {
   const singleColumn = useLargeTextLayout();
   const name = partner.displayName;
   const stage = partner.dailyGoal?.stage ?? null;
   const spokenStand = stand === null ? '' : `, ${stand.spoken}`;
+  const nutritionIndex = partner.summaries.findIndex((summary) => summary.type === 'ernaehrung');
+  const photosRow = <PhotosRow today={photos} name={name} />;
+  const withoutNutrition = nutritionIndex === -1;
   return (
     <Card>
       <View testID="wir-partneruebersicht" style={styles.group}>
@@ -99,27 +118,31 @@ function Overview({ partner, stand }: { partner: CoupledPartner; stand: Spoken |
             {stage === null ? null : <PartnerStage stage={stage} />}
           </View>
         </View>
-        {partner.summaries.map((summary) => {
+        {/* Ohne Ernährungsfreigabe stehen die Fotos an der Stelle der Ernährungszeile, vor allen Bereichen. */}
+        {withoutNutrition ? photosRow : null}
+        {partner.summaries.map((summary, index) => {
           const value = summaryText(summary);
           const area = areaNames[summary.type];
           return (
-            <View
-              key={summary.type}
-              testID={`wir-bereich-${summary.type}`}
-              accessible
-              accessibilityLabel={`${name}, ${area}: ${value.spoken}${spokenStand}`}
-              style={[styles.row, singleColumn && styles.stacked]}
-            >
-              <View style={styles.rowLabel}>
-                <Icon name={areaIcons[summary.type]} tone="partner" />
-                <Text variant="label" tone="inkMuted">
-                  {area}
+            <Fragment key={summary.type}>
+              <View
+                testID={`wir-bereich-${summary.type}`}
+                accessible
+                accessibilityLabel={`${name}, ${area}: ${value.spoken}${spokenStand}`}
+                style={[styles.row, singleColumn && styles.stacked]}
+              >
+                <View style={styles.rowLabel}>
+                  <Icon name={areaIcons[summary.type]} tone="partner" />
+                  <Text variant="label" tone="inkMuted">
+                    {area}
+                  </Text>
+                </View>
+                <Text style={!singleColumn && styles.value}>
+                  {value.shown}
                 </Text>
               </View>
-              <Text style={!singleColumn && styles.value}>
-                {value.shown}
-              </Text>
-            </View>
+              {index === nutritionIndex ? photosRow : null}
+            </Fragment>
           );
         })}
         {stand !== null && !partner.stale ? (

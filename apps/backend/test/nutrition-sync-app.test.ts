@@ -5,7 +5,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { createTestClock } from '@abnehm/clock/testing';
 import { EntityId, Instant, LocalDate, TimeZone } from '@abnehm/contracts/base';
-import type { NutritionSnapshot } from '@abnehm/contracts/nutrition';
 
 import {
   createDailyGoalPersistence,
@@ -25,7 +24,9 @@ import { changeLog, mealPhoto, nutritionEntry, person } from '../src/db/schema/i
 import { createTestBackend, testBaseUrl, type TestBackend } from './support/app.ts';
 import { defaultPassword, newDevice, signIn, type Device } from './support/auth-client.ts';
 import { personWithSession } from './support/authorization.ts';
+import { oats } from './support/nutrition.ts';
 import { push, upsertOp } from './support/sync.ts';
+import { withoutNetwork } from '../../mobile/src/nutrition/testing/without-network.ts';
 
 // Nachweis für #155: Der Ernährungseintrag ist in der Entitäts-Registry beider Seiten angemeldet. Ein
 // Eintrag aus dem App-Modul „Ernährung“ geht über die echte Hono-App nach Postgres und kommt per Pull
@@ -40,20 +41,6 @@ const cleanups: (() => void)[] = [];
 afterEach(() => {
   for (const cleanup of cleanups.splice(0)) cleanup();
 });
-
-/** Hafer Flocken aus dem BLS 4.0 (C133000), Werte je 100 g wie im Asset. */
-const oats: NutritionSnapshot = {
-  name: 'Hafer Flocken',
-  baseUnit: 'g',
-  referenceAmount: 100_000,
-  milliKcal: 348_000,
-  proteinMg: 13_220,
-  carbsMg: 53_300,
-  fatMg: 6_650,
-  portions: [],
-  source: 'bls',
-  attribution: 'Max Rubner-Institut (2025): Bundeslebensmittelschlüssel (BLS), Version 4.0',
-};
 
 /** 60 g Hafer Flocken zum Frühstück: 348 kcal je 100 g × 0,6 = 208,8 kcal. */
 const payload = {
@@ -96,7 +83,7 @@ async function phone(backend: TestBackend, accountId: string, device: Device) {
     },
   });
   const engine = createSyncEngine({ database, registry, transport, clock, installationId: newId(), onCanonicalChanges: persistence.onCanonicalChanges });
-  const nutrition = createNutrition({ database, clock, writer, persistence, newId });
+  const nutrition = createNutrition({ ...withoutNetwork, database, clock, writer, persistence, newId });
   return {
     nutrition,
     sync: () => engine.sync(),

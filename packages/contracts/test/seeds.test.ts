@@ -7,15 +7,17 @@ import {
   seedDays,
   seedIds,
   seedImageKeys,
+  seedInviteCodes,
   seedManifests,
   seedPassword,
   type SeedPart,
 } from '../seeds/index.ts';
-import { soloParts } from '../seeds/solo.ts';
-import { AreaKey, LocalDate, ServerVersion } from '../src/base.ts';
+import { soloBarcodeProdukte, soloParts } from '../seeds/solo.ts';
+import { AreaKey, EntityId, LocalDate, ServerVersion } from '../src/base.ts';
 import { DailyGoalSnapshot } from '../src/daily-goals.ts';
 import { EnergyBooking } from '../src/energy.ts';
-import { PartnerSummaryEnvelope, partnerSummaryPeriodOf, revocationNoticeId } from '../src/partner.ts';
+import { foodFavoriteId, ownFoodBarcodeId } from '../src/nutrition.ts';
+import { EncouragementKey, PartnerSummaryEnvelope, partnerSummaryPeriodOf, revocationNoticeId } from '../src/partner.ts';
 import { CreateGoalVersion } from '../src/plan.ts';
 import { countedWaterMl, dayWeights, isWeighDay, showsTrend, trackerStatus, weekMinutes, weightChange, weightForecast, weightTrend } from '../src/tracker-rules.ts';
 
@@ -26,6 +28,23 @@ import { countedWaterMl, dayWeights, isWeighDay, showsTrend, trackerStatus, week
 
 const solo = seedManifests.solo;
 const philipp = seedIds.person.philipp;
+/** Der Lebensmittelfavorit „Bircher-Müsli, selbst gemacht“ in `solo` (#158), ID aus Person und Referenz. */
+const bircherFavorite = foodFavoriteId(EntityId.parse(philipp), { type: 'eigen', key: EntityId.parse(seedIds.ownFood.philippBircher) });
+/** Die Korrektur des gescannten Skyrs in `solo` (#160), ID aus Person und Barcode. */
+const skyrCorrection = ownFoodBarcodeId(EntityId.parse(philipp), soloBarcodeProdukte.skyr);
+
+const orNull = (value: unknown) => (value === null || value === undefined ? null : String(value));
+
+/** Was die Sport-Zählregel von einer Seed-Zeile braucht, samt Ausblendung und Ersetzung (#181). */
+const sportFacts = (row: Record<string, unknown>) => ({
+  id: String(row.id), origin: String(row.origin), durationMinutes: Number(row.duration_minutes), localDate: String(row.local_date),
+  deletedAt: orNull(row.deleted_at), hiddenAt: orNull(row.hidden_at), replacedByEntryId: orNull(row.replaced_by_entry_id), reactivatedAt: orNull(row.reactivated_at),
+});
+
+/** Was die Gewichtsregeln von einer Seed-Zeile brauchen. */
+const weightFacts = (row: Record<string, unknown>) => ({
+  weightG: Number(row.weight_g), measuredAt: String(row.measured_at), localDate: String(row.local_date), deletedAt: orNull(row.deleted_at), hiddenAt: orNull(row.hidden_at),
+});
 
 describe('Seed-Manifest', () => {
   it('enthält feste Uhr, Zone, lokale Tage, Katalogversion, Konten, Installationen, Ausgangs- und Sollzustand', () => {
@@ -57,17 +76,52 @@ describe('Seed-Manifest', () => {
       expect.objectContaining({ entity_type: 'person', entity_id: philipp, owner_person_id: philipp, operation: 'upsert' }),
       expect.objectContaining({ entity_type: 'goal_version', entity_id: seedIds.goalVersion.philipp, owner_person_id: philipp, operation: 'upsert' }),
       expect.objectContaining({ entity_type: 'weekly_plan_version', entity_id: seedIds.weeklyPlanVersion.philipp, owner_person_id: philipp, operation: 'upsert' }),
+      ...seedIds.dailyGoal.philippHeute.map((id) =>
+        expect.objectContaining({ entity_type: 'daily_goal', entity_id: id, owner_person_id: philipp, operation: 'upsert' })),
       ...seedIds.waterEntry.philippHeute.slice(0, 2).map((id) =>
         expect.objectContaining({ entity_type: 'water_entry', entity_id: id, owner_person_id: philipp, operation: 'upsert' })),
       ...[seedIds.sportEntry.philippVorgestern, seedIds.sportEntry.philippGestern].map((id) =>
         expect.objectContaining({ entity_type: 'sport_entry', entity_id: id, owner_person_id: philipp, operation: 'upsert' })),
       ...[seedIds.weightEntry.philippVorgestern, seedIds.weightEntry.philippGestern].map((id) =>
         expect.objectContaining({ entity_type: 'weight_entry', entity_id: id, owner_person_id: philipp, operation: 'upsert' })),
-      ...seedIds.nutritionEntry.philippFruehstueck.map((id) =>
+      ...[...seedIds.nutritionEntry.philippFruehstueck, ...seedIds.nutritionEntry.philippVortag].map((id) =>
         expect.objectContaining({ entity_type: 'nutrition_entry', entity_id: id, owner_person_id: philipp, operation: 'upsert' })),
       ...[seedIds.ownFood.philippBircher, seedIds.ownFood.philippApfel].map((id) =>
         expect.objectContaining({ entity_type: 'own_food', entity_id: id, owner_person_id: philipp, operation: 'upsert' })),
+      expect.objectContaining({ entity_type: 'food_favorite', entity_id: bircherFavorite, owner_person_id: philipp, operation: 'upsert' }),
+      ...[seedIds.nutritionEntry.philippZuletztFenster.innerhalb, seedIds.nutritionEntry.philippZuletztFenster.ausserhalb].map((id) =>
+        expect.objectContaining({ entity_type: 'nutrition_entry', entity_id: id, owner_person_id: philipp, operation: 'upsert' })),
+      ...seedIds.sportEntry.philippVorwoche.map((id) =>
+        expect.objectContaining({ entity_type: 'sport_entry', entity_id: id, owner_person_id: philipp, operation: 'upsert' })),
+      expect.objectContaining({ entity_type: 'own_food', entity_id: skyrCorrection, owner_person_id: philipp, operation: 'upsert' }),
     ]);
+  });
+
+  it('enthält einen Lebensmittelfavoriten und Frühstücke in und vor dem 30-Tage-Fenster von „Zuletzt verwendet“ (#158)', () => {
+    const rows = solo.initial.devices['philipp-iphone']!.rows;
+
+    expect(rows.food_favorite).toEqual([
+      expect.objectContaining({ id: bircherFavorite, food_ref_type: 'eigen', food_ref_key: seedIds.ownFood.philippBircher, removed_at: null, deleted_at: null }),
+    ]);
+    expect(solo.initial.server.food_favorite).toEqual(rows.food_favorite);
+    const window = rows.nutrition_entry!.filter((row) => String(row.local_date) < seedDays.zielstart).map(({ local_date, meal, food_ref_key }) => ({ local_date, meal, food_ref_key }));
+    // Heute ist der 14.10.: Das Fenster beginnt am 15.09.
+    expect(window).toEqual([
+      { local_date: '2026-09-15', meal: 'fruehstueck', food_ref_key: 'C514300' },
+      { local_date: '2026-09-14', meal: 'fruehstueck', food_ref_key: 'D701700' },
+    ]);
+  });
+
+  it('enthält Ernährungseinträge am Vortag ohne Abendessen und ohne Mahlzeitenfoto (#156)', () => {
+    const yesterday = solo.initial.devices['philipp-iphone']!.rows.nutrition_entry!.filter((row) => row.local_date === seedDays.gestern);
+
+    expect(yesterday.map(({ id, meal, meal_photo_id }) => ({ id, meal, meal_photo_id }))).toEqual([
+      { id: seedIds.nutritionEntry.philippVortag[0], meal: 'fruehstueck', meal_photo_id: null },
+      { id: seedIds.nutritionEntry.philippVortag[1], meal: 'mittagessen', meal_photo_id: null },
+      { id: seedIds.nutritionEntry.philippVortag[2], meal: 'snacks', meal_photo_id: null },
+    ]);
+    // 219,6 + 124 + 79 kcal: unter der Untergrenze von 1.882 kcal, „Im Kalorienbudget“ von gestern bliebe offen.
+    expect(yesterday.reduce((sum, row) => sum + Number(row.total_milli_kcal), 0)).toBe(422_600);
   });
 
   it('enthält ein eigenes Lebensmittel mit Portionsumrechnung und eine Korrektur eines BLS-Lebensmittels (#157)', () => {
@@ -76,8 +130,25 @@ describe('Seed-Manifest', () => {
     expect(ownFoods).toEqual([
       expect.objectContaining({ id: seedIds.ownFood.philippBircher, portions: [{ unit: 'portion', label: '1 Glas', baseAmount: 250_000 }], origin_type: null }),
       expect.objectContaining({ id: seedIds.ownFood.philippApfel, name: 'Apfel roh', origin_type: 'bls', origin_key: 'F110100' }),
+      expect.objectContaining({ id: skyrCorrection }),
     ]);
     expect(solo.initial.server.own_food).toEqual(ownFoods);
+  });
+
+  it('enthält gescannte Produkte: eine Barcode-Korrektur mit deterministischer ID und den lokalen OFF-Cache nur auf dem Gerät (#160)', () => {
+    const device = solo.initial.devices['philipp-iphone']!.rows;
+    expect(device.own_food).toContainEqual(
+      expect.objectContaining({ id: skyrCorrection, name: 'Skyr Natur', origin_type: 'off', origin_key: soloBarcodeProdukte.skyr }),
+    );
+    expect(device.off_cache).toEqual([
+      expect.objectContaining({ barcode: soloBarcodeProdukte.haferdrink, base_unit: 'ml', milli_kcal_per_100: 59_000 }),
+      expect.objectContaining({ barcode: soloBarcodeProdukte.skyr, milli_kcal_per_100: 66_000 }),
+      // Unvollständig: ohne kcal, älter als 30 Tage.
+      expect.objectContaining({ barcode: soloBarcodeProdukte.knaeckebrot, milli_kcal_per_100: null, fetched_at: '2026-09-01T10:00:00.000Z' }),
+    ]);
+    // Nie synchronisiert: Der Server kennt den Cache nicht, das Änderungsprotokoll nennt ihn nicht.
+    expect(solo.initial.server.off_cache).toBeUndefined();
+    expect(solo.initial.server.change_log?.some((entry) => entry.entity_type === 'off_cache')).toBe(false);
   });
 
   describe('Gewicht (#175)', () => {
@@ -91,13 +162,16 @@ describe('Seed-Manifest', () => {
       return [day?.baustein_1, day?.baustein_2, day?.baustein_3].map(String);
     };
 
-    it.each(['solo', 'gekoppelt'] as const)('%s: Philipp hat Gewichtseinträge ohne Importe, heute (Mittwoch) ist sein Wiegetag noch offen', (scenario) => {
+    it.each(['solo', 'gekoppelt'] as const)('%s: Philipp hat Gewichtseinträge bis gestern, heute (Mittwoch) ist sein Wiegetag noch offen', (scenario) => {
       const days = dayWeights(weighings(scenario));
 
       expect(days.length).toBeGreaterThan(0);
       expect(days.at(-1)!.localDate < seedDays.heute).toBe(true);
       expect(isWeighDay(planDay(scenario, 'mittwoch'))).toBe(true);
-      expect((seedManifests[scenario].initial.server.weight_entry ?? []).every((row) => row.origin === 'manuell')).toBe(true);
+    });
+
+    it('solo: Philipps Gewichtseinträge sind ohne Importe; den Waagenimport gibt es nur in den Partner-Szenarien (#181)', () => {
+      expect((solo.initial.server.weight_entry ?? []).every((row) => row.origin === 'manuell')).toBe(true);
     });
 
     it('solo-ohne-wiegetag: Der Wochenplan hat keinen Wiegetag, sonst gleicht das Szenario solo', () => {
@@ -188,11 +262,10 @@ describe('Seed-Manifest', () => {
     ['solo-sport-ueber-ziel', 170, 'ueber_ziel'],
   ] as const)('%s: %s Wochenminuten aus manuellen Einheiten über die Woche, Mini-Tracker %s', (scenario, minutes, status) => {
     const { server, devices } = seedManifests[scenario].initial;
-    const rows = server.sport_entry ?? [];
-    const entries = rows.map((row) => ({
-      id: String(row.id), origin: String(row.origin), durationMinutes: Number(row.duration_minutes), localDate: String(row.local_date),
-      deletedAt: null, hiddenAt: null, replacedByEntryId: null, reactivatedAt: null,
-    }));
+    const all = server.sport_entry ?? [];
+    // Die Vorwoche (#174) zählt nicht zu dieser Woche; sie steht in allen Varianten gleich.
+    const rows = all.filter((row) => String(row.local_date) >= seedDays.vorgestern);
+    const entries = all.map(sportFacts);
     const target = Number(server.goal_version?.[0]?.weekly_sport_target_minutes);
 
     expect(target).toBe(150);
@@ -201,13 +274,28 @@ describe('Seed-Manifest', () => {
     expect(rows.every((row) => row.origin === 'manuell')).toBe(true);
     // Über die Woche: Montag und Dienstag, heute noch keine Einheit, damit die Sporteinheit von heute offen bleibt.
     expect([...new Set(rows.map((row) => row.local_date))].sort()).toEqual([seedDays.vorgestern, seedDays.gestern]);
-    expect(devices['philipp-iphone']!.rows.sport_entry).toEqual(rows);
+    expect(devices['philipp-iphone']!.rows.sport_entry).toEqual(all);
     // Nur die Sportwoche unterscheidet die Varianten von solo.
     const tablesBesideSport = (all: Record<string, unknown>) => Object.fromEntries(Object.entries(all).filter(([table]) => !['sport_entry', 'change_log', 'sync_clock'].includes(table)));
     expect(Object.keys(tablesBesideSport(server)).sort()).toEqual(Object.keys(tablesBesideSport(solo.initial.server)).sort());
     // Die Serverversionen verschieben sich mit den zusätzlichen Einheiten; die Zeilen selbst bleiben gleich.
     const unversioned = (rows: readonly Record<string, unknown>[] = []) => rows.map((row) => ({ ...row, server_version: undefined }));
     for (const table of ['water_entry', 'weight_entry', 'goal_version', 'daily_goal']) expect(unversioned(server[table])).toEqual(unversioned(solo.initial.server[table]));
+  });
+
+  it('solo und seine Varianten: Vorwoche mit 80 Minuten und einem Tag mit zwei Einheiten (#174)', () => {
+    for (const scenario of ['solo', 'solo-sport-erreicht', 'solo-wasser-leer'] as const) {
+      const rows = seedManifests[scenario].initial.server.sport_entry ?? [];
+      const entries = rows.map(sportFacts);
+      const previous = rows.filter((row) => String(row.local_date) < seedDays.vorgestern);
+
+      expect(weekMinutes(entries, '2026-10-08')).toBe(80);
+      expect(previous.map((row) => [row.local_date, row.activity_type])).toEqual([
+        ['2026-10-05', 'laufen'],
+        ['2026-10-08', 'krafttraining'],
+        ['2026-10-08', 'yoga_dehnen'],
+      ]);
+    }
   });
 
   it('solo: fertige Person ohne Kopplung und ohne Insel, mit Zielen, Wochenplan, drei Tageszielen und eigenen Daten', () => {
@@ -225,7 +313,8 @@ describe('Seed-Manifest', () => {
     for (const table of ['water_entry', 'sport_entry', 'weight_entry']) expect(server[table]?.length).toBeGreaterThan(0);
     // Das iPhone spiegelt alle eigenen Zeilen.
     const device = solo.initial.devices['philipp-iphone']!.rows;
-    expect(Object.keys(device).sort()).toEqual(Object.keys(server).filter((table) => !['change_log', 'sync_clock'].includes(table)).sort());
+    // Dazu kommt der nur lokale OFF-Cache (#160).
+    expect(Object.keys(device).sort()).toEqual([...Object.keys(server).filter((table) => !['change_log', 'sync_clock'].includes(table)), 'off_cache'].sort());
   });
 
   it('lässt nur synthetische .test-Konten zu', () => {
@@ -260,6 +349,25 @@ describe('Seed-Manifest', () => {
     const step = { type: 'tagesziele_auswerten', installation: 'philipp-ipad', localDates: [seedDays.heute], cause: 'app_oeffnung', operationIds: [first!.operationId] };
     expect(SeedManifest.safeParse({ ...zwei, steps: [step] }).error?.issues.map(({ message }) => message)).toEqual([
       `Operations-ID doppelt: ${first!.operationId}`,
+    ]);
+  });
+
+  it('Einladungen (#120): Klartext-Code in `inviteCodes`, nie der HMAC in der Zeile', () => {
+    const manifest = seedManifests['einladung-nach-entkopplung'];
+    const id = seedIds.invitation.annasEinladung;
+    const messages = (changed: object) => SeedManifest.safeParse({ ...manifest, ...changed }).error?.issues.map(({ message }) => message);
+    const [row] = manifest.initial.server.invitation!;
+    const withHmac = { ...manifest.initial, server: { ...manifest.initial.server, invitation: [{ ...row, code_hmac: 'abc' }] } };
+
+    expect(manifest.extensions?.inviteCodes).toEqual({ version: 1, codes: [{ invitationId: id, code: seedInviteCodes.annasEinladung }] });
+    expect(messages({ extensions: { ...manifest.extensions, inviteCodes: undefined } })).toEqual([
+      `initial: Einladung ${id} ohne Code in \`inviteCodes\``,
+      `target: Einladung ${id} ohne Code in \`inviteCodes\``,
+    ]);
+    expect(messages({ initial: withHmac })).toEqual([`initial: Einladung ${id} nennt ihren HMAC; der Seeder bildet ihn aus \`inviteCodes\``]);
+    const stray = { invitationId: seedIds.sharedAction.dekoGeschenk, code: '123456' };
+    expect(messages({ extensions: { ...manifest.extensions, inviteCodes: { version: 1, codes: [...manifest.extensions!.inviteCodes!.codes, stray] } } })).toEqual([
+      `Einladungscode ${stray.invitationId}: Einladung fehlt im Ausgangszustand`,
     ]);
   });
 });
@@ -404,6 +512,15 @@ describe('Szenario gekoppelt', () => {
     expect(gekoppelt.target).toEqual(gekoppelt.initial);
   });
 
+  it('Philipp hat Anna heute dreimal angefeuert; beide Geräte haben die Anfeuerungen (#123)', () => {
+    const sent = server.encouragement ?? [];
+    expect(sent.map((row) => [row.id, row.sender_person_id, row.recipient_person_id, row.local_date, row.push_status])).toEqual(
+      seedIds.encouragement.philippHeute.map((id) => [id, philipp, anna, seedDays.heute, 'zugestellt']),
+    );
+    expect(EncouragementKey.array().parse(sent.map((row) => row.message_key))).toHaveLength(3);
+    for (const device of Object.values(gekoppelt.initial.devices)) expect(device.rows.encouragement).toEqual(sent);
+  });
+
   it('fertiges Onboarding, Ziel- und Wochenplanversionen und je drei Tagesziele von heute', () => {
     const today = (row: { local_date?: unknown }) => row.local_date === seedDays.heute;
     expect(server.person?.map(({ display_name, onboarding_status }) => [display_name, onboarding_status])).toEqual([
@@ -481,6 +598,60 @@ describe('Szenario gekoppelt', () => {
     expect(byId('partner_daily_goal_status', seedIds.partnerDailyGoalStatus.anna)).toMatchObject({ recipient_person_id: philipp, stage: 'fast_geschafft' });
   });
 
+  it('Tracker-Daten aus Spezifikation 3, Abschnitt 9 (#181): Importe, Ersetzung und Ausblendung entstehen als Daten', () => {
+    const own = (table: string, personId: string) => (server[table] ?? []).filter((row) => row.person_id === personId);
+    const sport = (personId: string) => own('sport_entry', personId);
+
+    // Philipp (Apple Health): Montag manuell 30 min, Dienstag ein Import (45 min) samt der davon ersetzten
+    // manuellen Einheit, heute ein ausgeblendeter Import und sein Krafttraining.
+    const philippSport = sport(philipp);
+    const ids = seedIds.sportEntry.philippPartner;
+    expect(byId('sport_entry', ids.montag)).toMatchObject({ origin: 'manuell', local_date: seedDays.vorgestern, duration_minutes: 30 });
+    expect(byId('sport_entry', ids.dienstagImport)).toMatchObject({ origin: 'apple_health', local_date: seedDays.gestern, duration_minutes: 45, hidden_at: null });
+    expect(byId('sport_entry', ids.dienstagErsetzt)).toMatchObject({ origin: 'manuell', local_date: seedDays.gestern, replaced_by_entry_id: ids.dienstagImport, reactivated_at: null });
+    expect(byId('sport_entry', ids.heuteAusgeblendet)).toMatchObject({ origin: 'apple_health', local_date: seedDays.heute, hidden_at: expect.any(String) });
+    expect(weekMinutes(philippSport.map(sportFacts), seedDays.heute)).toBe(105);
+
+    // Gewicht über 30 Tage mit Lücken, einem Tag mit zwei Messungen und einem importierten Waagenwert; heute ist Wiegetag und offen.
+    const philippWeights = own('weight_entry', philipp);
+    const days = [...new Set(philippWeights.map((row) => String(row.local_date)))].sort();
+    expect([days[0], days.at(-1)]).toEqual(['2026-09-15', seedDays.gestern]);
+    expect(days.length).toBeLessThan(30);
+    expect(philippWeights.filter((row) => row.local_date === '2026-09-24')).toHaveLength(2);
+    expect(philippWeights.filter((row) => row.origin === 'apple_health')).toHaveLength(1);
+    expect(days).not.toContain(seedDays.heute);
+    const wednesday = server.weekly_plan_day?.find((row) => row.weekly_plan_version_id === seedIds.weeklyPlanVersion.philipp && row.weekday === 'mittwoch');
+    expect(isWeighDay([wednesday?.baustein_1, wednesday?.baustein_2, wednesday?.baustein_3].map(String))).toBe(true);
+
+    // Anna (Health Connect): Wasser über dem Ziel, Sportwoche erreicht, sinkender Trend.
+    const annaGoal = byId('goal_version', seedIds.goalVersion.anna)!;
+    const annaWater = countedWaterMl(own('water_entry', anna).map((row) => ({ amountMl: Number(row.amount_ml), localDate: String(row.local_date), deletedAt: null })), seedDays.heute);
+    expect(trackerStatus(annaWater, Number(annaGoal.water_target_ml))).toBe('ueber_ziel');
+    const annaMinutes = weekMinutes(sport(anna).map(sportFacts), seedDays.heute);
+    expect(annaMinutes).toBeGreaterThanOrEqual(Number(annaGoal.weekly_sport_target_minutes));
+    expect(sport(anna).filter((row) => row.origin === 'health_connect')).toHaveLength(2);
+    expect(weightChange(weightTrend(dayWeights(own('weight_entry', anna).map(weightFacts))), seedDays.heute).direction).toBe('sinkend');
+  });
+
+  it('die Zusammenfassungen folgen aus den Tracker-Daten nach den Tracker-Regeln (#181)', () => {
+    const content = (ownerId: string, area: string) => server.partner_summary?.find((row) => row.owner_person_id === ownerId && row.area === area)?.content;
+    for (const personId of [philipp, anna]) {
+      const goal = (server.goal_version ?? []).find((row) => row.person_id === personId)!;
+      const water = countedWaterMl(
+        (server.water_entry ?? []).filter((row) => row.person_id === personId).map((row) => ({ amountMl: Number(row.amount_ml), localDate: String(row.local_date), deletedAt: null })),
+        seedDays.heute,
+      );
+      expect(content(personId, 'wasser')).toEqual({ progressPercent: Math.min(100, Math.round((100 * water) / Number(goal.water_target_ml))) });
+      expect(content(personId, 'sport')).toEqual({
+        countedMinutes: weekMinutes((server.sport_entry ?? []).filter((row) => row.person_id === personId).map(sportFacts), seedDays.heute),
+        weeklyTargetMinutes: Number(goal.weekly_sport_target_minutes),
+      });
+      expect(content(personId, 'gewicht')).toEqual(
+        weightChange(weightTrend(dayWeights((server.weight_entry ?? []).filter((row) => row.person_id === personId).map(weightFacts))), seedDays.heute),
+      );
+    }
+  });
+
   it('kein Gerät erhält fremde Gesundheits-Rohdaten, Freigaben oder Fotos des Partners', () => {
     const ownerColumns = ['person_id', 'owner_person_id', 'recipient_person_id'];
     for (const [key, own] of [['philipp-iphone', philipp], ['anna-android', anna]] as const) {
@@ -488,7 +659,8 @@ describe('Szenario gekoppelt', () => {
       for (const [table, tableRows] of Object.entries(rows)) {
         // Kopplungsinhalte mit Personenspalte: Mitglieder, Inselfelder und Inselobjekte sehen beide
         // (Spezifikation 4, Abschnitt 7: Felder und Objekte des Partners sind sichtbar, nur nicht bebaubar; #184, #191).
-        if (['coupling_member', 'island_field', 'island_object', 'partner_summary', 'partner_daily_goal_status'].includes(table)) continue;
+        // Anfeuerungen lesen beide aktiven Mitglieder (Spezifikation 5, Abschnitt 11; #123).
+        if (['coupling_member', 'island_field', 'island_object', 'partner_summary', 'partner_daily_goal_status', 'encouragement'].includes(table)) continue;
         for (const row of tableRows) {
           for (const column of ownerColumns) if (column in row) expect(row[column], `${key}: ${table}.${column}`).toBe(own);
         }
@@ -509,13 +681,29 @@ describe('Szenario gekoppelt', () => {
           imageKey: seedImageKeys.mealPhoto.philippHeute },
         { id: seedIds.mealPhoto.annaHeute, account: 'anna', nutritionEntryId: seedIds.nutritionEntry.annaMittag, visibleTo: ['philipp'],
           imageKey: seedImageKeys.mealPhoto.annaHeute },
+        // Seit #164: Philipps einzeln vom Teilen ausgenommenes Foto und sein verwaistes Foto sieht nur er.
+        { id: seedIds.mealPhoto.philippNichtGeteilt, account: 'philipp', nutritionEntryId: seedIds.nutritionEntry.philippNichtGeteilt, visibleTo: [],
+          imageKey: seedImageKeys.mealPhoto.philippNichtGeteilt },
+        { id: seedIds.mealPhoto.philippVerwaist, account: 'philipp', nutritionEntryId: seedIds.nutritionEntry.philippVerwaist, visibleTo: [],
+          imageKey: seedImageKeys.mealPhoto.philippVerwaist },
       ],
       expiredDrafts: [{ id: seedIds.photoDraft.philippAbgelaufen, account: 'philipp', imageKey: seedImageKeys.photoDraft.philippAbgelaufen }],
     });
-    for (const photo of server.meal_photo ?? []) expect(photo).toMatchObject({ shared_with_partner: true, deleted_at: null });
+    const sharing = Object.fromEntries((server.meal_photo ?? []).map((photo) => [photo.id, photo.shared_with_partner]));
+    expect(sharing).toEqual({
+      [seedIds.mealPhoto.philippHeute]: true,
+      [seedIds.mealPhoto.annaHeute]: true,
+      [seedIds.mealPhoto.philippNichtGeteilt]: false,
+      [seedIds.mealPhoto.philippVerwaist]: true,
+    });
+    for (const photo of server.meal_photo ?? []) expect(photo).toMatchObject({ deleted_at: null });
+    // Das verwaiste Foto: Sein einziger Eintrag ist seit gestern gelöscht, länger als 24 Stunden vor der Uhr des Seeds.
+    const orphanEntries = (server.nutrition_entry ?? []).filter((entry) => entry.meal_photo_id === seedIds.mealPhoto.philippVerwaist);
+    expect(orphanEntries.map((entry) => entry.deleted_at)).toEqual(['2026-10-13T10:45:00.000Z']);
+    expect(Date.parse(seedClock.instant) - Date.parse(String(orphanEntries[0]!.deleted_at))).toBeGreaterThan(24 * 60 * 60_000);
     // Die Fotos stehen seit #162 im Änderungsprotokoll und auf dem Gerät ihres Eigentümers; der Entwurf nur auf dem Server.
     expect(server.change_log?.filter((entry) => entry.entity_type === 'meal_photo').map((entry) => entry.entity_id).sort()).toEqual(
-      [seedIds.mealPhoto.philippHeute, seedIds.mealPhoto.annaHeute].sort(),
+      [seedIds.mealPhoto.philippHeute, seedIds.mealPhoto.annaHeute, seedIds.mealPhoto.philippNichtGeteilt, seedIds.mealPhoto.philippVerwaist].sort(),
     );
     expect(server.photo_draft).toEqual([expect.objectContaining({ id: seedIds.photoDraft.philippAbgelaufen, person_id: seedIds.person.philipp })]);
     expect(server.photo_draft?.[0]).not.toHaveProperty('server_version');
@@ -675,6 +863,104 @@ describe('Spielverlauf der Partner-Szenarien (#191)', () => {
       expect(device.outbox).toEqual([]);
       expect(balanceOf(device.rows.energy_booking, philipp)).toBe(-1);
       expect(device.rows.island_object).toHaveLength(28);
+    }
+  });
+
+  it('feldkonflikt: je Gerät eine offene Platzierung auf dasselbe Feld; danach liegt die zuerst platzierte Laterne im Lager', () => {
+    const manifest = seedManifests.feldkonflikt;
+    const [first, second] = [seedIds.islandObject(1), seedIds.islandObject(2)];
+    const fieldOf = (rows: readonly Record<string, unknown>[] | undefined, id: string) => rows?.find((row) => row.id === id)?.field_id;
+    const iphone = manifest.initial.devices['philipp-iphone']!;
+    const ipad = manifest.initial.devices['philipp-ipad']!;
+    expect(iphone.outbox.map(({ type }) => type)).toEqual(['placeObject']);
+    expect(ipad.outbox.map(({ type }) => type)).toEqual(['placeObject']);
+    // Offline steht auf jedem Gerät die eigene Laterne auf dem Feld.
+    expect(fieldOf(iphone.rows.island_object, first)).toBe(fieldOf(ipad.rows.island_object, second));
+
+    const { server, devices } = manifest.target;
+    const field = fieldOf(ipad.rows.island_object, second);
+    expect(fieldOf(server.island_object, first)).toBeNull();
+    expect(fieldOf(server.island_object, second)).toBe(field);
+    expect(server.processed_operation?.map(({ outcome }) => outcome)).toEqual(['applied', 'applied']);
+    // Keine Energie geht verloren: Platzieren ist kostenlos.
+    expect(balanceOf(server.energy_booking, philipp)).toBe(23);
+    for (const device of Object.values(devices)) {
+      expect(device.outbox).toEqual([]);
+      expect(fieldOf(device.rows.island_object, first)).toBeNull();
+      expect(fieldOf(device.rows.island_object, second)).toBe(field);
+    }
+  });
+
+  it('ereignisse-voll: Philipp hat 4 offene Besuche und bekommt keinen neuen, Anna einen; ihren Stand sieht Philipps Gerät nicht (#202)', () => {
+    const manifest = seedManifests['ereignisse-voll'];
+    const visits = (rows: readonly Record<string, unknown>[] | undefined) => (rows ?? []).filter((row) => row.type === 'besuch');
+    const open = (rows: readonly Record<string, unknown>[] | undefined, personId: string) =>
+      visits(rows).filter((row) => row.responsible_person_id === personId && row.status === 'offen');
+    expect(open(manifest.initial.server.island_event, philipp)).toHaveLength(4);
+    expect(open(manifest.initial.server.island_event, anna)).toHaveLength(1);
+    expect(visits(manifest.initial.server.island_event).some((row) => String(row.occasion_key).startsWith('tag:2026-10-14:'))).toBe(false);
+
+    const { server, devices } = manifest.target;
+    const today = visits(server.island_event).filter((row) => String(row.occasion_key).startsWith('tag:2026-10-14:'));
+    expect(today).toEqual([expect.objectContaining({ occasion_key: 'tag:2026-10-14:1', responsible_person_id: anna, status: 'offen' })]);
+    expect(open(server.island_event, philipp)).toHaveLength(4);
+    const iphone = devices['philipp-iphone']!;
+    expect(visits(iphone.rows.island_event).map((row) => row.id)).toContain(today[0]!.id);
+    expect((iphone.rows.island_event_state ?? []).every((row) => row.person_id === philipp)).toBe(true);
+    expect(iphone.rows.island_event_state).toHaveLength(4);
+  });
+
+  it('levelaufstieg-ausstehend: Annas drei Offline-Bauten heben die Insel auf Level 4; danach haben beide Geräte Level 4 und das Ereignis (#200)', () => {
+    const manifest = seedManifests['levelaufstieg-ausstehend'];
+    const levelEvents = (rows: readonly Record<string, unknown>[] | undefined) => (rows ?? []).filter((row) => row.type === 'levelaufstieg');
+    const android = manifest.initial.devices['anna-android']!;
+    expect(android.outbox.map(({ type }) => type)).toEqual(Array(3).fill('buildObject'));
+    expect(progressOf(manifest.initial.server.island_progress)).toMatchObject({ level: 3 });
+    expect(levelEvents(manifest.initial.server.island_event)).toEqual([]);
+    expect(manifest.initial.server.notification_intent ?? []).toEqual([]);
+
+    const { server, devices } = manifest.target;
+    expect(progressOf(server.island_progress)).toMatchObject({ level: 4 });
+    const islandId = seedIds.island.philippAnna;
+    expect(levelEvents(server.island_event)).toEqual([expect.objectContaining({ occasion_key: `level:${islandId}:4`, status: 'abgeschlossen' })]);
+    expect((server.notification_intent ?? []).map((row) => [row.recipient_person_id, row.payload])).toEqual(
+      expect.arrayContaining([[philipp, { level: 4 }], [anna, { level: 4 }]]),
+    );
+    // Level 4 ist ein Formlevel: dazu je ein `gebiet`-Push an beide (#204).
+    expect((server.notification_intent ?? []).map((row) => [row.type, row.recipient_person_id]).sort()).toEqual(
+      [['gebiet', anna], ['gebiet', philipp], ['levelaufstieg', anna], ['levelaufstieg', philipp]].sort(),
+    );
+    expect(server.processed_operation?.map(({ outcome, person_id }) => [outcome, person_id])).toEqual(Array(3).fill(['applied', anna]));
+    for (const device of Object.values(devices)) {
+      expect(device.outbox).toEqual([]);
+      expect(progressOf(device.rows.island_progress)).toMatchObject({ level: 4 });
+      expect(levelEvents(device.rows.island_event)).toHaveLength(1);
+    }
+  });
+
+  it('levelaufstieg-ausstehend und formwechsel: Mit Level 4 kommen Schilfwiese, Entdeckung und je Gerät nur der eigene Ereignisstand (#204)', () => {
+    const { server, devices } = seedManifests['levelaufstieg-ausstehend'].target;
+    expect(server.area_unlock).toEqual([expect.objectContaining({ area_key: 'schilfwiese', level: 4 })]);
+    expect((server.island_field ?? []).filter((row) => String(row.field_key).startsWith('schilfwiese:'))).toHaveLength(80);
+    const discovery = (server.island_event ?? []).filter((row) => row.type === 'entdeckung');
+    expect(discovery).toEqual([expect.objectContaining({ occasion_key: `gebiet:${seedIds.island.philippAnna}:schilfwiese`, status: 'erfuellbar' })]);
+    expect(server.island_event_state?.filter((row) => row.island_event_id === discovery[0]!.id)).toHaveLength(2);
+    for (const [key, person] of [['philipp-iphone', philipp], ['anna-android', anna]] as const) {
+      const states = (devices[key]!.rows.island_event_state ?? []).filter((row) => row.island_event_id === discovery[0]!.id);
+      expect(states.map((row) => row.person_id)).toEqual([person]);
+    }
+
+    const formwechsel = seedManifests.formwechsel;
+    expect(formwechsel.target).toEqual(formwechsel.initial);
+    for (const device of Object.values(formwechsel.initial.devices)) {
+      expect(device.rows.device_state).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ key: 'momo_levelfeier', value: { islandId: seedIds.island.philippAnna, level: 4 } }),
+          expect.objectContaining({ key: 'momo_verwandlung', value: { islandId: seedIds.island.philippAnna, level: 3 } }),
+          // „So wächst Momo“ ist gesehen; sonst läge die Erklärung über der Verwandlung.
+          expect.objectContaining({ key: 'momo_so_waechst_momo' }),
+        ]),
+      );
     }
   });
 });

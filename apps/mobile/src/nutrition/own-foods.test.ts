@@ -23,6 +23,7 @@ import {
 } from '.';
 import { checkAmountInput } from './amount-input';
 import { openTestCatalog } from './testing/test-catalog';
+import { withoutNetwork } from './testing/without-network';
 
 // Nachweis für #157: eigene Lebensmittel im App-Modul „Ernährung“ (Spezifikation 2, Abschnitte 2–4)
 // gegen eine echte SQLite-Datei mit denselben Migrationen wie die App, den BLS-Testkatalog und die
@@ -84,14 +85,14 @@ async function setup() {
   const newId = () => EntityId.parse(randomUUID());
   const writer = createSyncWriter({ registry: createSyncRegistry([nutritionEntryEntity, ownFoodEntity]), clock, newId });
   const reports: LocalDate[][] = [];
-  const nutrition = createNutrition({
+  const nutrition = createNutrition({ ...withoutNetwork,
     database,
     clock,
     writer,
     newId,
     persistence: { reevaluateDailyGoals: (_tx, _personId, localDates) => void reports.push([...localDates]) },
   });
-  const search = nutrition.foodSearch(catalog.database);
+  const search = nutrition.foodSearch(catalog.database, 'fruehstueck');
   return {
     database,
     catalog: catalog.database,
@@ -250,7 +251,7 @@ describe('Suche über eigene Lebensmittel', () => {
     const { nutrition, catalog } = await setup();
     nutrition.saveOwnFood(null, { ...muesli, name: 'Eistee', baseUnit: 'ml', referenceAmount: 250, milliKcal: 70_000, proteinMg: 0, carbsMg: 17_500, fatMg: 0, portions: [] });
 
-    const result = nutrition.foodSearch(catalog).search('Eistee');
+    const result = nutrition.foodSearch(catalog, 'fruehstueck').search('Eistee');
 
     expect(result).toEqual({ type: 'treffer', hits: [expect.objectContaining({ mark: 'eigen', kcalPer100: 28 })] });
   });

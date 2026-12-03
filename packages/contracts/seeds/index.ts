@@ -1,10 +1,26 @@
+import { budgetvorschlagManifests } from './budgetvorschlag.ts';
+import { challengePasstNichtManifest, challengeVerfallenManifest, challengeVorgeschlagenManifest } from './challenges.ts';
+import { einladungNachEntkopplungManifest } from './einladung-nach-entkopplung.ts';
 import { frischesKontoManifest } from './frisches-konto.ts';
 import { gekoppeltManifest } from './gekoppelt.ts';
 import type { SeedManifest, SeedScenarioKey } from './manifest.ts';
 import { nachEntkopplungManifest } from './nach-entkopplung.ts';
+import { momoSchrankManifest } from './momo-schrank.ts';
+import { projektAbschlussManifest } from './projekte.ts';
+import { onboardingManifests } from './onboarding.ts';
 import { randzustandManifests } from './randzustaende.ts';
+import { ernaehrungRandzustandManifests } from './randzustaende-ernaehrung.ts';
 import { soloManifests } from './solo.ts';
-import { doppelausgabeManifest, haelfteVollManifest, rollenwahlOffenManifest, soloEnergieManifest } from './spiel.ts';
+import {
+  doppelausgabeManifest,
+  ereignisseVollManifest,
+  feldkonfliktManifest,
+  formwechselManifest,
+  haelfteVollManifest,
+  levelaufstiegAusstehendManifest,
+  rollenwahlOffenManifest,
+  soloEnergieManifest,
+} from './spiel.ts';
 import { syncSzenarioManifests } from './sync-szenarien.ts';
 import { tageszielManifests } from './tagesziele.ts';
 import { veralteterPartnerstandManifest } from './veralteter-partnerstand.ts';
@@ -33,9 +49,10 @@ export {
   type SeedValue,
 } from './manifest.ts';
 export { canonicalJson, canonicalRows, dependencyOrder, withoutDerivedColumns } from './canonical.ts';
-export { buildSeedState, changedOnServer, pulledBy, type SeedArea, type SeedDevicePlan, type SeedEntity, type SeedPart } from './build.ts';
+export { buildSeedState, changedOnServer, pulledBy, withDeviceState, withLocalRows, type SeedArea, type SeedDevicePlan, type SeedEntity, type SeedPart } from './build.ts';
 export { gekoppeltParts, vorDemSchluepfenParts } from './gekoppelt.ts';
-export { seedAccounts, seedClock, seedDays, seedIds, seedImageKeys, seedInstallations, seedPassword } from './ids.ts';
+export { seedAccounts, seedClock, seedDays, seedIds, seedImageKeys, seedInstallations, seedInviteCodes, seedPassword } from './ids.ts';
+export { budgetvorschlagBudget, budgetvorschlagReadings } from './budgetvorschlag.ts';
 export { ServerClockRequest, serverClockRoutePath } from './server-clock.ts';
 export { uncoupledState, uncouplingRequestOf, type SeedUncouplingRequest } from './nach-entkopplung.ts';
 
@@ -47,10 +64,23 @@ export const seedManifests: Readonly<Record<SeedScenarioKey, SeedManifest>> = {
   frisches_konto: frischesKontoManifest,
   'solo-energie': soloEnergieManifest,
   'rollenwahl-offen': rollenwahlOffenManifest,
+  'einladung-nach-entkopplung': einladungNachEntkopplungManifest,
   'haelfte-voll': haelfteVollManifest,
   doppelausgabe: doppelausgabeManifest,
+  feldkonflikt: feldkonfliktManifest,
+  'ereignisse-voll': ereignisseVollManifest,
+  'levelaufstieg-ausstehend': levelaufstiegAusstehendManifest,
+  formwechsel: formwechselManifest,
+  'challenge-vorgeschlagen': challengeVorgeschlagenManifest,
+  'challenge-verfallen': challengeVerfallenManifest,
+  'challenge-passt-nicht': challengePasstNichtManifest,
+  'projekt-abschluss': projektAbschlussManifest,
+  'momo-schrank': momoSchrankManifest,
   ...randzustandManifests,
+  ...ernaehrungRandzustandManifests,
   veralteter_partnerstand: veralteterPartnerstandManifest,
   ...syncSzenarioManifests,
   ...tageszielManifests,
+  ...budgetvorschlagManifests,
+  ...onboardingManifests,
 };

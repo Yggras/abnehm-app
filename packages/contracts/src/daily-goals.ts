@@ -44,6 +44,14 @@ export type DailyGoalSnapshot = z.infer<typeof DailyGoalSnapshot>;
 export const DailyGoalState = z.enum(['offen', 'teilweise', 'erfuellt', 'tagesende']);
 export type DailyGoalState = z.infer<typeof DailyGoalState>;
 
+/**
+ * Ob sich der Baustein erst nach Ablauf des Kalendertags entscheidet; das gilt nur für „Im
+ * Kalorienbudget“. Seine Gutschrift und der Bonus an solchen Tagen sind Tagesende-Gutschriften (CONTEXT.md).
+ */
+export function decidedAtDayEnd(baustein: BausteinKey): boolean {
+  return baustein === 'im_kalorienbudget';
+}
+
 /** Fortschritt je Baustein (Feld `type`), zusammen mit der Schwelle aus dem Snapshot. */
 export const DailyGoalProgress = z.discriminatedUnion('type', [
   z.strictObject({
@@ -131,6 +139,18 @@ export function dailyGoalsKey(personId: EntityId, localDate: LocalDate): string 
   return `tagesziele:${personId}:${localDate}`;
 }
 
+/**
+ * Person und Tag aus dem Schlüssel von `materializeDailyGoals`; `null` für jeden anderen Schlüssel. Die
+ * Person darin ist nur ein Anspruch, den die Autorisierung gegen die Sitzung prüft (#133).
+ */
+export function dailyGoalsOfKey(key: string): { personId: EntityId; localDate: LocalDate } | null {
+  const [prefix, person, day, ...rest] = key.split(':');
+  if (prefix !== 'tagesziele' || rest.length > 0) return null;
+  const personId = EntityId.safeParse(person);
+  const localDate = LocalDate.safeParse(day);
+  return personId.success && localDate.success ? { personId: personId.data, localDate: localDate.data } : null;
+}
+
 const completionNamespace = 'a3c1f0e2-5b7d-4e9a-8c6f-1d2e3f4a5b60';
 
 /** Deterministische ID der Tageszielerfüllung: Zwei Geräte erzeugen dieselbe Erfüllung mit derselben ID. */
@@ -176,7 +196,7 @@ export const DailyGoalEvaluated = z
   .refine(stateMatchesProgress, stateRule)
   .refine(
     (evaluation) =>
-      evaluation.completion.type === 'nie' || evaluation.progress.type !== 'im_kalorienbudget' || evaluation.dayClosed,
+      evaluation.completion.type === 'nie' || !decidedAtDayEnd(evaluation.progress.type) || evaluation.dayClosed,
     { message: 'Erfüllung vor dem Tagesende', path: ['completion'] },
   );
 export type DailyGoalEvaluated = z.infer<typeof DailyGoalEvaluated>;
