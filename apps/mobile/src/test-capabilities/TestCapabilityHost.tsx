@@ -64,6 +64,7 @@ function statusNotice(status: TestStatus) {
     // Ohne Hinweis, damit Bildschirmfotos des Scanners, der Fotoerfassung und ihrer Folgezustände nichts verdeckt (#160, #163).
     case 'produkt_gestellt':
     case 'foto_hinterlegt':
+    case 'logbox_aus':
       return null;
     case 'ungueltig':
       return <Notice tone="problem" cause="ungueltige_eingabe" text={`Ungültiger Link „${status.capability}“ der Testfähigkeiten. Parameter stehen in docs/entwicklung.md.`} />;

@@ -5,6 +5,7 @@ import type { DeviceSuitePhase, DeviceSuiteReport } from './device-suite/suite';
 import type { HealthConnectOutcome } from '../health';
 import type { FaultController, FaultPlan } from './faults';
 import type { TestPhotos } from './test-photo';
+import type { TestLogBox } from './logbox';
 import type { TestFoodProducts, TestFoodProductMode } from './food-products';
 import type { TestHealth } from './health';
 import type { TestHealthScenario } from './health-scenarios';
@@ -37,6 +38,8 @@ export type TestStatus =
   | Readonly<{ type: 'produkt_gestellt'; mode: TestFoodProductMode | null; scan: string | null }>
   /** Das Testfoto liegt für die nächste Kamera bereit (#163). */
   | Readonly<{ type: 'foto_hinterlegt' }>
+  /** Die LogBox ist bis zum Neustart ausgeblendet (#354). */
+  | Readonly<{ type: 'logbox_aus' }>
   | Readonly<{ type: 'ungueltig'; capability: TestLinkPath }>;
 
 export type SeedHandler = (run: SeedRun) => Promise<SeedOutcome>;
@@ -54,6 +57,8 @@ export type TestInboxOptions = {
   foodProducts: Pick<TestFoodProducts, 'apply'>;
   /** Testfoto der KI-Fotoerfassung (#163). */
   photos: Pick<TestPhotos, 'apply'>;
+  /** LogBox des Development Builds (#354). */
+  logBox: TestLogBox;
 };
 
 export type TestInbox = {
@@ -64,7 +69,7 @@ export type TestInbox = {
   subscribe(listener: () => void): () => void;
 };
 
-export function createTestInbox({ faults, clock, notifications, deviceSuite, health, foodProducts, photos }: TestInboxOptions): TestInbox {
+export function createTestInbox({ faults, clock, notifications, deviceSuite, health, foodProducts, photos, logBox }: TestInboxOptions): TestInbox {
   let current: TestStatus = { type: 'ruhe' };
   const listeners = new Set<() => void>();
   const queue: SeedRun[] = [];
@@ -141,6 +146,9 @@ export function createTestInbox({ faults, clock, notifications, deviceSuite, hea
         case 'foto':
           photos.apply();
           return setStatus({ type: 'foto_hinterlegt' });
+        case 'logbox':
+          logBox.silence();
+          return setStatus({ type: 'logbox_aus' });
         case 'seed':
           queue.push({ scenario: link.scenario, installation: link.installation, target: link.target });
           void drain();

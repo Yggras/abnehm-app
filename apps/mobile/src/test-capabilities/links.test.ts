@@ -22,6 +22,7 @@ function inboxWith(options: Partial<TestInboxOptions> = {}) {
     health: { apply: () => Promise.resolve(null) },
     foodProducts: { apply: () => undefined },
     photos: { apply: () => undefined },
+    logBox: { silence: () => undefined },
     ...options,
   });
 }
@@ -63,6 +64,23 @@ describe('Link `foto` (#163)', () => {
     inbox.receive({ type: 'foto' });
     expect(applied).toBe(1);
     expect(inbox.status()).toEqual({ type: 'foto_hinterlegt' });
+  });
+});
+
+describe('Link `logbox` (#354)', () => {
+  it('blendet die LogBox aus; andere Parameter sind ungültig', () => {
+    expect(parseTestLink('abnehmapp-dev://logbox?anzeige=aus')).toEqual({ type: 'logbox' });
+    for (const link of ['abnehmapp-dev://logbox', 'abnehmapp-dev://logbox?anzeige=an', 'abnehmapp-dev://logbox?anzeige=aus&x=1']) {
+      expect(parseTestLink(link)).toEqual({ type: 'ungueltig', capability: 'logbox' });
+    }
+  });
+
+  it('der Eingang blendet die LogBox aus und meldet den Stand', () => {
+    let silenced = 0;
+    const inbox = inboxWith({ logBox: { silence: () => void (silenced += 1) } });
+    inbox.receive({ type: 'logbox' });
+    expect(silenced).toBe(1);
+    expect(inbox.status()).toEqual({ type: 'logbox_aus' });
   });
 });
 

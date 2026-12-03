@@ -13,8 +13,43 @@
 # auf `screen-scroll`, die Inhaltsfläche jedes Bildschirmrahmens (`ScreenFrame` und `OnboardingFrame`,
 # `screenScrollId` in src/shell/ScreenFrame.tsx). So trägt sie auch der erste Bildschirm einer frischen
 # App, seit #138 der Willkommensschritt des Onboardings, und der Anmeldeschritt (#276).
+#
+# Dev-Modus (`scripts/e2e-run --dev`, #354): Im Development Build steht nach `launchApp` mit `clearState`
+# der Dev-Launcher statt der App. Ist ${DEV_BUNDLER_URL} gesetzt, lädt der Teilablauf deshalb zuerst das
+# Bundle von Metro, mit dem Linkformat ab SDK 58 und den Parametern, die Expo für E2E-Tests empfiehlt (ohne
+# Onboarding, Werkzeugknopf und Dev-Menü; https://docs.expo.dev/develop/development-builds/development-workflows/).
 appId: ${APP_ID}
 ---
+- runFlow:
+    when:
+      true: ${DEV_BUNDLER_URL != ''}
+    commands:
+      # Erst wenn der Launcher steht, kommt der Link an; vorher ging er im Android-Emulator verloren
+      # (beobachtet am 03.12.2026, #354; dieselbe Ursache wie beim Warten auf `screen-scroll` unten).
+      - extendedWaitUntil:
+          visible: "Development Build"
+          timeout: 30000
+          optional: true
+      - openLink: ${SCHEME}://?__expo_url=${DEV_BUNDLER_URL}&__expo_disable_onboarding=1&__expo_disable_fab=1&__expo_disable_auto_launch=1
+      - runFlow:
+          when:
+            platform: iOS
+          commands:
+            - extendedWaitUntil:
+                visible: "Öffnen|Open"
+                timeout: 5000
+                optional: true
+            - tapOn:
+                text: "Öffnen|Open"
+                optional: true
+      # Das erste Bundle nach dem Start von Metro brauchte 25 s (iPhone-18-Pro-Simulator, 03.12.2026, #354).
+      - extendedWaitUntil:
+          visible:
+            id: screen-scroll
+          timeout: 120000
+      # LogBox-Meldungen verdeckten im Android-Emulator die Tab-Leiste (03.12.2026, #354); im E2E-Build gibt
+      # es keine LogBox.
+      - openLink: ${SCHEME}://logbox?anzeige=aus
 - extendedWaitUntil:
     visible:
       id: screen-scroll

@@ -4,6 +4,7 @@
 #   scripts/e2e-run ios --build              # vorher das E2E-Binary neu bauen
 #   scripts/e2e-run android --ablauf geraetetest
 #   scripts/e2e-run android --geraet <adb-serial> --ablauf geraetetest   # echtes Gerät per Kabel
+#   scripts/e2e-run ios --dev --ablauf schrank   # Einschleifen: Development Build mit Metro, ohne Build (#354)
 #
 # Abläufe (apps/mobile/e2e/): sync-offline (E2E), geraetesmoke (Shell), geraetetest (On-Device-Suite),
 # mitteilungen-erlauben (Erklär-Bildschirm → Systemdialog, nur Android), benachrichtigungen-neustart, anfeuern, koppeln.
@@ -13,13 +14,17 @@
 # wenn ein anderer Worktree sie nimmt, weil jeder Worktree eigene Secrets hat (scripts/dev-secrets). Jeder Lauf
 # schreibt Protokoll, Bildschirmfotos, JUnit-Bericht und die Artefakt-IDs der getesteten Binaries nach
 # ~/Library/Logs/abnehm-app/e2e/<Zeitpunkt>/; die Zusammenfassung steht in zusammenfassung.txt.
+#
+# --dev nutzt statt E2E-Binary und E2E-Stack den installierten Development Build, Metro (`npm start`) und das
+# Development-Backend (`npm run backend`) dieses Worktrees. JS-Änderungen wirken so im nächsten Lauf ohne
+# Neubau. Den Nachweis im Pull Request liefert weiter ein Lauf gegen das E2E-Binary.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 mobile="$repo_root/apps/mobile"
 
 usage() {
-  sed -n '2,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
+  sed -n '2,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
   exit 2
 }
 
@@ -28,11 +33,13 @@ platforms=(ios android)
 if [[ "${1:-}" == "ios" || "${1:-}" == "android" ]]; then platforms=("$1"); shift
 elif [[ "${1:-}" == "alle" ]]; then shift; fi
 build=false
+dev=false
 flows=(sync-offline geraetesmoke geraetetest schluepfen mitteilungen-erlauben benachrichtigungen-neustart anfeuern koppeln)
 device=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --build) build=true ;;
+    --dev) dev=true ;;
     --ablauf) flows=("${2:?--ablauf braucht einen Namen}"); shift ;;
     --geraet) device="${2:?--geraet braucht eine Geräte-ID}"; shift ;;
     *) usage ;;
@@ -40,6 +47,61 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 for flow in "${flows[@]}"; do [[ -f "$mobile/e2e/$flow.yaml" ]] || { echo "Unbekannter Ablauf: $flow" >&2; exit 2; }; done
+
+# Development Build ---------------------------------------------------------------------------------
+# Kennung und Schema der Variante `development` (apps/mobile/app.config.ts, variantIdentity).
+dev_app_id="de.yggras.abnehmapp.dev"
+dev_scheme="abnehmapp-dev"
+metro_port="${RCT_METRO_PORT:-8081}"
+dev_backend_port="${BACKEND_PORT:-8787}"
+
+# Prüft vor der Gerätesperre, was der Dev-Modus ohne Gerät braucht; so wartet und räumt kein Lauf, der
+# ohnehin scheitern würde.
+check_dev_prerequisites() {
+  if [[ "$build" == true || -n "$device" ]]; then
+    echo "--dev läuft ohne Build und nur auf Simulator bzw. Emulator; --build und --geraet gehen nicht zusammen damit." >&2
+    exit 2
+  fi
+  # Nur teilablaeufe/link.yaml lädt im Development Build das Bundle von Metro (#354).
+  local flow
+  for flow in "${flows[@]}"; do
+    if ! grep -q 'teilablaeufe/link.yaml' "$mobile/e2e/$flow.yaml"; then
+      echo "--dev braucht Abläufe, die über teilablaeufe/link.yaml starten; $flow tut das nicht. Wähle einen mit --ablauf." >&2
+      exit 2
+    fi
+  done
+  if [[ "$(curl -s --max-time 5 "http://localhost:$metro_port/status" || true)" != "packager-status:running" ]]; then
+    echo "Metro läuft nicht auf Port $metro_port. Starte es in diesem Worktree: npm start --workspace @abnehm/mobile" >&2
+    exit 1
+  fi
+  # Metro eines anderen Worktrees lieferte dessen Code aus; der Lauf prüfte dann den falschen Stand.
+  local metro_pid metro_cwd
+  metro_pid="$(lsof -nP -iTCP:"$metro_port" -sTCP:LISTEN -t 2>/dev/null | head -1 || true)"
+  metro_cwd="$( [[ -n "$metro_pid" ]] && lsof -a -p "$metro_pid" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p' || true)"
+  if [[ -n "$metro_cwd" && "$metro_cwd/" != "$repo_root/"* ]]; then
+    echo "Metro auf Port $metro_port gehört zu $metro_cwd, nicht zu diesem Worktree ($repo_root)." >&2
+    exit 1
+  fi
+  if [[ "$(curl -s -o /dev/null --max-time 5 -w '%{http_code}' "http://127.0.0.1:$dev_backend_port/" || true)" == "000" ]]; then
+    echo "Das Development-Backend antwortet nicht auf 127.0.0.1:$dev_backend_port. Starte es in diesem Worktree: npm run backend" >&2
+    exit 1
+  fi
+}
+
+# Bricht ab, wenn der Development Build auf dem Gerät fehlt (Bau unter docs/entwicklung.md › „E2E“).
+require_dev_build() {
+  local platform="$1" id="$2"
+  if [[ "$platform" == ios ]]; then
+    xcrun simctl get_app_container "$id" "$dev_app_id" >/dev/null 2>&1 && return
+    echo "Der Development Build fehlt im Simulator $id. Bauen: npm run ios --workspace @abnehm/mobile -- --device \"${E2E_IOS_SIMULATOR:-iPhone 17e}\"" >&2
+  else
+    "$(adb_bin)" -s "$id" shell pm path "$dev_app_id" 2>/dev/null | grep -q '^package:' && return
+    echo "Der Development Build fehlt im Emulator $id. Bauen: npm run android --workspace @abnehm/mobile" >&2
+  fi
+  exit 1
+}
+
+[[ "$dev" == false ]] || check_dev_prerequisites
 
 # Gerätesperre (#282): Der ganze Lauf samt Build läuft unter scripts/geraete-slot.
 if [[ -z "${ABNEHM_GERAETE_SLOT:-}" ]]; then
@@ -51,12 +113,14 @@ export E2E_BACKEND_PORT="$port"
 log_dir="${E2E_LOG_DIR:-$HOME/Library/Logs/abnehm-app/e2e}/$(date -u +%Y%m%dT%H%M%SZ)"
 mkdir -p "$log_dir"
 summary="$log_dir/zusammenfassung.txt"
-echo "E2E-Lauf $(date -u +%Y-%m-%dT%H:%M:%SZ), Commit $(cd "$repo_root" && git rev-parse HEAD)" > "$summary"
+echo "E2E-Lauf $(date -u +%Y-%m-%dT%H:%M:%SZ), Commit $(cd "$repo_root" && git rev-parse HEAD)$( [[ "$dev" == false ]] || echo ", Development Build mit Metro")" > "$summary"
 
 # E2E-Backend ---------------------------------------------------------------------------------------
-echo "Starte das E2E-Backend auf 127.0.0.1:$port …" >&2
-"$repo_root/scripts/dev-secrets" >/dev/null
-(cd "$repo_root" && BACKEND_PORT="$port" docker compose --project-name "${E2E_COMPOSE_PROJECT:-abnehm-e2e}" up --detach --build --wait >&2)
+if [[ "$dev" == false ]]; then
+  echo "Starte das E2E-Backend auf 127.0.0.1:$port …" >&2
+  "$repo_root/scripts/dev-secrets" >/dev/null
+  (cd "$repo_root" && BACKEND_PORT="$port" docker compose --project-name "${E2E_COMPOSE_PROJECT:-abnehm-e2e}" up --detach --build --wait >&2)
+fi
 
 # Geräte --------------------------------------------------------------------------------------------
 booted_simulator() {
@@ -89,42 +153,63 @@ for platform in "${platforms[@]}"; do
     echo "Maestro steuert nur den iOS-Simulator; echte iPhones prüft der Handablauf aus docs/entwicklung.md." >&2
     exit 2
   fi
-  artifact="$("$repo_root/scripts/e2e-build" "$platform" ${device:+--geraet} --pfad)"
-  if [[ "$build" == true || ! -f "$artifact" ]]; then
-    "$repo_root/scripts/e2e-build" "$platform" ${device:+--geraet} >/dev/null
-  fi
-  binary="$(dirname "$artifact")/$(node -p "require('$artifact').binary")"
-  app_id="$(node -p "require('$artifact').appId")"
-  backend="$(node -p "require('$artifact').backend")"
-  [[ "$backend" == *":$port" ]] || echo "Hinweis: Das Binary nutzt $backend, das E2E-Backend lauscht auf Port $port." >&2
-
-  if [[ "$platform" == ios ]]; then
-    id="$(ios_simulator)"
-    xcrun simctl install "$id" "$binary"
-  else
-    adb="$(adb_bin)"
-    id="${device:-$("$repo_root/scripts/emulator-starten")}"  # Emulator ohne Quick-Boot-Snapshot (#294)
-    "$adb" -s "$id" install -r "$binary" >&2
-    # Ein echtes Gerät erreicht das Backend über localhost des Rechners
-    # (https://developer.android.com/tools/adb#forwardports); der Emulator über 10.0.2.2.
-    [[ -z "$device" ]] || "$adb" -s "$id" reverse "tcp:$port" "tcp:$port" >&2
-  fi
 
   out="$log_dir/$platform"
   mkdir -p "$out"
-  cp "$artifact" "$out/artefakt.json"
+  if [[ "$dev" == true ]]; then
+    if [[ "$platform" == ios ]]; then
+      id="$(ios_simulator)"
+      bundler="http://localhost:$metro_port"
+    else
+      id="$("$repo_root/scripts/emulator-starten")"  # Emulator ohne Quick-Boot-Snapshot (#294)
+      # Der Emulator erreicht den Rechner über 10.0.2.2 (https://developer.android.com/studio/run/emulator-networking-address).
+      bundler="http://10.0.2.2:$metro_port"
+    fi
+    require_dev_build "$platform" "$id"
+    app_id="$dev_app_id"
+    scheme="$dev_scheme"
+    bundler_url="$(node -p 'encodeURIComponent(process.argv[1])' "$bundler")"
+    tested="Development Build $dev_app_id mit Metro aus $repo_root"
+  else
+    artifact="$("$repo_root/scripts/e2e-build" "$platform" ${device:+--geraet} --pfad)"
+    if [[ "$build" == true || ! -f "$artifact" ]]; then
+      "$repo_root/scripts/e2e-build" "$platform" ${device:+--geraet} >/dev/null
+    fi
+    binary="$(dirname "$artifact")/$(node -p "require('$artifact').binary")"
+    app_id="$(node -p "require('$artifact').appId")"
+    scheme="abnehmapp-e2e"
+    bundler_url=""
+    backend="$(node -p "require('$artifact').backend")"
+    [[ "$backend" == *":$port" ]] || echo "Hinweis: Das Binary nutzt $backend, das E2E-Backend lauscht auf Port $port." >&2
+
+    if [[ "$platform" == ios ]]; then
+      id="$(ios_simulator)"
+      xcrun simctl install "$id" "$binary"
+    else
+      adb="$(adb_bin)"
+      id="${device:-$("$repo_root/scripts/emulator-starten")}"  # Emulator ohne Quick-Boot-Snapshot (#294)
+      "$adb" -s "$id" install -r "$binary" >&2
+      # Ein echtes Gerät erreicht das Backend über localhost des Rechners
+      # (https://developer.android.com/tools/adb#forwardports); der Emulator über 10.0.2.2.
+      [[ -z "$device" ]] || "$adb" -s "$id" reverse "tcp:$port" "tcp:$port" >&2
+    fi
+    cp "$artifact" "$out/artefakt.json"
+    tested="$(node -p "const a=require('$artifact'); a.artefaktId + ' · Commit ' + a.commit + (a.ungespeicherteAenderungen ? ' (mit ungespeicherten Änderungen)' : '')")"
+  fi
+
   flow_files=()
   for flow in "${flows[@]}"; do flow_files+=("$mobile/e2e/$flow.yaml"); done
   echo "Maestro auf $platform ($id): ${flows[*]} …" >&2
   status="bestanden"
+  # DEV_BUNDLER_URL leer: E2E-Binary; gesetzt: teilablaeufe/link.yaml lädt zuerst das Bundle von Metro.
   if ! (cd "$mobile" && "$repo_root/scripts/e2e-maestro" --device "$id" test \
-      --env APP_ID="$app_id" --env SCHEME=abnehmapp-e2e \
+      --env APP_ID="$app_id" --env SCHEME="$scheme" --env DEV_BUNDLER_URL="$bundler_url" \
       --format JUNIT --output "$out/bericht.xml" --test-output-dir "$out" \
       "${flow_files[@]}" 2>&1 | tee "$out/maestro.log" >&2; exit "${PIPESTATUS[0]}"); then
     status="FEHLGESCHLAGEN"
     failed=1
   fi
-  echo "$platform: $status · ${flows[*]} · $(node -p "const a=require('$artifact'); a.artefaktId + ' · Commit ' + a.commit + (a.ungespeicherteAenderungen ? ' (mit ungespeicherten Änderungen)' : '')") · Gerät $id" >> "$summary"
+  echo "$platform: $status · ${flows[*]} · $tested · Gerät $id" >> "$summary"
 done
 
 cat "$summary"
