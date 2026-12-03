@@ -188,7 +188,8 @@ name: KI-Schätzung prüfen, korrigieren und als Mahlzeit hinzufügen
     centerElement: true
 - tapOn: "Abendessen hinzufügen"
 - extendedWaitUntil:
-    visible: "Braucht Internet. Such das Essen oder leg es selbst an."
+    # Die deaktivierte Zeile ist ein Element: Titel und Grund in einem zugänglichen Namen.
+    visible: ".*Braucht Internet. Such das Essen oder leg es selbst an.*"
     timeout: 15000
 - takeScreenshot: foto-13-offline
 - runFlow:
