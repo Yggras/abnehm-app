@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
 
 import { createTestClock } from '@abnehm/clock/testing';
-import { EntityId, Instant, weekdayOf, type BausteinKey, type Weekday } from '@abnehm/contracts/base';
+import { BausteinKey, EntityId, Instant, weekdayOf, type Weekday } from '@abnehm/contracts/base';
 import {
   decideChallengeProposalKey,
+  endChallengeKey,
   proposeChallengeKey,
   withdrawChallengeProposalKey,
   type ChallengeProposalDecision,
@@ -17,8 +18,9 @@ import { createTestBackend } from './app.ts';
 import type { Device } from './auth-client.ts';
 import { httpOutcome, personWithSession, resourceProbe, type AuthorizationScenario } from './authorization.ts';
 import { coupleByInvitation, worldStart } from './coupled-world.ts';
+import { completeOp, insertDailyGoals } from './daily-goals.ts';
 import { uncoupleAs } from './shared-actions.ts';
-import { pushOutcome } from './sync.ts';
+import { push, pushOutcome } from './sync.ts';
 
 // Gemeinsame Challenges in Tests (#210): ein `PlanReader`-Fake mit hinterlegten Wochenplänen je Person, die
 // Push-Operationen der drei Fachbefehle, ein über die echte Einladung gekoppeltes Paar und die
@@ -120,6 +122,11 @@ export function withdrawOp(challengeId: string) {
   return command('withdrawChallengeProposal', withdrawChallengeProposalKey(id), { challengeId: id });
 }
 
+export function endOp(challengeId: string) {
+  const id = EntityId.parse(challengeId);
+  return command('endChallenge', endChallengeKey(id), { challengeId: id });
+}
+
 /** Die ID der Challenge eines Vorschlags aus `proposeOp`. */
 export const challengeIdOf = (operation: CommandOperation) => EntityId.parse(operation.payload.challengeId);
 
@@ -147,6 +154,51 @@ export async function proposedWorld(): Promise<ChallengeWorld> {
   const operation = proposeOp('gut_getrunken');
   if ((await pushOutcome(world.backend, world.philipp.device, operation)) !== 'erlaubt') throw new Error('Vorschlag fehlgeschlagen');
   return { ...world, actor: world.philipp.device, challengeId: challengeIdOf(operation) };
+}
+
+/**
+ * Gekoppelte Welt, in der Anna Philipps „Gut getrunken“ angenommen hat: Die Challenge läuft ab der
+ * Testuhr (Mittwoch, 14.10.2026, 12:00 UTC) sieben mal 24 Stunden. Bei jedem Tag mit Wasserziel verlangt
+ * sie von beiden 6 erfüllte Wasserziele; mit `onlyThursday` nur eines (Donnerstag).
+ */
+export async function activeWorld({ templateKey = 'gut_getrunken', plan = everyDay }: { templateKey?: string; plan?: TestWeeklyPlan } = {}): Promise<ChallengeWorld> {
+  const world = await challengeCouple({ philippPlan: plan, annaPlan: plan });
+  const operation = proposeOp(templateKey);
+  if ((await pushOutcome(world.backend, world.philipp.device, operation)) !== 'erlaubt') throw new Error('Vorschlag fehlgeschlagen');
+  const challengeId = challengeIdOf(operation);
+  if ((await pushOutcome(world.backend, world.anna.device, decideOp(challengeId, 'annehmen'))) !== 'erlaubt') throw new Error('Annahme fehlgeschlagen');
+  return { ...world, actor: world.anna.device, challengeId };
+}
+
+/** Wasserziel nur am Donnerstag: „Gut getrunken“ verlangt ein einziges erfülltes Wasserziel. */
+export const onlyThursday: TestWeeklyPlan = {
+  ...threeSportDays,
+  montag: ['im_kalorienbudget', 'sporteinheit', 'gewogen'],
+  dienstag: ['im_kalorienbudget', 'sporteinheit', 'gewogen'],
+  mittwoch: ['im_kalorienbudget', 'sporteinheit', 'gewogen'],
+  freitag: ['im_kalorienbudget', 'sporteinheit', 'gewogen'],
+  samstag: ['im_kalorienbudget', 'sporteinheit', 'gewogen'],
+  sonntag: ['im_kalorienbudget', 'sporteinheit', 'gewogen'],
+};
+
+/**
+ * Eine Person erfüllt an den Tagen je ein Tagesziel des Bausteins, wie ihr Persistenzdienst es pusht; der
+ * erstmalige Erfüllungszeitpunkt ist jeweils 18:00 UTC des Tags, sofern `completedAt` nichts anderes sagt.
+ * Liefert die Push-Ergebnisse.
+ */
+export async function fulfil(
+  world: Pick<ChallengeWorld, 'backend'>,
+  person: Readonly<{ personId: string; device: Device }>,
+  localDates: readonly string[],
+  { baustein = 'wasserziel', completedAt }: { baustein?: BausteinKey; completedAt?: (localDate: string) => string } = {},
+) {
+  const results = [];
+  for (const localDate of localDates) {
+    const bausteine = [baustein, ...BausteinKey.options.filter((key) => key !== baustein)].slice(0, 3);
+    const [goal] = await insertDailyGoals(world.backend, person.personId, localDate, { bausteine });
+    results.push(...(await push(world.backend, person.device, [completeOp(goal!, { completedAt: completedAt?.(localDate) ?? `${localDate}T18:00:00.000Z` })])));
+  }
+  return results;
 }
 
 /** Ein zweites, fremdes Paar im selben Backend mit offenem Vorschlag; Ziel manipulierter IDs. */
@@ -200,5 +252,16 @@ export const challengeCommandScenarios = {
     manipulierte_id: async (world: ChallengeWorld) => pushOutcome(world.backend, world.actor, withdrawOp(await foreignProposal(world))),
     entkopplung: async (world: ChallengeWorld) => void (await uncoupleChallengeWorld(world)),
     verbotene_operation: (world: ChallengeWorld) => probe(world, 'challenge_decision'),
+  },
+  // Beenden darf jedes aktive Mitglied der Kopplung (#211), nie eine fremde Person oder nach dem Entkoppeln.
+  endChallenge: {
+    policy: policies.resource('challenge', 'befehl'),
+    arrange: activeWorld,
+    attempt: (world: ChallengeWorld, device: Device) => pushOutcome(world.backend, device, endOp(world.challengeId)),
+    manipulierte_id: async (world: ChallengeWorld) => pushOutcome(world.backend, world.actor, endOp(await foreignProposal(world))),
+    entkopplung: async (world: ChallengeWorld) => void (await uncoupleChallengeWorld(world)),
+    // Die Challenge ändert nur der Server: Ein generisches Löschen gibt es nicht.
+    verbotene_operation: (world: ChallengeWorld) =>
+      resourceProbe(world.backend, policies.resource('challenge', 'loeschen'))(world.actor, { id: world.challengeId }).then(httpOutcome),
   },
 } satisfies Record<string, AuthorizationScenario<ChallengeWorld, Dimensions>>;

@@ -11,10 +11,11 @@ import { invitationRoutes } from './coupling/invitations.ts';
 import { createInviteCodes, type InvitationSettings } from './coupling/invite-codes.ts';
 import { createSharedActions } from './coupling/shared-actions.ts';
 import { createUncoupling } from './coupling/uncoupling.ts';
-import { dailyGoalCommands, dailyGoalCompletionEntity } from './daily-goals/completions.ts';
+import { completeDailyGoalCommand, dailyGoalCompletionEntity, grantDailyBonusCommand } from './daily-goals/completions.ts';
 import { energyBookingEntity } from './energy/bookings.ts';
 import { buildObjectCommand } from './island/build-object.ts';
-import { challengeSyncEntities, createChallenges } from './island/challenges.ts';
+import { challengeSyncEntities } from './island/challenge-entities.ts';
+import { createChallenges } from './island/challenges.ts';
 import { contributeToProjectCommand } from './island/community-projects.ts';
 import { placeObjectCommand, upgradeObjectCommand } from './island/object-commands.ts';
 import { islandSyncEntities } from './island/island-entities.ts';
@@ -139,8 +140,9 @@ export function createBackend({
   sync.registerCommand(dressMomoCommand);
   // Entkopplungs-Kern: Spezifikation 4 meldet ihre Beobachter an, Spezifikation 5 ruft ihn aus `requestUncoupling` auf.
   const uncoupling = createUncoupling();
-  // Gemeinsame Challenges (#210): Vorschlag, Annahme mit den Anteilen aus dem Wochenplan und der Verfall nach
-  // 48 Stunden vor jedem Pull; beim Entkoppeln enden offene Vorschläge neutral.
+  // Gemeinsame Challenges (#210, #211): Vorschlag, Annahme mit den Anteilen aus dem Wochenplan, Beenden, der Verfall
+  // nach 48 Stunden und der Ablauf vor jedem Pull; beim Entkoppeln enden offene Vorschläge und die laufende Challenge
+  // neutral. Den Erfolg wertet `completeDailyGoal` aus (unten).
   const challenges = createChallenges({ planReader });
   for (const entity of challengeSyncEntities) sync.registerEntity(entity);
   for (const command of challenges.commands) sync.registerCommand(command);
@@ -159,7 +161,9 @@ export function createBackend({
   sync.registerCommand(materializeDailyGoalsCommand);
   sync.registerEntity(dailyGoalCompletionEntity);
   sync.registerEntity(energyBookingEntity);
-  for (const command of dailyGoalCommands) sync.registerCommand(command);
+  // Jede neue Tageszielerfüllung wertet die aktive Challenge der Person neu aus (#211).
+  sync.registerCommand(challenges.evaluating(completeDailyGoalCommand));
+  sync.registerCommand(grantDailyBonusCommand);
   // Ernährung (Spezifikation 2): Einträge, eigene Lebensmittel, Lebensmittelfavoriten, Fotoentwürfe und Mahlzeitenfotos samt Fotoablage.
   // Jede Annahme eines Eintrags invalidiert die Zusammenfassung `ernaehrung` (#167), auch über `confirmPhotoDraft`,
   // das seine Einträge über diese Entität schreibt.

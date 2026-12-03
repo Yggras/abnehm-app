@@ -114,6 +114,8 @@ describe('Challenge vorschlagen und annehmen', () => {
         { entityType: 'challenge', data: { status: 'aktiv', startedAt: worldStart.instant, endsAt: '2026-10-21T12:00:00.000Z', commonStage: 'gestartet', endedAt: null } },
         // Anna sieht nur ihren eigenen Anteil: jeden Tag Wasserziel geplant, also 6.
         { entityType: 'challenge_requirement', entityId: challengeRequirementId(challengeId, EntityId.parse(anna.personId)), data: { personId: anna.personId, requiredCount: 6 } },
+        // „Challenge gestartet“ für „Neu bei euch“ (#211).
+        { entityType: 'island_event', data: { type: 'challenge_gestartet', templateKey: 'gut_getrunken', occasionKey: `challenge:${challengeId}:gestartet`, occurredAt: worldStart.instant } },
       ],
     });
     // Annehmen bleibt ohne weiteren Push.
