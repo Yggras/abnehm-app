@@ -23,6 +23,7 @@ import { updateOwnPerson, type SyncWriter } from '../sync';
 import { createBudgetSuggestions, type BudgetSuggestionCheck, type BudgetSuggestionReaders, type BudgetSuggestionView } from './budget-suggestion';
 import { createDailyGoalMaterialization } from './daily-goals';
 import { calculatorInput, keptSuggestedBudget, previewGoals, type GoalDraft } from './goal-draft';
+import type { GoalRecalculation } from './goal-recalculation';
 import { goalSettingsSource, readGoalVersionsAround, upcomingGoalOf, type GoalSettingsState, type GoalVersionField } from './goal-settings';
 import { goalVersionEntity, weeklyPlanVersionEntity } from './plan-entities';
 import { hasGoalVersion, readGoalVersionOn, readWeeklyPlanOn, writeGoalVersion, writeWeeklyPlan, type GoalVersionValues, type StoredGoalVersion } from './plan-repository';
@@ -64,6 +65,11 @@ export type GoalChangeResult =
   | Readonly<{ type: 'unveraendert'; validFrom: LocalDate }>
   /** Der Entwurf verletzt eine Eingabegrenze; geschrieben wurde nichts. */
   | Readonly<{ type: 'ungueltig'; errors: GoalInputError[] }>;
+
+export type GoalRecalculationResult =
+  | GoalChangeResult
+  /** Der `WeightRecorder` hat das Gewicht abgelehnt; geschrieben wurde nichts weiter. */
+  | Readonly<{ type: 'gewicht_abgelehnt'; error: ContractError }>;
 
 export type BudgetSuggestionDecision =
   | Readonly<{ type: 'angenommen'; validFrom: LocalDate; goalVersionId: EntityId }>
@@ -123,6 +129,15 @@ export type Plan = Readonly<{
    * angenommenen Budgetvorschlag, bleibt es samt Herkunft erhalten. Personenfelder schreibt der Befehl nicht.
    */
   changeGoals(draft: GoalDraft): GoalChangeResult;
+  /**
+   * Neuberechnung übernehmen (Spezifikation 1, Abschnitt 10; #148), mit einem Entwurf aus
+   * `GoalSettings.recalculation`. Nennt sie einen Gewichtseintrag, legt der `WeightRecorder` ihn zuerst
+   * in eigener Transaktion an, mit Messzeitpunkt „jetzt“; dieselbe `entryId` trifft beim Wiederholen
+   * denselben Eintrag. Danach schreibt eine lokale Transaktion die geänderten Personenfelder
+   * (Berechnungsgeschlecht, Geburtsdatum, Größe, Aktivitätsstufe, Sicherheitsangaben) als Person-Upsert und
+   * legt die Zielversion ab morgen an wie „Ziele ändern“. Ein ungültiger Entwurf schreibt nichts, auch kein Gewicht.
+   */
+  recalculateGoals(recalculation: GoalRecalculation): Promise<GoalRecalculationResult>;
   /**
    * Wochenplan ändern (Spezifikation 1, Abschnitte 4 und 10): jeder Wochentag frei mit drei verschiedenen
    * Bausteinen, mehrere oder keine Wiegetage. Gültig ab morgen, sonst wie „Ziele ändern“.
@@ -250,14 +265,35 @@ export function createPlan(dependencies: PlanDependencies): Plan {
     },
 
     changeGoals(draft) {
-      const { today, tomorrow, at } = readClock();
-      return database.transaction((tx): GoalChangeResult => {
-        const personId = EntityId.parse(requireOwnPerson(tx).id);
-        const goal = goalVersionFor(draft, tomorrow, readGoalVersionOn(tx, personId, tomorrow));
-        if (goal.type === 'ungueltig') return goal;
-        if (!saveGoalVersion(tx, personId, goal.version, at)) return { type: 'unveraendert', validFrom: tomorrow };
-        persistence.reevaluateDailyGoals(tx, personId, planChangeDays(tomorrow, today), 'planaenderung');
-        return { type: 'gespeichert', validFrom: tomorrow, goalVersionId: goalVersionId(personId, tomorrow) };
+      const clockReading = readClock();
+      return database.transaction((tx) => changeGoalsIn(tx, EntityId.parse(requireOwnPerson(tx).id), draft, clockReading));
+    },
+
+    async recalculateGoals({ draft, weightEntryId }) {
+      const clockReading = readClock();
+      const { tomorrow, at } = clockReading;
+      const { personId, inForce } = database.read((tx) => {
+        const own = EntityId.parse(requireOwnPerson(tx).id);
+        return { personId: own, inForce: readGoalVersionOn(tx, own, tomorrow) };
+      });
+      const goal = goalVersionFor(draft, tomorrow, inForce);
+      if (goal.type === 'ungueltig') return goal;
+      if (weightEntryId !== null) {
+        const recorded = await weightRecorder.recordManualWeight({ entryId: weightEntryId, personId, weightG: draft.weightG, measuredAt: at });
+        if (recorded.type === 'contract_error') return { type: 'gewicht_abgelehnt', error: recorded.error };
+      }
+      return database.transaction((tx) => {
+        const person = requireOwnPerson(tx);
+        const body = {
+          calculationSex: draft.calculationSex,
+          birthDate: draft.birthDate,
+          heightCm: draft.heightCm,
+          activityLevel: draft.activityLevel,
+          pregnantOrBreastfeeding: draft.pregnantOrBreastfeeding,
+          knownEatingDisorder: draft.knownEatingDisorder,
+        };
+        if ((Object.keys(body) as (keyof typeof body)[]).some((field) => person[field] !== body[field])) updateOwnPerson(tx, writer, body, at);
+        return changeGoalsIn(tx, EntityId.parse(person.id), draft, clockReading);
       });
     },
 
@@ -295,7 +331,7 @@ export function createPlan(dependencies: PlanDependencies): Plan {
       });
     },
 
-    goalSettings: (weightTrendReader, refresh) => goalSettingsSource({ database, clock }, weightTrendReader, refresh),
+    goalSettings: (weightTrendReader, refresh) => goalSettingsSource({ database, clock, newId }, weightTrendReader, refresh),
 
     ensureDailyGoals() {
       database.transaction((tx) => {
@@ -336,6 +372,18 @@ export function createPlan(dependencies: PlanDependencies): Plan {
 
     today: (evaluator) => createPlanToday({ database, clock, dailyGoals: evaluator }, { ...noBudgetNotices, budgetSuggestion: budgetSuggestions.notice }),
   };
+
+  /**
+   * Zielversion ab morgen zu einem Entwurf in der Transaktion des Befehls, samt Meldung der Tage von morgen
+   * bis heute + 13 mit `planaenderung`; gemeinsam für „Ziele ändern“ und die Neuberechnung.
+   */
+  function changeGoalsIn(tx: TransactionContext, personId: EntityId, draft: GoalDraft, { today, tomorrow, at }: ReturnType<typeof readClock>): GoalChangeResult {
+    const goal = goalVersionFor(draft, tomorrow, readGoalVersionOn(tx, personId, tomorrow));
+    if (goal.type === 'ungueltig') return goal;
+    if (!saveGoalVersion(tx, personId, goal.version, at)) return { type: 'unveraendert', validFrom: tomorrow };
+    persistence.reevaluateDailyGoals(tx, personId, planChangeDays(tomorrow, today), 'planaenderung');
+    return { type: 'gespeichert', validFrom: tomorrow, goalVersionId: goalVersionId(personId, tomorrow) };
+  }
 
   /** Heute, morgen und der Zeitpunkt aus einer Ablesung der Uhr. */
   function readClock() {

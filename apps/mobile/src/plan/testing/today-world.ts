@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto';
 
-import type { Clock } from '@abnehm/clock';
+import { readingOf, type Clock } from '@abnehm/clock';
 import { EntityId, Instant, LocalDate, TimeZone } from '@abnehm/contracts/base';
+import type { RecordManualWeight, WeightRecorder } from '@abnehm/contracts/ports';
+
+import { fakeWeightRecorder } from '../../area-ports/testing/fakes';
 
 import { createDailyGoalPersistence, createDailyGoalRegistry, createDaysChangedDispatcher, dailyGoalCompletionEntity, type DailyGoalPersistence, type DailyGoalRegistry } from '../../daily-goals';
 import { insertPersonForTest } from '../../daily-goals/testing/persisted';
@@ -52,6 +55,8 @@ export type PlanTodayWorldOptions = Readonly<{
   evaluator?: (registry: DailyGoalRegistry) => Pick<DailyGoalRegistry, 'evaluateDailyGoal'>;
   /** Hinweis-Leser statt der des Moduls, etwa bis #152 „Zielgewicht erreicht“ liefert; ohne Angabe die des Moduls über `Plan.today`. */
   notices?: BudgetNoticeReaders;
+  /** Umhüllt den Fixture-`WeightRecorder` aus #104, etwa um ihn scheitern zu lassen. */
+  weightRecorder?: (recorder: WeightRecorder) => WeightRecorder;
 }>;
 
 export type PlanTodayWorld = Readonly<{
@@ -66,13 +71,15 @@ export type PlanTodayWorld = Readonly<{
   saveInitialPlan(changes?: Partial<InitialPlanDraft>): Promise<void>;
   /** Eine Eingabe eines Bereichs: setzt seine Tagesfakten und meldet den Tag in derselben Transaktion. */
   enter(localDate: LocalDate, facts: Partial<TestDayFacts>): void;
+  /** Die Gewichtseinträge des Fixture-`WeightRecorder`, je `entryId` einer. */
+  weightEntries(): RecordManualWeight[];
   close(): void;
 }>;
 
 /** Neue Welt über der Uhr des Tests, in der Regel der Testuhr; `close` sperrt die Datenbank und löscht ihre Datei. */
 export async function createPlanTodayWorld(
   clock: Clock,
-  { person = true, evaluator = (registry) => registry, notices }: PlanTodayWorldOptions = {},
+  { person = true, evaluator = (registry) => registry, notices, weightRecorder = (recorder) => recorder }: PlanTodayWorldOptions = {},
 ): Promise<PlanTodayWorld> {
   const files = createBetterSqliteFiles();
   const databases = createLocalDatabases({ openSqlite: files.openSqlite, onError: (error) => { throw error; } });
@@ -91,14 +98,8 @@ export async function createPlanTodayWorld(
   });
   const dispatcher = createDaysChangedDispatcher({ database, observers: [], onError: (error) => { throw error; } });
   const persistence = createDailyGoalPersistence({ registry: dailyGoals, clock, writer, dispatcher });
-  const plan = createPlan({
-    database,
-    clock,
-    writer,
-    newId,
-    persistence,
-    weightRecorder: { recordManualWeight: async (input) => ({ type: 'recorded', entryId: input.entryId, localDate: LocalDate.parse(clock.read().localDate) }) },
-  });
+  const weights = fakeWeightRecorder((measuredAt) => LocalDate.parse(readingOf(measuredAt, clock.read().timeZone).localDate));
+  const plan = createPlan({ database, clock, writer, newId, persistence, weightRecorder: weightRecorder(weights) });
   persistence.registerMissingDaysHook(plan.materializeMissingDays);
 
   const updates = new Set<() => void>();
@@ -131,6 +132,7 @@ export async function createPlanTodayWorld(
         persistence.reevaluateDailyGoals(tx, philipp, [localDate], 'eingabe');
       });
     },
+    weightEntries: () => weights.entries(),
     close() {
       databases.lock();
       files.remove();

@@ -15,6 +15,7 @@ import { readOwnPerson } from '../local-db/person-header';
 import type { Refresh, Source } from '../shell/followed-source';
 import { observeWithRefresh } from '../shell/observed-reading';
 import { calculatorInput, goalDraftOf, keptSuggestedBudget, versionCalculatorInput, type GoalDraft, type PersonGoalFields } from './goal-draft';
+import { recalculationStartOf, type RecalculationStart } from './goal-recalculation';
 import { readGoalVersionOn, type GoalVersionValues } from './plan-repository';
 
 // Lesemodell der Einstellungsseite „Ziele“ (Spezifikation 1, Abschnitt 10; #147): die heute gültige
@@ -55,6 +56,8 @@ export type GoalSettings = Readonly<{
   suggestedBudgetKcal: number | null;
   /** Prüft eine Änderung ab morgen, wie „Ziele ändern“ sie anlegen würde; schreibt nichts. */
   check(draft: GoalDraft, intent: GoalChangeIntent): GoalChangeCheck;
+  /** Ausgangslage des Bereichs „Körperdaten & Neuberechnung“ (#148); `null` wie `draft`. */
+  recalculation: RecalculationStart | null;
 }>;
 
 /** Was die Person mit einer Änderung will, über die Werte des Entwurfs hinaus. */
@@ -121,7 +124,7 @@ type GoalSettingsReading = Readonly<{ personId: EntityId; today: LocalDate; pers
  * am Tageswechsel. Ohne eigene Person lädt es; scheitert der `WeightTrendReader`, meldet es `error`.
  */
 export function goalSettingsSource(
-  { database, clock }: Readonly<{ database: Pick<LocalDatabase, 'observe' | 'read'>; clock: Clock }>,
+  { database, clock, newId }: Readonly<{ database: Pick<LocalDatabase, 'observe' | 'read'>; clock: Clock; newId: () => EntityId }>,
   weightTrendReader: Pick<WeightTrendReader, 'latest'>,
   refresh: Refresh,
 ): Source<GoalSettingsState> {
@@ -139,7 +142,7 @@ export function goalSettingsSource(
       const stop = observeWithRefresh(database, refresh, read, (reading) => {
         const request = ++latest;
         if (reading === null) return listener({ type: 'loading' });
-        settingsOf(reading, weightTrendReader).then(
+        settingsOf(reading, weightTrendReader, newId).then(
           (settings) => active && request === latest && listener({ type: 'ready', settings }),
           () => active && request === latest && listener({ type: 'error' }),
         );
@@ -152,7 +155,11 @@ export function goalSettingsSource(
   };
 }
 
-async function settingsOf({ personId, today, person, versions }: GoalSettingsReading, weightTrendReader: Pick<WeightTrendReader, 'latest'>): Promise<GoalSettings> {
+async function settingsOf(
+  { personId, today, person, versions }: GoalSettingsReading,
+  weightTrendReader: Pick<WeightTrendReader, 'latest'>,
+  newId: () => EntityId,
+): Promise<GoalSettings> {
   const tomorrow = localDateAfter(today, 1);
   const latest = versions.next === null ? null : await weightTrendReader.latest(personId);
   const baseOf = (version: GoalVersionValues) => forecastBaseG(latest) ?? version.weightG;
@@ -161,13 +168,18 @@ async function settingsOf({ personId, today, person, versions }: GoalSettingsRea
   const draft = versions.next === null ? null : goalDraftOf(versions.next, person);
   const previewBase = versions.next === null ? null : baseOf(versions.next);
   const preview = (next: GoalDraft) => previewOf(next, tomorrow, previewBase ?? next.weightG, versions.next ?? undefined);
+  const check = (next: GoalDraft, intent: GoalChangeIntent) => checkOf(next, intent, preview);
   return {
     today,
     current: versions.current === null ? null : view(versions.current),
     upcoming: upcoming === null ? null : { view: view(upcoming.version), changed: upcoming.changed },
     draft,
     suggestedBudgetKcal: versions.next?.budgetSource === 'budgetvorschlag' ? versions.next.calorieBudgetMilliKcal / 1_000 : null,
-    check: (next, intent) => checkOf(next, intent, preview),
+    check,
+    recalculation:
+      draft === null || versions.next === null
+        ? null
+        : recalculationStartOf({ base: draft, previous: view(versions.next), latest, weightEntryId: newId(), check }),
   };
 }
 

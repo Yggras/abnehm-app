@@ -1,11 +1,12 @@
+import type { LocalDate } from '@abnehm/contracts/base';
 import type { SafetyTrigger } from '@abnehm/contracts/goal-calculator';
 import type { ActivityLevel } from '@abnehm/contracts/person';
 import type { Pace } from '@abnehm/contracts/ports';
 import type { BudgetSource, BudgetSuggestionDirection } from '@abnehm/contracts/plan';
 
 import { kcalText } from '../nutrition/texts';
-import { activityLevelParts, onboardingTexts, safetyCheckTexts } from '../onboarding/texts';
-import { monthNames, thousandthsWithOneDecimal } from '../shell/texts';
+import { activityLevelParts, bodyDataTexts, onboardingTexts, safetyCheckTexts } from '../onboarding/texts';
+import { longDateText, monthNames, thousandthsWithOneDecimal } from '../shell/texts';
 import { kgText } from '../trackers/weight-texts';
 
 export { kcalText, kgText };
@@ -113,6 +114,48 @@ export const goalTexts = {
     discard: 'Verwerfen',
     stay: 'Weiter bearbeiten',
   },
+} as const;
+
+/**
+ * Bereich „Körperdaten & Neuberechnung“ der Seite „Ziele“ (Spezifikation 1, Abschnitt 10; #148). Fragen,
+ * Erklärung zum Berechnungsgeschlecht, Eingabegrenzen und die Erklärung des erzwungenen Haltemodus teilt er
+ * wörtlich mit den Onboarding-Schritten 3–5. Der Vergleich nennt je Wert den neuen und darunter den bisherigen.
+ */
+export const recalculationTexts = {
+  section: 'Körperdaten & Neuberechnung',
+  overviewText: 'Haben sich dein Gewicht, deine Aktivität oder deine Lebenssituation geändert? Lass deine Ziele neu berechnen und vergleiche, bevor du sie übernimmst.',
+  start: 'Neu berechnen',
+  intro: 'Aktualisiere deine Angaben. Erst wenn du die neuen Werte übernimmst, gelten sie, und zwar ab morgen.',
+  body: 'Körperdaten',
+  sex: bodyDataTexts.sex,
+  sexExplanation: bodyDataTexts.sexExplanation,
+  sexValues: bodyDataTexts.sexValues,
+  birthDate: bodyDataTexts.birthDate,
+  height: bodyDataTexts.height,
+  heightHint: bodyDataTexts.heightHint,
+  heightInvalid: bodyDataTexts.heightInvalid,
+  weight: bodyDataTexts.weight,
+  weightInvalid: bodyDataTexts.weightInvalid,
+  weightMissing: bodyDataTexts.problems.weight_missing,
+  lastWeighed: (localDate: LocalDate) => `Dein letztes Tagesgewicht vom ${longDateText(localDate)}.`,
+  neverWeighed: 'Du hast noch kein Gewicht eingetragen. Gib dein aktuelles ein, damit die App neu rechnen kann.',
+  weightRecorded: 'Beim Übernehmen speichert die App es als neuen Gewichtseintrag.',
+  underage: 'Mit diesem Geburtsdatum bist du jünger als 18 Jahre. Für Minderjährige berechnet die App kein Kalorienbudget.',
+  activity: 'Aktivitätsstufe',
+  activityDoubt: 'Im Zweifel die niedrigere Stufe: So überschätzt die App deinen Bedarf nicht.',
+  safety: 'Sicherheits-Check',
+  safetyIntro: 'Dein Partner sieht diese Angaben nicht.',
+  pregnant: safetyCheckTexts.pregnant,
+  eatingDisorder: safetyCheckTexts.eatingDisorder,
+  yes: safetyCheckTexts.yes,
+  no: safetyCheckTexts.no,
+  paceOffered: 'Nach deinen Angaben kannst du wieder abnehmen. Wähle dazu ein Tempo. Ohne Tempo hältst du weiter dein Gewicht.',
+  comparison: 'Neu berechnet',
+  comparisonIntro: 'Darunter steht jeweils, was ohne Neuberechnung ab morgen gälte.',
+  ownBudgetDropped: 'Dein eigenes Budget liegt außerhalb der neuen Grenzen. Ab morgen gilt deshalb das berechnete.',
+  nothingChanged: 'Ändere eine Angabe, um neu zu berechnen.',
+  failed: 'Das hat nicht geklappt. Versuch es bitte noch einmal.',
+  weightRejected: 'Dein Gewicht ließ sich nicht speichern. Prüfe es und versuch es noch einmal.',
 } as const;
 
 /**

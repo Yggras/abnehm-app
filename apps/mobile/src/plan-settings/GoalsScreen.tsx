@@ -1,12 +1,11 @@
-import { usePreventRemove } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { targetInputLimits } from '@abnehm/contracts/goal-calculator';
 import { kcalOfMilliKcal } from '@abnehm/contracts/plan';
 import { Pace } from '@abnehm/contracts/ports';
 
-import { Button, Chip, ListGroup, ListRow, Notice, Sheet, Skeleton, size, space, Stepper, Switch, Text, TextField } from '../design';
+import { Button, Chip, ListGroup, ListRow, Notice, Skeleton, size, space, Stepper, Switch, Text, TextField } from '../design';
 import type { RouteScreenProps } from '../navigation';
 import { useAppPlan, useGoalSettings, type GoalDraft, type GoalSettings, type GoalVersionView } from '../plan';
 import { SectionTitle } from '../settings/SectionTitle';
@@ -15,7 +14,9 @@ import { ScreenFrame } from '../shell/ScreenFrame';
 import { thousandthsWithOneDecimal, titleOf } from '../shell/texts';
 import { gramsOfKgText } from '../trackers/kg-text';
 import { budgetDerivationRows, ValueRow } from './BudgetDerivation';
-import { goalTexts as texts, kcalText, kgText, litreText, paceNames, paceRates, rowLabel } from './texts';
+import { LeaveGuard } from './LeaveGuard';
+import { RecalculationForm } from './RecalculationForm';
+import { goalTexts as texts, kcalText, kgText, litreText, paceNames, paceRates, recalculationTexts, rowLabel } from './texts';
 
 /**
  * Einstellungsseite „Ziele“ (Spezifikation 1, Abschnitt 10; #147), unter „Dein Plan“ in der Übersicht der
@@ -23,11 +24,13 @@ import { goalTexts as texts, kcalText, kgText, litreText, paceNames, paceRates, 
  * Haltemodus, darüber eine bevorstehende Fassung „ab morgen“. „Ziele ändern“ öffnet die Bearbeitung;
  * „Ab morgen übernehmen“ legt über das Plan-Modul eine vollständige Zielversion ab morgen an, ein erneutes
  * Übernehmen am selben Tag ersetzt sie. Im erzwungenen Haltemodus erklärt die Seite den Grund statt
- * Tempo und Budgeteingabe. Den Bereich „Körperdaten & Neuberechnung“ liefert #148.
+ * Tempo und Budgeteingabe. Der Bereich „Körperdaten & Neuberechnung“ (#148) rechnet die Ziele aus
+ * aktualisierten Körperdaten, Aktivitätsstufe und Sicherheitsangaben neu (`RecalculationForm`).
  */
 export function GoalsScreen({ target }: RouteScreenProps<'settings'>) {
   const state = useGoalSettings();
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState<'goals' | 'body' | null>(null);
+  const done = () => setEditing(null);
   return (
     <ScreenFrame title={titleOf(target)} presentation="page">
       {state.type === 'loading' ? (
@@ -38,10 +41,12 @@ export function GoalsScreen({ target }: RouteScreenProps<'settings'>) {
         <Notice tone="problem" cause="technik" text={texts.error} />
       ) : state.settings.current === null || state.settings.draft === null ? (
         <Text>{texts.empty}</Text>
-      ) : editing ? (
-        <GoalForm settings={state.settings} base={state.settings.draft} onDone={() => setEditing(false)} />
+      ) : editing === 'goals' ? (
+        <GoalForm settings={state.settings} base={state.settings.draft} onDone={done} />
+      ) : editing === 'body' && state.settings.recalculation !== null ? (
+        <RecalculationForm start={state.settings.recalculation} onDone={done} />
       ) : (
-        <Overview settings={state.settings} current={state.settings.current} onEdit={() => setEditing(true)} />
+        <Overview settings={state.settings} current={state.settings.current} onEdit={setEditing} />
       )}
       <Notice tone="neutral" text={texts.disclaimer} />
     </ScreenFrame>
@@ -50,13 +55,20 @@ export function GoalsScreen({ target }: RouteScreenProps<'settings'>) {
 
 const kcalOf = kcalOfMilliKcal;
 
-function Overview({ settings, current, onEdit }: { settings: GoalSettings; current: GoalVersionView; onEdit: () => void }) {
+function Overview({ settings, current, onEdit }: { settings: GoalSettings; current: GoalVersionView; onEdit: (form: 'goals' | 'body') => void }) {
   return (
     <>
       {settings.upcoming === null ? null : <Upcoming current={current} upcoming={settings.upcoming.view} />}
       <BudgetDerivation view={current} />
       <Goals view={current} />
-      <Button label={texts.edit} variant="secondary" block onPress={onEdit} />
+      <Button label={texts.edit} variant="secondary" block onPress={() => onEdit('goals')} />
+      {settings.recalculation === null ? null : (
+        <View style={styles.section}>
+          <SectionTitle>{recalculationTexts.section}</SectionTitle>
+          <Text>{recalculationTexts.overviewText}</Text>
+          <Button label={recalculationTexts.start} variant="secondary" block onPress={() => onEdit('body')} />
+        </View>
+      )}
     </>
   );
 }
@@ -221,12 +233,6 @@ function GoalForm({ settings, base, onDone }: { settings: GoalSettings; base: Go
   const waterTargetMl = draft.waterTargetMl ?? reference?.water.targetMl ?? targetInputLimits.waterTargetMl.min;
   const sportMinutes = draft.weeklySportTargetMinutes ?? reference?.sport.weeklyTargetMinutes ?? targetInputLimits.weeklySportTargetMinutes.min;
 
-  const [leaving, setLeaving] = useState<Readonly<{ repeat: () => void; confirmed: boolean }> | null>(null);
-  usePreventRemove(changed && leaving?.confirmed !== true, ({ repeat }) => setLeaving({ repeat, confirmed: false }));
-  useEffect(() => {
-    if (leaving?.confirmed) leaving.repeat();
-  }, [leaving]);
-
   /** Legt die Fassung ab morgen an; liefert, ob das gelang. */
   function save(): boolean {
     if (plan === null || !valid) return false;
@@ -344,25 +350,7 @@ function GoalForm({ settings, base, onDone }: { settings: GoalSettings; base: Go
         <Button label={texts.cancel} variant="text" block onPress={onDone} />
       </View>
 
-      <Sheet visible={leaving !== null && !leaving.confirmed} onClose={() => setLeaving(null)}>
-        <View style={styles.sheet}>
-          <Text variant="title" accessibilityRole="header">
-            {texts.leave.title}
-          </Text>
-          <Text>{texts.leave.text}</Text>
-          <Button
-            label={texts.save}
-            block
-            disabled={!valid}
-            onPress={() => {
-              if (save()) setLeaving((current) => current && { ...current, confirmed: true });
-              else setLeaving(null);
-            }}
-          />
-          <Button label={texts.leave.discard} variant="secondary" block onPress={() => setLeaving((current) => current && { ...current, confirmed: true })} />
-          <Button label={texts.leave.stay} variant="text" block onPress={() => setLeaving(null)} />
-        </View>
-      </Sheet>
+      <LeaveGuard changed={changed} valid={valid} onSave={save} />
     </>
   );
 }
@@ -372,5 +360,4 @@ const styles = StyleSheet.create({
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space[2] },
   actions: { gap: space[2] },
   loading: { minHeight: size.rowMin, justifyContent: 'center', paddingHorizontal: space[4] },
-  sheet: { gap: space[4] },
 });
