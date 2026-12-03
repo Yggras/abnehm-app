@@ -272,6 +272,7 @@ export const challengeTexts = {
   reached: (stage: CommonStage) => `Gemeinsam erreicht: ${projectTexts.stageNames[stage]}`,
   outcome: { geschafft: 'geschafft', abgelaufen: 'abgelaufen', beendet: 'beendet' } satisfies Readonly<Record<EndedChallengeStatus, string>>,
   history: 'Bisherige Challenges',
+  proposeNew: 'Neue Challenge vorschlagen',
   historyRow: (period: string, outcome: string) => `${period} · ${outcome}`,
 };
 

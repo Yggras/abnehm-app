@@ -10,7 +10,7 @@ import { gameCatalog } from '@abnehm/game-rules/content';
 
 import { useClock } from '../clock/clock-context';
 import { Button, Card, color, ListGroup, ListRow, Notice, ProgressBar, radius, Skeleton, space, Text } from '../design';
-import type { RouteScreenProps } from '../navigation';
+import { openTarget, type RouteScreenProps } from '../navigation';
 import { ScreenFrame } from '../shell/ScreenFrame';
 import { titleOf, weekdayNames } from '../shell/texts';
 import { useChallengeHistory, useChallengeShares, useChallengeStage, useGameService } from './app-game-service';
@@ -68,7 +68,7 @@ function Content({
       ) : stage.type === 'aktiv' && stage.challengeId === challengeId ? (
         <Running game={game} running={stage} />
       ) : result !== undefined ? (
-        <Result result={result} />
+        <Result result={result} canProposeNew={stage.type === 'frei'} />
       ) : (
         <Notice tone="neutral" text={challengeTexts.gone} />
       )}
@@ -84,10 +84,10 @@ function Proposal({ game, proposal, partner, share }: { game: GameService; propo
     <View style={styles.list}>
       <Card variant={fromPartner && !proposal.accepted ? 'response' : 'standard'}>
         <View testID="challenge-vorschlag" style={styles.card}>
+          <Text variant="headline" accessibilityRole="header">{template.name}</Text>
           <Text variant="label" tone="inkMuted">
             {fromPartner ? challengeTexts.proposedBy(partner) : challengeTexts.sent}
           </Text>
-          <Text variant="headline" accessibilityRole="header">{template.name}</Text>
           <Text>{template.description}</Text>
           {share === undefined ? null : <Text variant="label">{challengeTexts.share(share, template.measure)}</Text>}
           {proposal.unfit && share?.type === 'passt' ? <Text variant="label">{challengeTexts.unfit}</Text> : null}
@@ -128,10 +128,10 @@ function Running({ game, running }: { game: GameService; running: RunningStage }
     <View style={styles.list}>
       <Card>
         <View testID="challenge-laufend" style={styles.card}>
+          <Text variant="title" accessibilityRole="header">{template.name}</Text>
           <Text variant="label" tone="inkMuted">
             {running.over ? challengeTexts.runningSince : `${challengeTexts.runningSince} · ${challengeTexts.remaining(Date.parse(running.endsAt) - Date.parse(reading.instant))}`}
           </Text>
-          <Text variant="title" accessibilityRole="header">{template.name}</Text>
           <Text tone="inkMuted">{template.description}</Text>
           <View style={styles.section}>
             {ownRequired === null ? (
@@ -151,7 +151,8 @@ function Running({ game, running }: { game: GameService; running: RunningStage }
       {running.ending ? (
         <Notice tone="neutral" text={challengeTexts.ending} />
       ) : running.over ? null : (
-        <Button block variant="secondary" label={challengeTexts.end} onPress={() => game.endChallenge(running.challengeId)} />
+        // Neutral und ohne Rückfrage, aber nicht das stärkste Element der Seite (Impeccable-Kritik zu #211).
+        <Button variant="text" label={challengeTexts.end} onPress={() => game.endChallenge(running.challengeId)} />
       )}
     </View>
   );
@@ -173,30 +174,37 @@ function StageTrack({ stage }: { stage: CommonStage }) {
 }
 
 /** Ergebnis einer beendeten Challenge mit positiver Zusammenfassung der erreichten Stufe (#211). */
-function Result({ result }: { result: ChallengeResult }) {
+function Result({ result, canProposeNew }: { result: ChallengeResult; canProposeNew: boolean }) {
   const reading = useClock().read();
   const template = challengeTemplate(result.templateKey);
   const deko = result.decoKey === null ? null : catalog.find('deko', result.decoKey);
   const decoEntry = deko?.type === 'found' ? deko.entry : null;
   return (
-    <Card>
-      <View testID={`challenge-ergebnis-${result.outcome}`} style={styles.card}>
-        <Text variant="label" tone={result.outcome === 'geschafft' ? 'success' : 'inkMuted'}>
-          {challengeTexts.result[result.outcome]}
-        </Text>
-        <Text variant="title" accessibilityRole="header">{template.name}</Text>
-        {decoEntry === null ? (
-          <Text>{challengeTexts.summary(result.stage)}</Text>
-        ) : (
-          <View style={styles.deko}>
-            <ObjectPreview art={decoEntry.art} />
-            <Text style={styles.dekoText}>{challengeTexts.decoInStorage(template.name, decoEntry.name)}</Text>
-          </View>
-        )}
-        <Text variant="label" tone="inkMuted">{periodText(result, reading.timeZone)}</Text>
-        {result.outcome === 'geschafft' ? null : <Text variant="label" tone="inkMuted">{challengeTexts.reached(result.stage)}</Text>}
-      </View>
-    </Card>
+    <View style={styles.list}>
+      <Card>
+        <View testID={`challenge-ergebnis-${result.outcome}`} style={styles.card}>
+          <Text variant="title" accessibilityRole="header">{template.name}</Text>
+          <Text variant="label" tone={result.outcome === 'geschafft' ? 'success' : 'inkMuted'}>
+            {challengeTexts.result[result.outcome]}
+          </Text>
+          {decoEntry === null ? (
+            <Text>{challengeTexts.summary(result.stage)}</Text>
+          ) : (
+            <View style={styles.deko}>
+              <ObjectPreview art={decoEntry.art} />
+              <Text style={styles.dekoText}>{challengeTexts.decoInStorage(template.name, decoEntry.name)}</Text>
+            </View>
+          )}
+          <Text variant="label" tone="inkMuted">{periodText(result, reading.timeZone)}</Text>
+          {/* Bei „gestartet“ sagt die Zusammenfassung schon alles (Impeccable-Kritik zu #211). */}
+          {result.outcome === 'geschafft' || result.stage === 'gestartet' ? null : (
+            <Text variant="label" tone="inkMuted">{challengeTexts.reached(result.stage)}</Text>
+          )}
+        </View>
+      </Card>
+      {/* Nach dem Ende ein Weg weiter, solange keine Challenge offen ist (Impeccable-Kritik zu #211). */}
+      {canProposeNew ? <Button block variant="secondary" label={challengeTexts.proposeNew} onPress={() => openTarget({ type: 'challenge.propose' })} /> : null}
+    </View>
   );
 }
 

@@ -354,6 +354,19 @@ describe('challenge.detail: laufende Challenge, Ergebnis und Verlauf', () => {
     expect(ergebnis.getByText('„Gut getrunken“ habt ihr gemeinsam geschafft. Trinkbrunnen liegt in deinem Lager.')).toBeOnTheScreen();
     expect(ergebnis.getByText('7.10. – 11.10.')).toBeOnTheScreen();
     expect(screen.queryByText('Bisherige Challenges')).toBeNull();
+
+    // Nach dem Ende führt die Seite weiter, solange keine Challenge offen ist.
+    await user.press(screen.getByRole('button', { name: 'Neue Challenge vorschlagen' }));
+    expect(screen).toHavePathname('/challenge/propose');
+  });
+
+  test('Ergebnis „beendet“ auf der Stufe „gestartet“: nur die Zusammenfassung, ohne „Gemeinsam erreicht“', async () => {
+    const opened = await world();
+    const challengeId = opened.endedChallengeOnServer({ templateKey: 'aktive_woche', outcome: 'beendet', stage: 'gestartet', startedAt: '2026-10-07T12:00:00.000Z', endedAt: '2026-10-08T09:00:00.000Z' });
+    await open(`/challenge/detail?challengeId=${challengeId}`, opened);
+
+    expect(screen.getByText('Ihr habt euch gemeinsam auf den Weg gemacht.')).toBeOnTheScreen();
+    expect(screen.queryByText(/Gemeinsam erreicht/)).toBeNull();
   });
 
   test('Ergebnis ohne Erfolg: positive Zusammenfassung der erreichten Stufe, darunter der Verlauf', async () => {
