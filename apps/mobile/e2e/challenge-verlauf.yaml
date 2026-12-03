@@ -67,6 +67,7 @@ name: Challenge-Verlauf
     visible: "Gemeinsam geschafft"
     timeout: 10000
 - assertVisible: "„Gut getrunken“ habt ihr gemeinsam geschafft. Trinkbrunnen liegt in deinem Lager."
+- waitForAnimationToEnd
 - takeScreenshot: challenge-verlauf-4-geschafft
 
 # Teil 3: Ergebnis „abgelaufen“ --------------------------------------------------------------------------
@@ -103,5 +104,6 @@ name: Challenge-Verlauf
 - extendedWaitUntil:
     visible: "Die Challenge-Woche ist vorbei"
     timeout: 30000
-- assertVisible: "Gemeinsam erreicht: gestartet"
+- assertVisible: "Ihr habt euch gemeinsam auf den Weg gemacht."
+- waitForAnimationToEnd
 - takeScreenshot: challenge-verlauf-5-abgelaufen
