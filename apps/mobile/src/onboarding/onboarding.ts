@@ -2,7 +2,7 @@ import type { Clock } from '@abnehm/clock';
 import type { DisplayName, EntityId, Instant } from '@abnehm/contracts/base';
 
 import type { AppAuth, RegisterResult, SignInResult } from '../auth';
-import type { LocalDatabase } from '../local-db';
+import type { DeviceMemory, LocalDatabase } from '../local-db';
 import { readOwnPerson } from '../local-db/person-header';
 import type { Plan } from '../plan';
 import { readLastPullAt, updateOwnPerson, type SyncCycleResult, type SyncWriter } from '../sync';
@@ -76,8 +76,18 @@ export type OnboardingPlan = Pick<Plan, 'saveInitialPlan' | 'hasPlanToday' | 'ha
 export type Onboarding = {
   /** Schritt 2: legt das Konto samt Person an; die Bestätigung aus Schritt 1 folgt mit der Person. */
   register(input: { email: string; password: string; displayName: DisplayName; disclaimerAcceptedAt: Instant }): Promise<RegisterResult>;
-  /** Schritt 2, „Ich habe schon ein Konto“. Eine schon bestätigte Person bleibt unverändert. */
-  signIn(input: { email: string; password: string; disclaimerAcceptedAt: Instant }): Promise<SignInResult>;
+  /**
+   * Anmelden: in Schritt 2 über „Ich habe schon ein Konto“ mit der Bestätigung aus Schritt 1, auf dem
+   * Anmeldebildschirm und nach `401` ohne. Eine schon bestätigte Person bleibt unverändert; ohne
+   * Bestätigung beginnt die Route `onboarding` bei Schritt 1, solange die Person keine hat.
+   */
+  signIn(input: { email: string; password: string; disclaimerAcceptedAt?: Instant }): Promise<SignInResult>;
+  /**
+   * Ob auf diesem Gerät schon einmal ein Konto angemeldet war, auch nach dem Abmelden. Dann zeigt der
+   * Zustand `ohne_sitzung` den Anmeldebildschirm statt Schritt 1, damit eine neue Person zuerst begrüßt
+   * wird (Spezifikation 1, User Story 1; #140). Ist der Gerätespeicher nicht lesbar, gilt das Gerät als neu.
+   */
+  knowsAccount(): boolean;
   /**
    * Zustand `bootstrap_ausstehend`: wiederholt einen ausstehenden Bootstrap und zieht die Person.
    * `displayName` braucht es nur nach `name_fehlt`.
@@ -145,6 +155,8 @@ export type OnboardingOptions = {
   writer: SyncWriter;
   /** Sync-Zyklus der geöffneten Kontodatenbank; `undefined` ohne geöffnete. */
   sync: () => Promise<SyncCycleResult> | undefined;
+  /** Gerätespeicher außerhalb der Kontodatenbanken, für `knowsAccount`. */
+  memory: DeviceMemory;
   onError: (error: unknown) => void;
   /** Erzeugt die `entryId` des Startgewichts. */
   newId: () => EntityId;
@@ -157,12 +169,15 @@ type OwnPerson = { accountId: string; disclaimerAccepted: boolean };
 
 const loading: OnboardingProgress = { type: 'laedt' };
 
+/** Schlüssel im Gerätespeicher: Auf dem Gerät war schon einmal ein Konto angemeldet. */
+const knownAccountKey = 'konto_angemeldet';
+
 /** Körperdaten gültig und mit „Weiter“ in Schritt 3 bestätigt, erkennbar an der `entryId` des Startgewichts. */
 function bodyDataConfirmed(draft: OnboardingDraft, body: BodyDataCheck): boolean {
   return body.type === 'vollstaendig' && draft.startWeightEntryId !== undefined;
 }
 
-export function createOnboarding({ auth, clock, writer, sync, onError, newId }: OnboardingOptions): Onboarding {
+export function createOnboarding({ auth, clock, writer, sync, memory, onError, newId }: OnboardingOptions): Onboarding {
   let handover: Handover | null = null;
   let current: { database: LocalDatabase; plan: OnboardingPlan; own: OwnPerson | null } | null = null;
   let snapshot: OnboardingProgress = loading;
@@ -204,6 +219,25 @@ export function createOnboarding({ auth, clock, writer, sync, onError, newId }: 
     }
   }
 
+  function knowsAccount(): boolean {
+    try {
+      return memory.getItemSync(knownAccountKey) !== null;
+    } catch (error) {
+      onError(error);
+      return false;
+    }
+  }
+
+  /** Jede geöffnete Kontodatenbank heißt: Auf dem Gerät war ein Konto angemeldet, gleich auf welchem Weg. */
+  function rememberAccount() {
+    if (knowsAccount()) return;
+    try {
+      memory.setItemSync(knownAccountKey, clock.read().instant);
+    } catch (error) {
+      onError(error);
+    }
+  }
+
   function personArrived(): boolean {
     return current !== null && current.database.read((tx) => readOwnPerson(tx) !== undefined);
   }
@@ -219,9 +253,13 @@ export function createOnboarding({ auth, clock, writer, sync, onError, newId }: 
 
     async signIn({ disclaimerAcceptedAt, ...credentials }) {
       const result = await auth.signIn(credentials);
-      if (result.type === 'signed_in') handover = { accountId: result.accountId, disclaimerAcceptedAt, displayName: null, personPending: false };
+      if (result.type === 'signed_in' && disclaimerAcceptedAt !== undefined) {
+        handover = { accountId: result.accountId, disclaimerAcceptedAt, displayName: null, personPending: false };
+      }
       return result;
     },
+
+    knowsAccount,
 
     async setUpAccount(input) {
       const displayName = input?.displayName ?? (handover?.personPending === true ? handover.displayName : null);
@@ -330,6 +368,7 @@ export function createOnboarding({ auth, clock, writer, sync, onError, newId }: 
     },
 
     opened(database, plan) {
+      rememberAccount();
       const entry: { database: LocalDatabase; plan: OnboardingPlan; own: OwnPerson | null } = { database, plan, own: null };
       current = entry;
       publish();

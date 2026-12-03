@@ -25,6 +25,7 @@ import { islandSyncEntities } from '../island/island-entities';
 import { sharedActionCommands } from '../island/shared-action-commands';
 import { composeAreaPorts } from '../area-ports';
 import { createDeviceLocalDatabases } from '../local-db/device-databases';
+import { deviceMemory } from '../local-db/device-memory';
 import { createLogout, syncBeforeLogout, type Logout } from '../logout';
 import {
   appNutrition,
@@ -305,7 +306,7 @@ function deviceState() {
   // Die Weiche folgt dem Auth-Modul ab seiner Entstehung; vorher öffnet es keine Kontodatenbank.
   gate = followSessionGate(session.auth);
   // Onboarding (Spezifikation 1): Schritte 1–2 vor dem Konto, Einrichtung und Bestätigung an der Person.
-  onboarding = createOnboarding({ auth: session.auth, clock: appClock, writer: syncWriter, sync: () => activeEngine?.sync(), onError, newId });
+  onboarding = createOnboarding({ auth: session.auth, clock: appClock, writer: syncWriter, sync: () => activeEngine?.sync(), memory: deviceMemory(), onError, newId });
   const logout = createLogout({
     auth: session.auth,
     revocations: session.revocations,

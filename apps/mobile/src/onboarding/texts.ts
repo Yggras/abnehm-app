@@ -37,6 +37,13 @@ export const onboardingTexts = {
   haveAccount: 'Ich habe schon ein Konto',
   newAccount: 'Neues Konto anlegen',
 
+  /** Anmeldebildschirm außerhalb des Onboardings, etwa nach dem Abmelden (#140); Designwert. */
+  signInAgainIntro: 'Schön, dass du wieder da bist. Melde dich mit deinem Konto an.',
+  /** Sperrzustand nach `401` (#140); Designwerte. Die Überschrift stand schon im Platzhalter aus #110. */
+  lockedHeadline: 'Bitte melde dich erneut an',
+  lockedIntro:
+    'Deine Sitzung ist abgelaufen oder wurde beendet, etwa nach einer Passwortänderung auf einem anderen Gerät. Mit demselben Konto ist alles auf diesem Gerät gleich wieder da.',
+
   offline: 'Für dein Konto brauchst du kurz Internet',
   retry: 'Erneut versuchen',
 

@@ -12,3 +12,4 @@ export type { BundledCatalog, CatalogDatabase, CatalogValue } from './catalog';
 export type { ReadContext, TransactionContext } from './context';
 export { LocalDatabaseClosedError, type LocalDatabase } from './local-database';
 export type { LocalDatabases } from './local-databases';
+export type { DeviceMemory } from './device-memory';
