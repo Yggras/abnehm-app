@@ -46,7 +46,7 @@ export function PhotoDraftEditor({
   draft: PhotoDraft;
   onChange: (draft: PhotoDraft) => void;
   meal: MealKey;
-  /** Mahlzeit und Tag, wie sie der Hinzufügen-Bildschirm nennt. */
+  /** Mahlzeit und Tag, wie sie der Hinzufügen-Bildschirm nennt; das Sheet eines Bestandteils wiederholt sie. */
   target: string;
   nutrition: Nutrition;
   search: FoodSearch;
@@ -94,14 +94,10 @@ export function PhotoDraftEditor({
 
   return (
     <View style={styles.draft} testID="fotoentwurf">
-      <View style={styles.head}>
-        <Text variant="title" accessibilityRole="header">
-          {texts.draft.title}
-        </Text>
-        <Text variant="caption" tone="inkMuted">
-          {target}
-        </Text>
-      </View>
+      {/* Mahlzeit und Tag nennt schon der Rahmen des Hinzufügen-Bildschirms darüber. */}
+      <Text variant="title" accessibilityRole="header">
+        {texts.draft.title}
+      </Text>
       <Notice tone="hint" icon="camera" text={texts.draft.estimate} />
       {expired ? (
         <View testID="hinweis-neutral">
@@ -284,7 +280,6 @@ function DraftSearch({
 
 const styles = StyleSheet.create({
   draft: { gap: space[4] },
-  head: { gap: space[1] },
   total: { gap: space[1] },
   section: { gap: space[2] },
   sheet: { gap: space[4] },

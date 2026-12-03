@@ -33,7 +33,8 @@ export const devicePhotoFiles: PhotoFiles = {
       const image = await context.renderAsync();
       try {
         const saved = await image.saveAsync({ compress: photoJpegCompress, format: SaveFormat.JPEG });
-        return { uri: saved.uri, part: { uri: saved.uri, name: 'foto.jpg', type: 'image/jpeg' } };
+        // `File` ist ein `Blob` mit Name und MIME-Typ der Datei (`image/jpeg`); so lädt `expo/fetch` ihn hoch.
+        return { uri: saved.uri, part: new File(saved.uri) };
       } finally {
         image.release();
       }

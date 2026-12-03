@@ -18,11 +18,13 @@ import type { OnlineResult } from '../online/online-result';
 export type CapturedPhoto = Readonly<{ uri: string; width: number; height: number }>;
 
 /**
- * Was `FormData` als Datei annimmt: auf dem Gerät `{ uri, name, type }` (React Native liest die Datei selbst,
- * https://github.com/facebook/react-native/blob/main/packages/react-native/Libraries/Network/FormData.js), in
- * Node-Tests ein `Blob`.
+ * Die Datei für `FormData`: ein `Blob`. Auf dem Gerät ist das `File` aus expo-file-system, das `Blob` implementiert
+ * (https://docs.expo.dev/versions/v58.0.0/sdk/filesystem/). Expo ersetzt `fetch` durch `expo/fetch`, und dessen
+ * `FormData`-Umwandlung nimmt nur Text, `Blob` und Objekte mit `bytes()`, nicht die React-Native-Form
+ * `{ uri, name, type }` (`convertFormData.ts` im Paket `expo`, SDK 58; Fehler „Unsupported FormDataPart
+ * implementation“, beobachtet im Development Build am 03.12.2026). In Node-Tests ein gewöhnlicher `Blob`.
  */
-export type UploadPart = Blob | Readonly<{ uri: string; name: string; type: 'image/jpeg' }>;
+export type UploadPart = Blob;
 
 /** Das verkleinerte Foto: seine lokale Datei und der Teil für den Upload. */
 export type PreparedPhoto = Readonly<{ uri: string; part: UploadPart }>;
@@ -80,10 +82,12 @@ export function createHttpPhotoAnalysis({
     let reply: Reply;
     let body: unknown;
     try {
-      // Der RPC-Typ kennt nur `File`; React Native nimmt dafür `{ uri, name, type }` (`UploadPart`).
+      // Der RPC-Typ verlangt `File`; jeder `Blob` landet als Datei im Formular.
       reply = await nutrition['photo-analysis'].$post({ form: { photo: part as File } }, { init: { signal: abort.signal } });
       body = await reply.json().catch(() => undefined);
-    } catch {
+    } catch (error) {
+      // Nur der Fehler des Transports, nie Bild oder Antwort (#22).
+      console.warn('[fotoanalyse] Upload ohne Antwort', error);
       return abort.signal.aborted ? { type: 'rejected', code: 'photo_analysis_unavailable' } : { type: 'offline' };
     } finally {
       clearTimeout(timeout);

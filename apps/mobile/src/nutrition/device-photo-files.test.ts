@@ -71,10 +71,9 @@ describe('Fotodateien auf dem Gerät (#163)', () => {
   it('verkleinert auf die lange Kante, speichert JPEG mit compress 0,8 und gibt die nativen Objekte frei', async () => {
     const prepared = await devicePhotoFiles.prepare({ uri: 'file:///cache/Camera/aufnahme.jpg', width: 3024, height: 4032 });
 
-    expect(prepared).toEqual({
-      uri: 'file:///cache/ImageManipulator/verkleinert.jpg',
-      part: { uri: 'file:///cache/ImageManipulator/verkleinert.jpg', name: 'foto.jpg', type: 'image/jpeg' },
-    });
+    expect(prepared.uri).toBe('file:///cache/ImageManipulator/verkleinert.jpg');
+    // Hochgeladen wird die Datei selbst als `File` aus expo-file-system.
+    expect(prepared.part).toMatchObject({ mockUri: 'file:///cache/ImageManipulator/verkleinert.jpg' });
     expect(mockNative.calls).toEqual([
       ['manipulate', 'file:///cache/Camera/aufnahme.jpg'],
       ['resize', { height: 1280 }],
