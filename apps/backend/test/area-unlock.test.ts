@@ -103,7 +103,7 @@ describe('Gebietsfreischaltung im Befehl des Levelaufstiegs', { timeout: 60_000 
     expect({ area: await areaOf(world, 't_gebiet_1'), intents: await areaIntents(world), unlocks: await unlocksOf(world) }).toEqual(before);
   });
 
-  it('die Entdeckung zählt nicht zum Ereignisdeckel: Am selben Inseltag kommen danach noch beide Besucher', async () => {
+  it('die Entdeckung zählt nicht zum Ereignisdeckel: Am selben Inseltag kommen danach noch Momos Wunsch und ein Besucher', async () => {
     const world = await builtWorld();
     await reach(world, 4, 1);
 
@@ -111,8 +111,8 @@ describe('Gebietsfreischaltung im Befehl des Levelaufstiegs', { timeout: 60_000 
 
     const today = await db(world).select({ type: islandEvent.type }).from(islandEvent).where(eq(islandEvent.islandId, world.islandId));
     expect(today.filter((event) => event.type === 'entdeckung')).toHaveLength(1);
-    // Tagesdeckel 2 (Spezifikation 4, Abschnitt 9), voll mit Besuchern.
-    expect(today.filter((event) => event.type === 'besuch')).toHaveLength(2);
+    // Tagesdeckel 2 (Spezifikation 4, Abschnitt 9), voll mit Momos erstem Wunsch (#206) und einem Besucher.
+    expect(today.filter((event) => event.type === 'momos_wunsch' || event.type === 'besuch').map((event) => event.type).sort()).toEqual(['besuch', 'momos_wunsch']);
   });
 
   it('zieht ein Gebiet nach, das ein Katalog-Update für ein schon erreichtes Formlevel bringt', async () => {

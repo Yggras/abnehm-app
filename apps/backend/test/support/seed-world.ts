@@ -9,6 +9,7 @@ import { canonicalRows, uncouplingRequestOf, withoutDerivedColumns, type SeedKey
 import { InstallationId, PushResult, type OutboxOperation } from '@abnehm/contracts/sync';
 
 import { islandEventCommands } from '../../../mobile/src/island/island-events.ts';
+import { momoWardrobeCommands } from '../../../mobile/src/island/momo-wardrobe.ts';
 import { islandObjectCommands } from '../../../mobile/src/island/object-commands.ts';
 import { islandSyncEntities } from '../../../mobile/src/island/island-entities.ts';
 import { challengeSyncEntities } from '../../../mobile/src/island/challenges.ts';
@@ -134,7 +135,7 @@ export async function seedPhone(backend: TestBackend, manifest: SeedManifest, ke
     clock,
     installationId: InstallationId.parse(installation.installationId),
     onCanonicalChanges: persistence.onCanonicalChanges,
-    commands: createLocalCommandRegistry({ database, writer, commands: [...foundationLocalCommands, ...dailyGoalCommands, ...planCommands, ...islandObjectCommands, ...islandEventCommands, confirmPhotoDraftCommand({ persistence })] }),
+    commands: createLocalCommandRegistry({ database, writer, commands: [...foundationLocalCommands, ...dailyGoalCommands, ...planCommands, ...islandObjectCommands, ...islandEventCommands, ...momoWardrobeCommands, confirmPhotoDraftCommand({ persistence })] }),
   });
   return {
     device,

@@ -1,5 +1,5 @@
 import type { EntityId } from '@abnehm/contracts/base';
-import type { MomoAppearance, PlacementTarget } from '@abnehm/contracts/island';
+import type { MomoAppearance, MomoSlot, PlacementTarget } from '@abnehm/contracts/island';
 import type { RouteTarget } from '@abnehm/contracts/routes';
 import { indexCatalog } from '@abnehm/game-rules/catalog';
 import { gameCatalog } from '@abnehm/game-rules/content';
@@ -10,7 +10,7 @@ import { BackHandler, StyleSheet, View } from 'react-native';
 import { Button, Sheet, space, Text } from '../design';
 import { openTarget, type TargetOf } from '../navigation';
 import { useMessageHost } from '../shell/MessageHost';
-import { MomoAppearanceProvider, MomoFigure } from '../momo';
+import { AccessoryPreview, MomoAppearanceProvider, MomoFigure } from '../momo';
 import type { BuildOutcome } from './build-object';
 import type { ContributeOutcome } from './community-project';
 import { buildOptions, type BlueprintOption } from './build-options';
@@ -25,6 +25,7 @@ import type { PlaceOutcome, UpgradeOutcome } from './object-commands';
 import { objectOptions, type StorageItem } from './object-options';
 import { ObjectSheet } from './ObjectSheet';
 import { ProjectSheet } from './ProjectSheet';
+import type { DressOutcome, Wardrobe, WardrobeItem } from './momo-wardrobe';
 import type { IslandSceneInput, SceneHit } from './scene-model';
 import { StorageSheet } from './StorageSheet';
 import { buildTexts, momoSheetTexts, objectTexts } from './texts';
@@ -77,6 +78,8 @@ export type HatchedIslandScreenProps = Readonly<{
   markEventsSeen(stateIds: readonly EntityId[]): void;
   /** Holt eine Belohnung ab (`GameService.claimEventReward`). */
   claimEventReward(stateId: EntityId): ClaimOutcome;
+  /** Legt Momo ein Accessoire an oder ab (`GameService.dress`, #206). */
+  dress(slot: MomoSlot, accessoryKey: string | null): DressOutcome;
   onOpen(view: Exclude<IslandEntry, SheetView>): void;
   /**
    * Einstieg zu den gemeinsamen Challenges im Momo-Sheet (#210, Nutzerentscheidung vom 19.11.2026):
@@ -126,7 +129,7 @@ function placingTitleOf(placing: Placing): string {
   return placing.from === 'insel' ? objectTexts.moving(placing.name) : objectTexts.placing(placing.name);
 }
 
-export function HatchedIslandScreen({ island, takeGrowthIntro, takeTransformation, build, upgrade, place, contribute, markEventsSeen, claimEventReward, onOpen, challengeEntry = null, requestedView, onViewHandled, bottomInset }: HatchedIslandScreenProps) {
+export function HatchedIslandScreen({ island, takeGrowthIntro, takeTransformation, build, upgrade, place, contribute, markEventsSeen, claimEventReward, dress, onOpen, challengeEntry = null, requestedView, onViewHandled, bottomInset }: HatchedIslandScreenProps) {
   const [sheet, setSheet] = useState<SheetContent | null>(null);
   const [placing, setPlacing] = useState<Placing | null>(null);
   const [appearing, setAppearing] = useState<string | null>(null);
@@ -304,6 +307,9 @@ export function HatchedIslandScreen({ island, takeGrowthIntro, takeTransformatio
           <MomoSheet
             appearance={island.appearance}
             level={island.progress.level}
+            wardrobe={island.wardrobe}
+            partnerName={island.partnerDisplayName}
+            onDress={(item) => void dress(item.slot, item.worn ? null : item.key)}
             onGrowth={() => setSheet({ type: 'wachstum' })}
             challenge={
               challengeEntry === null
@@ -356,17 +362,23 @@ export function HatchedIslandScreen({ island, takeGrowthIntro, takeTransformatio
 }
 
 /**
- * Momo-Sheet: Form und Level, dazu die Erklärung zum erneuten Öffnen und der Einstieg zu den gemeinsamen
- * Challenges (#210). Den Schrank ergänzt #206.
+ * Momo-Sheet: Form und Level, der gemeinsame Schrank (#206), die Erklärung zum erneuten Öffnen und der Einstieg
+ * zu den gemeinsamen Challenges (#210). Die Figur oben zeigt sofort, was Momo trägt.
  */
 function MomoSheet({
   appearance,
   level,
+  wardrobe,
+  partnerName,
+  onDress,
   onGrowth,
   challenge,
 }: {
   appearance: MomoAppearance;
   level: number;
+  wardrobe: Wardrobe;
+  partnerName: string;
+  onDress(item: WardrobeItem): void;
   onGrowth(): void;
   challenge: Readonly<{ label: string; open(): void }> | null;
 }) {
@@ -381,8 +393,45 @@ function MomoSheet({
           {appearance.formKey !== null && <Text tone="inkMuted">{momoSheetTexts.formAndLevel(appearance.formKey, level)}</Text>}
         </View>
       </View>
+      <WardrobeSection wardrobe={wardrobe} partnerName={partnerName} onDress={onDress} />
       {challenge === null ? null : <Button block variant="secondary" label={challenge.label} onPress={challenge.open} />}
       <Button block variant="secondary" label={momoSheetTexts.growth} onPress={onGrowth} />
+    </View>
+  );
+}
+
+/**
+ * Schrank (#206): alle Stücke der Insel, nach Stelle geordnet; je Stück „Anlegen“ bzw. beim getragenen
+ * „Trägt Momo“ mit „Ablegen“. Ein anderes Stück an derselben Stelle legt das getragene ab.
+ */
+function WardrobeSection({ wardrobe, partnerName, onDress }: { wardrobe: Wardrobe; partnerName: string; onDress(item: WardrobeItem): void }) {
+  return (
+    <View style={styles.wardrobe}>
+      <Text variant="bodyStrong" accessibilityRole="header">{momoSheetTexts.wardrobe}</Text>
+      {wardrobe.items.length === 0 ? (
+        <Text tone="inkMuted">{momoSheetTexts.wardrobeEmpty}</Text>
+      ) : (
+        <>
+          <Text variant="label" tone="inkMuted">{momoSheetTexts.wardrobeShared(partnerName)}</Text>
+          {wardrobe.items.map((item) => (
+            <View key={item.key} style={styles.piece}>
+              <AccessoryPreview art={item.art} slot={item.slot} />
+              <View style={styles.title}>
+                <Text variant="bodyStrong">{item.name}</Text>
+                <Text variant="label" tone="inkMuted">
+                  {item.worn ? `${momoSheetTexts.slots[item.slot]} · ${momoSheetTexts.wearing}` : momoSheetTexts.slots[item.slot]}
+                </Text>
+              </View>
+              <Button
+                variant={item.worn ? 'secondary' : 'primary'}
+                label={item.worn ? momoSheetTexts.dressOff : momoSheetTexts.dressOn}
+                accessibilityLabel={item.worn ? momoSheetTexts.dressOffFor(item.name) : momoSheetTexts.dressOnFor(item.name)}
+                onPress={() => onDress(item)}
+              />
+            </View>
+          ))}
+        </>
+      )}
     </View>
   );
 }
@@ -406,5 +455,7 @@ const styles = StyleSheet.create({
   sheet: { gap: space[4] },
   momo: { flexDirection: 'row', alignItems: 'center', gap: space[4] },
   title: { flex: 1, gap: space[1] },
+  wardrobe: { gap: space[3] },
+  piece: { flexDirection: 'row', alignItems: 'center', gap: space[3] },
   sentences: { gap: space[2] },
 });

@@ -68,6 +68,16 @@ export const momoSheetTexts = {
     'Sind beide Hälften voll, steigt Momo ein Level.',
   ],
   understood: 'Verstanden',
+  /** Schrank (#206): Überschrift, Stellen, Zustand je Stück und Leerzustand. */
+  wardrobe: 'Schrank',
+  slots: { kopf: 'Kopf', hals: 'Hals' } as const,
+  wearing: 'Trägt Momo',
+  dressOn: 'Anlegen',
+  dressOff: 'Ablegen',
+  dressOnFor: (accessory: string) => `${accessory} anlegen`,
+  dressOffFor: (accessory: string) => `${accessory} ablegen`,
+  wardrobeEmpty: 'Noch leer. Wenn Momo einen Wunsch hat und du ihn erfüllst, kommt ein Accessoire hinein.',
+  wardrobeShared: (partner: string) => `Gehört euch beiden. Was du anlegst, sieht auch ${partner}.`,
 };
 
 /**
@@ -163,8 +173,20 @@ export const eventTexts = {
   howTo: (blueprint: string) => `Wenn du den Bauplan ${blueprint} baust, kannst du die Belohnung abholen.`,
   claim: 'Belohnung abholen',
   /** Bestätigung im Sheet nach dem Abholen. */
-  claimed: (reward: Readonly<{ type: 'bauplan' | 'deko'; name: string }>) =>
-    reward.type === 'bauplan' ? `Neuer Bauplan: ${reward.name}` : `${reward.name} liegt jetzt in deinem Lager`,
+  claimed: (reward: Readonly<{ type: 'bauplan' | 'deko' | 'accessoire'; name: string }>) =>
+    reward.type === 'bauplan'
+      ? `Neuer Bauplan: ${reward.name}`
+      : reward.type === 'accessoire'
+        ? `${reward.name} liegt jetzt in Momos Schrank`
+        : `${reward.name} liegt jetzt in deinem Lager`,
+  /** Unter der Bestätigung eines Accessoires: Der Schrank liegt im Momo-Sheet, das ein Tipp auf Momo öffnet. */
+  claimedWardrobeHint: 'Tipp auf Momo, um den Schrank zu öffnen.',
+  /** Momos Wunsch (#206): Ankunft, Karte und zugänglicher Name des Abholens. */
+  momoWish: 'Momo hat einen Wunsch',
+  momoWishText: 'Stell etwas Neues in deine Ecke.',
+  momoWishReward: (accessory: string) => `Bringt ${accessory} für Momos Schrank`,
+  momoWishHowTo: 'Bau etwas in deine Ecke oder stell etwas aus dem Lager oder deinem Rollenbereich hinein. Dann kannst du die Belohnung abholen.',
+  claimForMomo: 'Belohnung von Momo abholen',
   /** Zugänglicher Name von „Belohnung abholen“ in einer Karte. */
   claimFor: (visitor: string) => `Belohnung von ${visitor} abholen`,
   /** Entdeckung (#204): Abschnitt, Ankunft, Karte und zugänglicher Name des Abholens. */

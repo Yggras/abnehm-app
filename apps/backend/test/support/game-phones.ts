@@ -15,6 +15,7 @@ import { insertDailyGoalForTest } from '../../../mobile/src/daily-goals/testing/
 import { energyBookingEntity } from '../../../mobile/src/energy/index.ts';
 import { challengeLocalCommands, challengeSyncEntities } from '../../../mobile/src/island/challenges.ts';
 import { islandEventCommands } from '../../../mobile/src/island/island-events.ts';
+import { momoWardrobeCommands } from '../../../mobile/src/island/momo-wardrobe.ts';
 import { communityProjectCommands } from '../../../mobile/src/island/community-project.ts';
 import { islandObjectCommands } from '../../../mobile/src/island/object-commands.ts';
 import { createGameService, type GameService } from '../../../mobile/src/island/game-service.ts';
@@ -95,7 +96,7 @@ export async function gamePhone(backend: TestBackend, accountId: string, device:
     }),
     clock,
     installationId: newId(),
-    commands: createLocalCommandRegistry({ database, writer, commands: [...foundationLocalCommands, ...sharedActionCommands, ...challengeLocalCommands, ...islandObjectCommands, ...communityProjectCommands, ...islandEventCommands] }),
+    commands: createLocalCommandRegistry({ database, writer, commands: [...foundationLocalCommands, ...sharedActionCommands, ...challengeLocalCommands, ...islandObjectCommands, ...communityProjectCommands, ...islandEventCommands, ...momoWardrobeCommands] }),
   });
   const game: GameService = createGameService({ database, writer, clock, newId, ...quietGameDependencies, planReader });
   const latest = <T,>(subscribe: (listener: (value: T) => void) => () => void) => {

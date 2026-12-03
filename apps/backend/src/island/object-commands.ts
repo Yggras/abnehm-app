@@ -8,6 +8,7 @@ import type { CanonicalChange } from '@abnehm/contracts/sync';
 import { decidePlacement, decideUpgrade } from '@abnehm/game-rules/building';
 import { indexCatalog } from '@abnehm/game-rules/catalog';
 import { gameCatalog } from '@abnehm/game-rules/content';
+import { zoneOf } from '@abnehm/game-rules/events';
 
 import { policies } from '../authorization/authorization.ts';
 import { changeWriter, updated } from '../coupling/change-writer.ts';
@@ -19,6 +20,7 @@ import { canonicalAfterWrite } from '../sync/sync.ts';
 import { vacateField } from './field-occupancy.ts';
 import { gameRejection, type GameRefusal } from './game-rejection.ts';
 import { islandObjectEntity } from './island-entities.ts';
+import { fulfillMomoWishes } from './island-events.ts';
 import { playingRole } from './playing-role.ts';
 import { progressChanges } from './progress-change.ts';
 
@@ -115,6 +117,7 @@ export const placeObjectCommand: ServerCommand<PlaceObject> = {
     const couplingId = EntityId.parse(resource.couplingId);
     const { object, role } = await activeObject(tx, payload.islandObjectId, actor.personId);
     const fieldId = payload.target.type === 'feld' ? payload.target.fieldId : null;
+    let targetKey: string | null = null;
     if (fieldId !== null) {
       const [field] = await tx.select().from(islandField).where(eq(islandField.id, fieldId));
       if (field === undefined) throw new Error('Inselfeld fehlt trotz Autorisierung');
@@ -124,16 +127,24 @@ export const placeObjectCommand: ServerCommand<PlaceObject> = {
         person: { personId: actor.personId, role },
       });
       if (decision.type === 'verboten') return refuse(tx, payload.islandObjectId, decision);
+      targetKey = field.fieldKey;
     }
     // Steht das Objekt schon dort, ändert sich nichts; die Antwort nennt seinen Zustand.
     if (object.fieldId === fieldId) return { changes: [await canonicalAfterWrite(tx, islandObjectEntity, payload.islandObjectId)], idMappings: [] };
 
+    const [source] = object.fieldId === null ? [] : await tx.select({ key: islandField.fieldKey }).from(islandField).where(eq(islandField.id, object.fieldId));
     const changes: CanonicalChange[] = fieldId === null ? [] : await vacateField(tx, { fieldId, couplingId, incoming: payload.islandObjectId, at });
     await changeWriter(tx, at)({ entityType: 'island_object', couplingId }, async (stamp) => {
       await tx.update(islandObject).set({ fieldId, ...updated(stamp) }).where(eq(islandObject.id, payload.islandObjectId));
       return payload.islandObjectId;
     });
     changes.push(await canonicalAfterWrite(tx, islandObjectEntity, payload.islandObjectId));
+    // Aus Lager oder Rollenbereich in die eigene Ecke erfüllt Momos offenen Wunsch (#206).
+    const from = zoneOf(catalog, source?.key ?? null);
+    const to = zoneOf(catalog, targetKey);
+    if (from !== null && to !== null) {
+      changes.push(...(await fulfillMomoWishes(tx, { islandId: EntityId.parse(object.islandId), couplingId, personId: actor.personId, from, to, at })));
+    }
     return { changes, idMappings: [] };
   },
 };

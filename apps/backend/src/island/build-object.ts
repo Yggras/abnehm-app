@@ -7,6 +7,7 @@ import type { CanonicalChange } from '@abnehm/contracts/sync';
 import { decideBuild } from '@abnehm/game-rules/building';
 import { indexCatalog } from '@abnehm/game-rules/catalog';
 import { gameCatalog } from '@abnehm/game-rules/content';
+import { zoneOf } from '@abnehm/game-rules/events';
 
 import { policies } from '../authorization/authorization.ts';
 import { changeWriter } from '../coupling/change-writer.ts';
@@ -17,7 +18,7 @@ import { canonicalAfterWrite } from '../sync/sync.ts';
 import { vacateField } from './field-occupancy.ts';
 import { gameRejection } from './game-rejection.ts';
 import { islandObjectEntity } from './island-entities.ts';
-import { fulfillWishes } from './island-events.ts';
+import { fulfillMomoWishes, fulfillWishes } from './island-events.ts';
 import { playingRole } from './playing-role.ts';
 import { progressChanges } from './progress-change.ts';
 
@@ -32,7 +33,8 @@ import { progressChanges } from './progress-change.ts';
 // wechselt atomar ins Lager. Festlegung in #191, weil die Spezifikation den Feldkonflikt nur für
 // `placeObject` nennt.
 //
-// Erfüllt der Bau einen offenen Besucherwunsch der Person, wird er im selben Befehl erfüllbar (#202).
+// Erfüllt der Bau einen offenen Besucherwunsch der Person, wird er im selben Befehl erfüllbar (#202); ein Bau
+// in der eigenen Ecke erfüllt ebenso Momos offenen Wunsch (#206).
 //
 // Hebt der Bau die Insel auf ein neues Level, entstehen Freischaltungen, Ereignis und Intents im selben
 // Befehl (`progressChanges`, #200).
@@ -99,8 +101,10 @@ export const buildObjectCommand: ServerCommand<BuildObject> = {
       }),
     );
     changes.push(...(await progressChanges(tx, islandId, at)));
-    // Ein Bau kann offene Besucherwünsche erfüllen (#202).
+    // Ein Bau kann offene Besucherwünsche erfüllen (#202), in der eigenen Ecke auch Momos Wunsch (#206).
     changes.push(...(await fulfillWishes(tx, { islandId, couplingId, personId: actor.personId, catalogKey: payload.blueprintKey, at })));
+    const to = zoneOf(catalog, field.fieldKey);
+    if (to !== null) changes.push(...(await fulfillMomoWishes(tx, { islandId, couplingId, personId: actor.personId, from: 'neu', to, at })));
     return { changes, idMappings: [] };
   },
 };

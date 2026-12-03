@@ -290,6 +290,32 @@ export function claimEventRewardKey(islandEventStateId: EntityId): string {
   return `ereignis_belohnung:${islandEventStateId}`;
 }
 
+/** Stelle eines Momo-Accessoires: Kopf oder Hals (Spezifikation 0, Abschnitt 8). */
+export const MomoSlot = z.enum(['kopf', 'hals']);
+export type MomoSlot = z.infer<typeof MomoSlot>;
+
+/**
+ * Nutzlast des Fachbefehls `dressMomo(stelle, schluessel | null)` (Spezifikation 4, Abschnitt 2.3; #206):
+ * Momo an einer Stelle ein Accessoire der Insel anlegen oder es mit `null` ablegen. Offline vormerkbar; es
+ * gilt Last-Write-Wins in Server-Eingangsreihenfolge (gemeinsamer Schrank, letzte Änderung gilt). Der Server
+ * prüft, dass das Accessoire der Insel gehört und zur Stelle passt. Die Ausstattung je Insel und Stelle trägt
+ * die ID `momoOutfitId(islandId, slot)`; die Nutzlast nennt sie deshalb nicht.
+ */
+export const DressMomo = z.strictObject({
+  /** ID des Spielbefehls; jede Änderung ist ein eigener Befehl. */
+  commandId: EntityId,
+  islandId: EntityId,
+  slot: MomoSlot,
+  /** Getragenes Accessoire; `null` legt das Stück an dieser Stelle ab. */
+  accessoryKey: CatalogKey.nullable(),
+});
+export type DressMomo = z.infer<typeof DressMomo>;
+
+/** Fachlicher Schlüssel von `dressMomo`: je Spielbefehl genau eine Änderung. */
+export function dressMomoKey(commandId: EntityId): string {
+  return `ankleiden:${commandId}`;
+}
+
 /**
  * Nutzlast des Fachbefehls `proposeChallenge` (Spezifikation 4, Abschnitt 10; #210): eine Person schlägt
  * dem Partner eine Challenge-Vorlage vor. Die ID vergibt das Gerät; Person und Kopplung kommen aus der

@@ -7,6 +7,7 @@ import {
   ContributeToProject,
   DecideChallengeProposal,
   DecideSharedAction,
+  DressMomo,
   IslandEventKind,
   IslandProgress,
   IslandRecord,
@@ -16,6 +17,7 @@ import {
   MomoAppearance,
   MomoForm,
   MomoMood,
+  MomoSlot,
   PlacementTarget,
   PlaceObject,
   ProposeChallenge,
@@ -242,6 +244,22 @@ export const islandFixtures = {
     invalid: {
       'Belohnung aus dem Client': { islandEventStateId: islandEventState, reward: { type: 'bauplan', key: 'brunnen' } },
       'ohne Ereignisstand': {},
+    },
+  }),
+  MomoSlot: fixtures(MomoSlot, {
+    valid: { 'Kopf': 'kopf', 'Hals': 'hals' },
+    invalid: { 'Schwanz': 'schwanz', 'leer': '' },
+  }),
+  DressMomo: fixtures(DressMomo, {
+    valid: {
+      'Strohhütchen anlegen': { commandId: command, islandId: island, slot: 'kopf', accessoryKey: 'strohhuetchen' },
+      'Hals ablegen': { commandId: command, islandId: island, slot: 'hals', accessoryKey: null },
+    },
+    invalid: {
+      'ohne Stelle': { commandId: command, islandId: island, accessoryKey: 'strohhuetchen' },
+      'unbekannte Stelle': { commandId: command, islandId: island, slot: 'schwanz', accessoryKey: 'strohhuetchen' },
+      'Ausstattung aus dem Client': { commandId: command, islandId: island, slot: 'kopf', accessoryKey: 'strohhuetchen', couplingId: coupling },
+      'ohne Befehls-ID': { islandId: island, slot: 'kopf', accessoryKey: null },
     },
   }),
   PlacementTarget: fixtures(PlacementTarget, {

@@ -415,10 +415,11 @@ Einzahlen, Projektabschluss und das Projekt-Sheet (Abschnitte 2.2, 2.5, 8 und 13
   - Sätze außer den Zitaten aus Spezifikation 4, Abschnitt 8 sind Designwerte aus #208, nicht belegt (`projectTexts` in `texts.ts`).
 - **Tests:** Spielregeln in `packages/game-rules/test/projects.test.ts`; Server in `apps/backend/test/contribute-to-project.test.ts` (Tracer, Kürzen, zweites Gerät, Retry, Abschluss, Rollentausch, Partner-Pull, Autorisierungsmatrix über `contributeToProjectCommandScenario` in `test/support/projects.ts`); App gegen Hono-App in `community-project-app.test.ts`; Oberfläche in `scene-model.test.ts`, `art.test.ts` und `ProjectSheet.test.tsx`.
 - **Seed `projekt-abschluss`** (`packages/contracts/seeds/projekte.ts`, „Projektabschluss mit Start des nächsten Projekts“): `gekoppelt` ohne Bauten. Annas Einzahlung von 20 liegt schon auf dem Server, Philipps iPhone hat seine 20 offline vorgemerkt. Sein Sync macht das Gartenhäuschen fertig, der Ausbau beginnt, und die Insel steigt auf Level 2. Ohne Bauten, weil der Abschluss sonst über Level 4 samt Gebiet führte; nur das iPhone, damit ein Gerät den Abschluss zeigt. Seed-Link `abnehmapp-dev://seed?szenario=projekt-abschluss&ziel=/momo`.
+- **Seed `momo-schrank`** (`packages/contracts/seeds/momo-schrank.ts`, Momos Wunsch und Schrank, #206): `gekoppelt` mit Momos erstem Wunsch für Philipp seit dem Schlüpfen, noch nicht erfüllt; er wünscht sich die Muschelkette, der Schrank ist leer. Philipp stellt ein Objekt neu in seine Ecke, holt die Kette im Sheet „Ereignisse“ ab und legt sie im Momo-Sheet an; Annas Gerät zeigt Momo nach ihrem Sync damit. Beide Geräte, damit der Gerätelauf beide Seiten des gemeinsamen Schranks zeigt. Seed-Link `abnehmapp-dev://seed?szenario=momo-schrank&ziel=/momo`.
 
 ### Insel-Ereignisse: Erzeugung und Besucher mit Wunsch
 
-Spezifikation 4, Abschnitt 9; #202. Hier steht der Ereignistyp **Besucher mit Wunsch**; die **Entdeckung** beschreibt „Gebiete, Entwicklungsformen und Entdeckung“ (#204). Momos Wunsch (#206) und Inselwetter (#207) melden sich mit ihren Tickets an denselben Stellen an. Hinweise wie Tab-Punkt und `islandNotice` liefert #203.
+Spezifikation 4, Abschnitt 9; #202. Hier steht der Ereignistyp **Besucher mit Wunsch**; die **Entdeckung** beschreibt „Gebiete, Entwicklungsformen und Entdeckung“ (#204), **Momos Wunsch** der folgende Abschnitt (#206). Inselwetter (#207) meldet sich mit seinem Ticket an denselben Stellen an. Hinweise wie Tab-Punkt und `islandNotice` liefert #203.
 
 - **Spielregeln** (`@abnehm/game-rules/events`, Zufall in `@abnehm/game-rules/random`):
   - **Ereignistakt:** `freeEventSlots` (Tagesdeckel 2) und `personalEventAllowed` (je Person höchstens 1 neues personenbezogenes Ereignis je Tag und nur unter 4 offenen).
@@ -452,6 +453,28 @@ Spezifikation 4, Abschnitt 9; #202. Hier steht der Ereignistyp **Besucher mit Wu
   - **App gegen Hono-App:** `island-events-app.test.ts` prüft Tracer, eine andere kanonische Belohnung und die Ablehnung nach dem Entkoppeln.
   - **Oberfläche:** `EventsSheet.test.tsx`.
   - **Seeds:** Seit #202 bringt `gekoppelt` die zwei Besucher von heute mit. Sonst erzeugte der erste Pull im Seed-Lauf neue. Das Szenario `ereignisse-voll` („volles Ereignis-Kontingent (4 offen)“) prüfen `seeds.test.ts`, die Manifest-Suite und `seed-island-app.test.ts`.
+
+### Momos Wunsch, Schrank und Ankleiden
+
+Spezifikation 4, Abschnitte 2.3, 6 und 9; #206. Accessoires kommen nur aus Momos Wunsch und gehören dem Paar.
+
+- **Spielregeln** (`@abnehm/game-rules/events`):
+  - **Takt:** `momoWishDue` ist wahr, wenn seit dem Inseltag des letzten Wunschs mindestens 14 Tage vergangen sind. Vor dem ersten Wunsch ist er sofort fällig ([Nutzerentscheidung in #206](https://github.com/Yggras/abnehm-app/issues/206#issuecomment-7378812944)).
+  - **Planung:** `planMomoWish` gibt den Wunsch mit Laufnummer `n` an die Person `(n − 1) mod 2` in der Reihenfolge „annehmende Person der Rollenwahl, dann die andere“. Er belegt einen Platz des Tagesdeckels und zählt zur Grenze je Person. Darf seine Person heute nichts Neues bekommen, wartet er auf sie, damit die Abwechslung bleibt ([Festlegung in #206](https://github.com/Yggras/abnehm-app/issues/206#issuecomment-7378812944), nicht aus der Spezifikation belegt). Belohnung ist ein Accessoire, das weder der Insel gehört noch einem offenen Wunsch versprochen ist. Gibt es keines, setzt er aus, bis ein Katalog-Update neue Stücke bringt. `planIslandDay` plant Momos Wunsch vor den Besuchern.
+  - **Bedingung:** `fulfillsMomoWish(von, nach)` ist wahr, wenn ein Objekt neu in die eigene Ecke kommt (gebaut, aus dem Lager oder aus dem Rollenbereich); `zoneOf` liefert die Feldart. `resolveMomoWishReward` wählt beim Abholen ein anderes freies Stück, falls das versprochene schon im Schrank liegt.
+- **Verträge:** `DressMomo` (`commandId`, `islandId`, `slot`, `accessoryKey | null`), `MomoAccessoryRecord`, `MomoOutfitRecord` und `MomoWishDetails` im Feld `reward` des Ereignisses. Die Ausstattung trägt je Insel und Stelle die ID `momoOutfitId`.
+- **Server:**
+  - Der Vor-Pull-Schritt `island_events` erzeugt Momos Wunsch mit dem Anlassschlüssel `momowunsch:‹n›`. Ohne angenommene Rollenwahl, etwa in Seeds, beginnt das Mitglied mit der kleineren Personen-ID.
+  - `buildObject` und `placeObject` setzen offene Wünsche Momos der Person im selben Befehl auf `erfuellbar` (`fulfillMomoWishes`).
+  - `claimEventReward` legt das Accessoire unter `eventRewardId(stand)` in den Schrank und schreibt das gemeinsame Ereignis `accessoire` („Neues Accessoire im Schrank“ auf „Wir“). Das Ereignis wird vor dem Accessoire geschrieben, damit ein Pull die Herkunft vor dem Stück liefert.
+  - `dressMomo` (`apps/backend/src/island/momo-outfit.ts`) prüft über die Ressource `island` die aktive Mitgliedschaft. Es lehnt ein fremdes oder nicht vorhandenes Accessoire und eine falsche Stelle mit `conflict` ab, einen unbekannten Schlüssel mit `unknown_catalog_key`, und schreibt sonst nach Last-Write-Wins.
+- **App:**
+  - `momo-wardrobe.ts` liest den Schrank (`readWardrobe`) und kleidet Momo offline an (`game.dress`).
+  - Momos Wunsch gilt auf dem Gerät als erfüllbar, wenn der Server ihn so gesetzt hat oder eine eigene ausstehende Bau- oder Platzier-Operation ein Objekt in die Ecke stellt (`hasPendingCornerMove`). Lehnt der Server diese Operation ab, verschwindet mit ihr der Nachweis.
+  - Lehnt der Server das Abholen ab, legt Momo das vorläufige Stück ab (`undressUnconfirmed`), und es verschwindet.
+  - `appearanceAt` nimmt die getragenen Stücke in `MomoAppearance` auf; so zeigen Insel, Momo-Sheet und `MomoFigure` auf „Heute“ dieselbe Ausstattung.
+- **Oberfläche:** Im Sheet „Ereignisse“ steht Momos Wunsch als erste Karte unter „Offene Wünsche“. Der Schrank steht im Momo-Sheet (Momo antippen): alle Stücke mit „Anlegen“ bzw. „Trägt Momo“ und „Ablegen“. `AccessoryPreview` zeichnet ein Stück wie am Rig. Sätze sind Designwerte aus #206, nicht belegt.
+- **Tests:** Regeln in `packages/game-rules/test/momo-wish.test.ts` (Wahrheitstabellen für 14-Tage-Takt, Abwechslung und Katalogende mit Test-Katalog), Server in `apps/backend/test/momo-wish.test.ts` (mehrere Wochen, Bedingung, Abholen, Last-Write-Wins, Autorisierung), App gegen Hono-App in `momo-wish-app.test.ts`, Oberfläche in `MomoWardrobe.test.tsx`, Seed `momo-schrank` in `seed-island-app.test.ts`. Gerätelauf und Vorlage der Impeccable-Kritik: Maestro `apps/mobile/e2e/schrank.yaml` (Wunsch, Bau in die Ecke, Abholen, Anlegen und Ablegen im Schrank), Aufruf mit `scripts/e2e-run --ablauf schrank`.
 
 ### Momo-Reaktionen und Stimmungen
 

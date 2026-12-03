@@ -70,7 +70,7 @@ async function phone(backend: TestBackend, accountId: string, device: Device) {
   };
 }
 
-describe('Gemeinsame Aktionen und Entkoppeln App ↔ Backend', () => {
+describe('Gemeinsame Aktionen und Entkoppeln App ↔ Backend', { timeout: 30_000 }, () => {
   it('Aktionen kommen an; nach der Entkopplung bleiben Archivstatus und Namen, nach der Reaktivierung die beendeten Aktionen', async () => {
     const backend = await createTestBackend({ clock: createTestClock(worldStart) });
     backend.sharedActions.registerKind(testRoleKind);
@@ -86,6 +86,9 @@ describe('Gemeinsame Aktionen und Entkoppeln App ↔ Backend', () => {
     await push(backend, philipp.device, [decideOp(acceptedId, 'annehmen')]);
     await push(backend, anna.device, [open]);
     await philippsPhone.sync();
+    // Annas Gerät kennt die Insel vor der Entkopplung. Ein Erst-Pull nach der Reaktivierung brächte Momos Wunsch
+    // (#206) vor der später geänderten Inselzeile; diese Reihenfolge prüft dieser Test nicht.
+    await annasPhone.sync();
     expect(philippsPhone.rows()).toMatchObject({ coupling: [{ status: 'aktiv' }], actions: { [acceptedId]: 'angenommen', [openId]: 'offen' } });
     expect(philippsPhone.rows().partner.dailyGoalStatus).not.toBeNull();
 

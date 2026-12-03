@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 
 import { EntityId, Instant } from '@abnehm/contracts/base';
@@ -27,11 +27,14 @@ const rejection = (result: unknown) => result as { type: string; error?: { code:
 describe('Ereignisgenerator', { timeout: 60_000 }, () => {
   it('Tracer: Nach dem Pull ist ein Besucher mit Wunsch da, für jede Person einer, mit Stand nur für die zuständige Person', async () => {
     const world = await builtWorld();
+    // Am ersten Inseltag bekommt Philipp Momos Wunsch (#206), am zweiten beide einen Besucher.
+    await pullAll(world.backend, world.actor);
+    nextDay(world);
 
     const { changes } = await pullAll(world.backend, world.actor);
 
-    const visits = await visitsOf(world);
-    expect(visits.map((visit) => visit.occasionKey)).toEqual(['tag:2026-10-14:1', 'tag:2026-10-14:2']);
+    const visits = (await visitsOf(world)).filter((visit) => visit.occasionKey.startsWith('tag:2026-10-15:'));
+    expect(visits.map((visit) => visit.occasionKey)).toEqual(['tag:2026-10-15:1', 'tag:2026-10-15:2']);
     expect(new Set(visits.map((visit) => visit.responsiblePersonId))).toEqual(new Set([world.philipp.personId, world.anna.personId]));
     const philipps = await visitOf(world, world.philipp);
     expect(philipps).toMatchObject({ eventId: islandEventId(world.islandId, philipps.occasionKey), status: 'offen' });
@@ -41,11 +44,13 @@ describe('Ereignisgenerator', { timeout: 60_000 }, () => {
     expect(visitorBlueprints('bauen')).toContain(philipps.details.reward.key);
     // Philipp bekommt beide Ereignisse der Insel, aber nur seinen eigenen Ereignisstand.
     const pulled = changes.filter((change) => change.entityType === 'island_event' || change.entityType === 'island_event_state');
-    // Dazu kommt das Ereignis „Momo ist geschlüpft“.
+    // Dazu kommen „Momo ist geschlüpft“, Momos Wunsch und Annas Besucher vom ersten Tag.
     const pulledEvents = pulled.filter((change) => change.entityType === 'island_event').map((change) => change.entityId);
-    expect(pulledEvents).toHaveLength(3);
+    expect(pulledEvents).toHaveLength(5);
     expect(pulledEvents).toEqual(expect.arrayContaining(visits.map((visit) => visit.eventId)));
-    expect(pulled.filter((change) => change.entityType === 'island_event_state').map((change) => change.entityId)).toEqual([philipps.stateId]);
+    const pulledStates = pulled.filter((change) => change.entityType === 'island_event_state').map((change) => change.entityId);
+    expect(pulledStates).toHaveLength(2);
+    expect(pulledStates).toContain(philipps.stateId);
   });
 
   it('ist idempotent: weitere Pulls beider Personen am selben Inseltag erzeugen nichts Neues', async () => {
@@ -67,12 +72,12 @@ describe('Ereignisgenerator', { timeout: 60_000 }, () => {
     const rolledBack = await db
       .transaction(async (tx) => {
         await generateIslandEvents(tx, { personId: EntityId.parse(world.philipp.personId), now });
-        const rows = await tx.select().from(islandEvent).where(eq(islandEvent.type, 'besuch'));
+        const rows = await tx.select().from(islandEvent).where(inArray(islandEvent.type, ['besuch', 'momos_wunsch']));
         throw Object.assign(new Error('zurückrollen'), { rows });
       })
       .catch((error: { rows: (typeof islandEvent.$inferSelect)[] }) => error.rows);
     await pullAll(world.backend, world.actor);
-    const kept = await db.select().from(islandEvent).where(eq(islandEvent.type, 'besuch'));
+    const kept = await db.select().from(islandEvent).where(inArray(islandEvent.type, ['besuch', 'momos_wunsch']));
 
     const comparable = (rows: (typeof islandEvent.$inferSelect)[]) =>
       rows.map(({ id, occasionKey, templateKey, responsiblePersonId, reward }) => ({ id, occasionKey, templateKey, responsiblePersonId, reward })).sort((a, b) => a.id.localeCompare(b.id));
@@ -89,13 +94,14 @@ describe('Ereignisgenerator', { timeout: 60_000 }, () => {
       counts.push([byPerson(visits, world.philipp.personId).length, byPerson(visits, world.anna.personId).length]);
       nextDay(world);
     }
-    // Tagesdeckel 2, je Person einer je Tag; ab 4 offenen kommt für die Person nichts mehr.
-    expect(counts).toEqual([[1, 1], [2, 2], [3, 3], [4, 4], [4, 4], [4, 4]]);
+    // Tagesdeckel 2, je Person einer je Tag; ab 4 offenen kommt für die Person nichts mehr. Philipps erster
+    // Platz am ersten Tag ist Momos Wunsch (#206), der auch zu seinen offenen zählt.
+    expect(counts).toEqual([[0, 1], [1, 2], [2, 3], [3, 4], [3, 4], [3, 4]]);
 
     // Eine Pause von einer Woche ohne Pull holt keine Tage nach.
     world.clock.advanceBy(7 * dayMs);
     await pullAll(world.backend, world.actor);
-    expect(await visitsOf(world)).toHaveLength(8);
+    expect(await visitsOf(world)).toHaveLength(7);
   });
 
   it('ein abgeholter Wunsch macht Platz: Unter 4 offenen kommt am nächsten Tag wieder ein Besucher', async () => {
@@ -111,9 +117,10 @@ describe('Ereignisgenerator', { timeout: 60_000 }, () => {
 
     await pullAll(world.backend, world.actor);
 
+    // Dazu kommt Momos offener Wunsch vom ersten Tag (#206): 3 offene Besucher + 1 Wunsch.
     const philipps = byPerson(await visitsOf(world), world.philipp.personId);
-    expect(philipps).toHaveLength(5);
-    expect(philipps.filter((visit) => visit.status !== 'abgeschlossen')).toHaveLength(4);
+    expect(philipps).toHaveLength(4);
+    expect(philipps.filter((visit) => visit.status !== 'abgeschlossen')).toHaveLength(3);
   });
 
   it('rechnet den Inseltag in der Zeitzone der Insel: kurz nach Mitternacht in Berlin ist ein neuer Tag', async () => {
@@ -123,7 +130,8 @@ describe('Ereignisgenerator', { timeout: 60_000 }, () => {
     world.clock.set(Instant.parse('2026-10-14T22:30:00.000Z')); // 00:30 am 15.10. in Berlin, in UTC noch der 14.
     await pullAll(world.backend, world.actor);
 
-    expect((await visitsOf(world)).map((visit) => visit.occasionKey)).toEqual(['tag:2026-10-14:1', 'tag:2026-10-14:2', 'tag:2026-10-15:1', 'tag:2026-10-15:2']);
+    // Am 14. hat Momos Wunsch (#206) den ersten Platz belegt.
+    expect((await visitsOf(world)).map((visit) => visit.occasionKey)).toEqual(['tag:2026-10-14:1', 'tag:2026-10-15:1', 'tag:2026-10-15:2']);
   });
 
   it('erzeugt für eine nicht aktive Insel nichts', async () => {
@@ -146,7 +154,11 @@ describe('Besucher mit Wunsch: Bedingung und Belohnung', { timeout: 60_000 }, ()
     ]);
     expect(built).toMatchObject({ type: 'applied' });
     const events = built?.type === 'applied' ? built.changes!.filter((change) => change.entityType === 'island_event') : [];
-    expect(events).toMatchObject([{ entityId: visit.eventId, data: { status: 'erfuellbar' } }]);
+    // In seiner Ecke erfüllt derselbe Bau auch Momos Wunsch vom ersten Tag (#206).
+    expect(events).toMatchObject([
+      { entityId: visit.eventId, data: { status: 'erfuellbar' } },
+      { data: { type: 'momos_wunsch', status: 'erfuellbar' } },
+    ]);
 
     const operation = claimOp(visit.stateId);
     const [claimed] = await push(world.backend, world.actor, [operation]);
@@ -192,7 +204,10 @@ describe('Besucher mit Wunsch: Bedingung und Belohnung', { timeout: 60_000 }, ()
     for (const [key, blueprintKey] of [[fieldKeys.philippsEcke, 'holzweg'], [fieldKeys.philippsEcke2, 'sitzbank'], [fieldKeys.philippsRollenbereich, 'laterne']] as const) {
       await buildAs(world, world.actor, { fieldId: world.fieldId(key), blueprintKey });
     }
+    // Philipps erster Besucher kommt am zweiten Inseltag; am ersten bekommt er Momos Wunsch (#206).
     world.clock.advanceBy(60_000);
+    await pullAll(world.backend, world.actor);
+    nextDay(world);
     await pullAll(world.backend, world.actor);
     const visit = await visitOf(world, world.philipp);
 

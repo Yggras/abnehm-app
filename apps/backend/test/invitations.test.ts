@@ -375,7 +375,11 @@ describe('Einladung annehmen', () => {
         { entityType: 'partner_sharing', data: expect.objectContaining({ area: 'gewicht', level: 'privat' }) },
       ]),
     );
-    expect(annaRows).toHaveLength(9);
+    // Dazu kommt Momos erster Wunsch (#206): Die wieder aktive Insel bekommt ihn beim Pull, samt Ereignisstand,
+    // falls Anna zuständig ist. Er gehört nicht zur Reaktivierung.
+    const momoWish = (row: { entityType: string; data: Record<string, unknown> }) =>
+      (row.entityType === 'island_event' && row.data.type === 'momos_wunsch') || row.entityType === 'island_event_state';
+    expect(annaRows.filter((row) => !momoWish(row))).toHaveLength(9);
     expect(await coupledRows(backend, philipp.device, pulled.philipp.cursor)).toEqual(
       expect.arrayContaining([{ entityType: 'photo_sharing', data: expect.objectContaining({ level: 'privat' }) }]),
     );

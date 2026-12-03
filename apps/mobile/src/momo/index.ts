@@ -5,3 +5,4 @@ export { MomoAppearanceProvider, MomoFigure } from './MomoFigure';
 export { MomoRig } from './MomoRig';
 export { momoVisual, type MomoVisual } from './visual';
 export { formNames, moodNames } from './texts';
+export { AccessoryPreview } from './AccessoryPreview';

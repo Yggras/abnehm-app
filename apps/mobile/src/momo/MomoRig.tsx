@@ -81,7 +81,7 @@ function JointView({ joint }: { joint: Joint }) {
 function NodeView({ node }: { node: RigNode }) {
   switch (node.type) {
     case 'flaeche':
-      return <Shape shape={node.shape} />;
+      return <RigShape shape={node.shape} />;
     case 'gelenk':
       return <JointView joint={node.joint} />;
     case 'gesicht':
@@ -96,7 +96,7 @@ function fillOf(tone: Flat['tone']): string {
 }
 
 /** Fläche; mit `shade` liegt eine Sichel an ihrer rechten und unteren Kante im Schatten. */
-function Shape({ shape }: { shape: Flat }) {
+export function RigShape({ shape }: { shape: Flat }) {
   const shade = shape.shade ? shadeOf(shape.path) : null;
   return (
     <Group>
@@ -121,7 +121,7 @@ function Face() {
   return (
     <Group transform={anchored(visual.manifest.face)}>
       {expression(visual.mood).map((shape, index) => (
-        <Shape key={index} shape={shape} />
+        <RigShape key={index} shape={shape} />
       ))}
     </Group>
   );
@@ -137,7 +137,7 @@ function Slot({ place, side }: { place: SlotPlace; side: SlotSide }) {
   return (
     <Group transform={anchored(anchor, worn.fit)}>
       {shapes.map((shape, index) => (
-        <Shape key={index} shape={shape} />
+        <RigShape key={index} shape={shape} />
       ))}
     </Group>
   );
@@ -154,7 +154,7 @@ function Effects() {
     <Group transform={[{ translateX: at.x }, { translateY: at.y }]}>
       <Group transform={transform} opacity={opacity}>
         {shapes.map((shape, index) => (
-          <Shape key={index} shape={shape} />
+          <RigShape key={index} shape={shape} />
         ))}
       </Group>
     </Group>

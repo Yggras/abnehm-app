@@ -19,6 +19,7 @@ import { halvesFor, type IslandHalves } from './halves';
 import { islandProgressOf } from './island-entities';
 import { readProjects, type IslandProject } from './community-project';
 import { readIslandEvents, type IslandEvents } from './island-events';
+import { readWardrobe, type Wardrobe } from './momo-wardrobe';
 
 // Die geschlüpfte Insel aus den lokalen Daten (Spezifikation 4, Abschnitte 2.1, 6, 7 und 11; #184, #191):
 // Rollen, Felder mit Besitzer, Objekte auf den Feldern, das eigene Lager (#194), freigeschaltete Gebiete, Inselfortschritt samt
@@ -69,6 +70,8 @@ export type HatchedIsland = Readonly<{
   /** Schlüssel der Baupläne, die die Insel freigeschaltet hat (#192). */
   unlockedBlueprints: readonly string[];
   appearance: MomoAppearance;
+  /** Momos gemeinsamer Schrank: alle Accessoires der Insel und je Stelle das getragene (#206). */
+  wardrobe: Wardrobe;
   sharedEvents: readonly SharedIslandEvent[];
   /** Was für die betrachtende Person auf der Insel wartet: Besucher mit Wunsch (#202). */
   events: IslandEvents;
@@ -79,12 +82,12 @@ export type HatchedIsland = Readonly<{
 }>;
 
 /**
- * Momo, wie beide Personen es sehen: Form aus dem Level der Projektion. Die Stimmung gehört nur der
- * betrachtenden Person; der Spieldienst leitet sie je Ansicht ab und ersetzt den Standard „zufrieden“ (#188).
- * Accessoires liefert „Momos Wunsch, Schrank und Ankleiden“ (#206); bis dahin trägt Momo nichts.
+ * Momo, wie beide Personen es sehen: Form aus dem Level der Projektion, Accessoires aus der gemeinsamen
+ * Ausstattung (#206). Die Stimmung gehört nur der betrachtenden Person; der Spieldienst leitet sie je Ansicht
+ * ab und ersetzt den Standard „zufrieden“ (#188).
  */
-export function appearanceAt(level: number): MomoAppearance {
-  return MomoAppearance.parse({ stage: 'geschluepft', formKey: formAt(level), moodKey: 'zufrieden', accessories: { kopf: null, hals: null } });
+export function appearanceAt(level: number, worn: Wardrobe['worn'] = { kopf: null, hals: null }): MomoAppearance {
+  return MomoAppearance.parse({ stage: 'geschluepft', formKey: formAt(level), moodKey: 'zufrieden', accessories: worn });
 }
 
 /** Die geschlüpfte Insel der Kopplung aus Sicht der Person; `null`, solange ein Teil noch fehlt. */
@@ -101,6 +104,7 @@ export function readHatchedIsland(tx: ReadContext, { couplingId, personId, energ
   const ownRole = IslandRole.parse(own.role);
   const projects = readProjects(tx, { islandId, progress, personId, ownRole, energy });
   if (projects === null) return null;
+  const wardrobe = readWardrobe(tx, islandId);
   // Verbaute Energie dieser Insel: alle ihre Objekte und Projekte, auch eingelagerte Objekte.
   const holdings = {
     objectIds: new Set(db.select({ id: islandObject.id }).from(islandObject).where(eq(islandObject.islandId, islandId)).all().map((row) => row.id)),
@@ -153,7 +157,8 @@ export function readHatchedIsland(tx: ReadContext, { couplingId, personId, energ
       .orderBy(asc(blueprintUnlock.catalogKey))
       .all()
       .map((row) => row.key),
-    appearance: appearanceAt(progress.level),
+    appearance: appearanceAt(progress.level, wardrobe.worn),
+    wardrobe,
     // Die Entdeckung eines Gebiets ist zugleich das gemeinsame Ereignis „neues Gebiet“ (#204).
     sharedEvents: db
       .select({ eventId: islandEvent.id, type: islandEvent.type, occurredAt: islandEvent.occurredAt })

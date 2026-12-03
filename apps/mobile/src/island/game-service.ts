@@ -1,7 +1,7 @@
 import type { Clock } from '@abnehm/clock';
 import { EntityId, LocalDate, TimeZone } from '@abnehm/contracts/base';
 import type { ContributionState } from '@abnehm/contracts/contribution';
-import type { IslandRole, PlacementTarget } from '@abnehm/contracts/island';
+import type { IslandRole, MomoSlot, PlacementTarget } from '@abnehm/contracts/island';
 import type { PlanReader } from '@abnehm/contracts/ports';
 import type { WirContribution, WirContributionSource } from '@abnehm/contracts/wir';
 import type { ChallengeShare } from '@abnehm/game-rules/challenges';
@@ -31,13 +31,14 @@ import { takeGrowthIntro } from './growth-intro';
 import { takeTransformation, type Transformation } from './transformation';
 import { claimEventReward, markEventsSeen, type ClaimOutcome } from './island-events';
 import { claimReaction, eventsOf, hapticOf, hasUnshownReactions, type MomoReaction } from './momo-reactions';
+import { dressMomo, type DressOutcome } from './momo-wardrobe';
 import { createMoodState, distinct } from './mood-state';
 import { placeObject, upgradeObject, type PlaceOutcome, type UpgradeOutcome } from './object-commands';
 import { readIslandStage, roleChoiceCommands, type IslandStage, type RoleChoiceOutcome } from './role-choice';
 
 // Spieldienst der App für den Tab „Momo“ (Spezifikation 4, Abschnitt 1): ein Lesemodell der Stufe von
 // der Laichkugel über die Rollenwahl (#180) bis zur geschlüpften Insel (#184), die Befehle der Rollenwahl,
-// Bauen (#191), Aufwerten und Platzieren (#194), Ansehen und Abholen der Insel-Ereignisse (#202), das Einmal-Flag „So wächst Momo“, Momos Reaktionen und Stimmungen (#188) samt Levelfeier (#200), gemeinsame Challenges (#210) und die Beiträge an „Heute“
+// Bauen (#191), Aufwerten und Platzieren (#194), Ansehen und Abholen der Insel-Ereignisse (#202), Momo ankleiden (#206), das Einmal-Flag „So wächst Momo“, Momos Reaktionen und Stimmungen (#188) samt Levelfeier (#200), gemeinsame Challenges (#210) und die Beiträge an „Heute“
 // (`momo.character`) und „Wir“ (`pending_shared_action`, `shared_event`, `challenge`). Die App-Sitzung erzeugt ihn je
 // geöffneter Kontodatenbank und meldet ihn an (`src/session/device-session.ts`).
 
@@ -94,6 +95,11 @@ export type GameService = Readonly<{
   markEventsSeen(stateIds: readonly EntityId[]): void;
   /** Holt die Belohnung eines erfüllten Wunschs vorläufig ab, auch offline; der Server bestätigt sie (#202). */
   claimEventReward(stateId: EntityId): ClaimOutcome;
+  /**
+   * Legt Momo an einer Stelle ein Accessoire aus dem gemeinsamen Schrank an oder mit `null` ab, auch offline;
+   * auf dem Server gilt die letzte Änderung (#206).
+   */
+  dress(slot: MomoSlot, accessoryKey: string | null): DressOutcome;
   /**
    * Ob „So wächst Momo“ jetzt erscheinen soll; genau beim ersten Aufruf je Installation `true` und dann
    * gemerkt (Einmal-Flag ohne Sync).
@@ -234,6 +240,7 @@ export function createGameService({ database, writer, clock, newId, haptics, ref
     contribute: (request) => database.transaction((tx) => contributeToProject(tx, { writer, newId, clock }, request)),
     markEventsSeen: (stateIds) => void database.transaction((tx) => markEventsSeen(tx, { writer, clock }, stateIds)),
     claimEventReward: (stateId) => database.transaction((tx) => claimEventReward(tx, { writer, clock }, stateId)),
+    dress: (slot, accessoryKey) => database.transaction((tx) => dressMomo(tx, { writer, newId, clock }, { slot, accessoryKey })),
     observeChallenges: (listener) => database.observe((tx) => readChallengeStage(tx, clock.read()), distinct(listener)),
     challengeShares,
     proposeChallenge: (templateKey) => database.transaction((tx) => challenges.propose(tx, clock.read(), templateKey)),

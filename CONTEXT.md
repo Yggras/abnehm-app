@@ -98,6 +98,10 @@ _Avoid_: Evolution, Stufe, Skin
 Ein rein kosmetisches Stück, das Momo am Kopf oder Hals trägt, höchstens eines je Stelle; kommt aus Momos Wunsch, gehört dem Paar gemeinsam und kann von jeder Person an- oder abgelegt werden.
 _Avoid_: Item, Kleidung, Deko
 
+**Schrank**:
+Die Momo-Accessoires einer Insel, gezeigt im Momo-Sheet; dort legt jede Person Momo ein Stück an oder ab ([#206](https://github.com/Yggras/abnehm-app/issues/206)).
+_Avoid_: Inventar, Garderobe, Lager
+
 **Insel**:
 Die gemeinsame Spielwelt des Paars, in der Momo lebt; entsteht beim Schlüpfen und wird beim Entkoppeln zusammen mit Momo archiviert.
 _Avoid_: Welt, Garten, Spielfeld
