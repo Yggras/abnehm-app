@@ -8,6 +8,7 @@ import {
   DecideChallengeProposal,
   DecideSharedAction,
   DressMomo,
+  EndChallenge,
   IslandEventKind,
   IslandProgress,
   IslandRecord,
@@ -185,6 +186,14 @@ export const islandFixtures = {
   WithdrawChallengeProposal: fixtures(WithdrawChallengeProposal, {
     valid: { 'Philipp zieht zurück': { challengeId: challenge } },
     invalid: { 'ohne Challenge': {} },
+  }),
+  EndChallenge: fixtures(EndChallenge, {
+    valid: { 'Anna beendet die Challenge': { challengeId: challenge } },
+    invalid: {
+      'ohne Challenge': {},
+      'Ergebnis aus dem Client': { challengeId: challenge, status: 'geschafft' },
+      'Stufe aus dem Client': { challengeId: challenge, commonStage: 'fast_geschafft' },
+    },
   }),
   DecideSharedAction: fixtures(DecideSharedAction, {
     valid: { 'Partner nimmt an': { actionId: sharedAction, decision: 'annehmen', timeZone } },

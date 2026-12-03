@@ -5,6 +5,7 @@ import type { ContractError } from './errors.ts';
 import {
   AreaUnlockedPayload,
   ChallengeProposalPayload,
+  ChallengeSuccessPayload,
   CheckInTextValues,
   type CheckInTopic,
   EncouragementNotificationPayload,
@@ -170,6 +171,14 @@ export const notificationTexts = defineNotificationTexts({
       title: `${senderDisplayName} schlägt eine Challenge vor`,
       body: `${templateName} – sieben Tage gemeinsam. Magst du mitmachen?`,
     }),
+  ),
+  /**
+   * Spezifikation 4, Abschnitt 12: an beide, sobald die Challenge geschafft ist (#211). Den Namen der Vorlage
+   * ergänzt der Zusteller aus dem Spielkatalog (`templateName`).
+   */
+  challenge_erfolg: notificationText(
+    ChallengeSuccessPayload.extend({ templateName: z.string().min(1).max(80) }),
+    ({ templateName }) => ({ title: 'Challenge geschafft 🎉', body: `${templateName} habt ihr gemeinsam geschafft. Neue Deko liegt in deinem Lager.` }),
   ),
   /**
    * Spezifikation 5, Abschnitt 7: ein lokaler Tages-Check-in, der alle Anlässe bündelt. Momo spricht

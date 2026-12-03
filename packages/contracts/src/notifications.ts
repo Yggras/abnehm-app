@@ -27,6 +27,9 @@ export const ChallengeProposalPayload = z.strictObject({
   senderDisplayName: DisplayName,
 });
 
+/** Nutzlast von `challenge_erfolg` an beide (Spezifikation 4, Abschnitt 10; #211). */
+export const ChallengeSuccessPayload = z.strictObject({ challengeId: EntityId, templateKey: CatalogKey });
+
 /** Nutzlast von `levelaufstieg`: das höchste neu erreichte Level (Spezifikation 0, Abschnitt 4). */
 export const LevelUpPayload = z.strictObject({ level: z.int().min(2) });
 
@@ -45,7 +48,7 @@ const payloads = {
   gebiet: AreaUnlockedPayload,
   projektabschluss: z.strictObject({ templateKey: CatalogKey }),
   challenge_vorschlag: ChallengeProposalPayload,
-  challenge_erfolg: z.strictObject({ challengeId: EntityId, templateKey: CatalogKey }),
+  challenge_erfolg: ChallengeSuccessPayload,
   rollen_anfrage: RoleRequestPayload,
   deko_geschenk: z.strictObject({ actionId: EntityId, decoKey: CatalogKey, senderDisplayName: DisplayName }),
   entkopplung: UncouplingNotificationPayload,

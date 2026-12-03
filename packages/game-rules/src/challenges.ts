@@ -1,7 +1,9 @@
-import { Instant, localDateAfter, type LocalDate } from '@abnehm/contracts/base';
+import { Instant, localDateAfter, type BausteinKey, type LocalDate } from '@abnehm/contracts/base';
+import type { CommonStage } from '@abnehm/contracts/island';
 import type { EffectivePlan } from '@abnehm/contracts/ports';
 
 import type { ChallengeTemplate } from './catalog.ts';
+import { commonStage } from './projects.ts';
 
 // Gemeinsame Challenges (Spezifikation 4, Abschnitt 10; #19, #210): Fristen und der Challenge-Anteil, den
 // die Annahme je Person festschreibt. Grundlage sind die sieben lokalen Tage ab dem Starttag der Person und
@@ -86,6 +88,46 @@ export function challengeShare(template: ChallengeTemplate, week: readonly Effec
  */
 export function fullPlanRequired(template: ChallengeTemplate): number {
   return requiredFor(template, challengeDayCount);
+}
+
+/** Ob eine gestartete Challenge zum Zeitpunkt `now` noch läuft: bis zu ihrem Ende, ausschließlich. */
+export function challengeRunning(endsAt: Instant, now: Instant): boolean {
+  return Date.parse(now) < Date.parse(endsAt);
+}
+
+/** Zeitraum einer gestarteten Challenge, das Intervall [Start, Ende). */
+export type ChallengeWindow = Readonly<{ startedAt: Instant; endsAt: Instant }>;
+
+/** Eine Tageszielerfüllung, soweit eine Challenge sie zählt: Baustein und erstmaliger Erfüllungszeitpunkt. */
+export type ChallengeCompletion = Readonly<{ baustein: BausteinKey; firstCompletedAt: Instant }>;
+
+/**
+ * Stand einer Person (#211): ihre Tageszielerfüllungen der passenden Bausteine, deren `firstCompletedAt`
+ * im Intervall [Start, Ende) liegt. „Gemeinsam dranbleiben“ zählt jedes Tagesziel. Rohwerte zählen nie; ob
+ * der Server eine Erfüllung vor dem Abschluss kannte, entscheidet der Aufrufer mit der Auswahl.
+ */
+export function challengeCount({ measure }: ChallengeTemplate, { startedAt, endsAt }: ChallengeWindow, completions: readonly ChallengeCompletion[]): number {
+  const from = Date.parse(startedAt);
+  const until = Date.parse(endsAt);
+  return completions.filter(({ baustein, firstCompletedAt }) => {
+    const at = Date.parse(firstCompletedAt);
+    return at >= from && at < until && (measure.type === 'tagesziele' || baustein === measure.baustein);
+  }).length;
+}
+
+/** Stand und festgeschriebener Anteil einer Person. */
+export type ChallengeShareProgress = Readonly<{ count: number; required: number }>;
+
+/**
+ * Gemeinsame Stufe aus beiden Ständen, wie beim Gemeinschaftsprojekt (Spezifikation 4, Abschnitt 8);
+ * `achieved` genau, wenn beide Anteile erfüllt sind. Dann ist die Challenge sofort geschafft.
+ */
+export function challengeProgress([a, b]: readonly [ChallengeShareProgress, ChallengeShareProgress]): Readonly<{ stage: CommonStage; achieved: boolean }> {
+  const stage = commonStage([
+    { paid: a.count, need: a.required },
+    { paid: b.count, need: b.required },
+  ]);
+  return { stage, achieved: stage === 'geschafft' };
 }
 
 function requiredFor({ measure }: ChallengeTemplate, planned: number): number {
