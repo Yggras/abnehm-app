@@ -97,6 +97,12 @@ export const messageTexts: Readonly<Record<string, MessageTextEntry>> = {
   'ernaehrung.eintrag_gespeichert': messageText(z.strictObject({}), () => ({ text: 'Eintrag gespeichert' })),
   /** Spezifikation 2, Abschnitt 6: Eintrag ohne Bestätigungsdialog gelöscht („Eintrag gelöscht · Rückgängig“; #156). */
   'ernaehrung.eintrag_geloescht': messageText(z.strictObject({}), () => ({ text: 'Eintrag gelöscht' })),
+  /** Spezifikation 2, Abschnitt 7: Einträge einer Mahlzeit als neuer Mahlzeitenfavorit gespeichert (#159). */
+  'ernaehrung.mahlzeitenfavorit_gespeichert': messageText(z.strictObject({}), () => ({ text: 'Mahlzeitenfavorit gespeichert' })),
+  /** Spezifikation 2, Abschnitt 7: „Favorit aktualisieren“ hat Bestandteile und Mengen ersetzt (#159). */
+  'ernaehrung.mahlzeitenfavorit_aktualisiert': messageText(z.strictObject({}), () => ({ text: 'Mahlzeitenfavorit aktualisiert' })),
+  /** Spezifikation 2, Abschnitt 7: Mahlzeitenfavorit ohne Bestätigungsdialog gelöscht („Mahlzeitenfavorit gelöscht · Rückgängig“; #159). */
+  'ernaehrung.mahlzeitenfavorit_geloescht': messageText(z.strictObject({}), () => ({ text: 'Mahlzeitenfavorit gelöscht' })),
   /** Spezifikation 2, Abschnitt 9: Mahlzeitenfoto nach Rückfrage endgültig gelöscht, ohne „Rückgängig“ (#164). */
   'ernaehrung.foto_geloescht': messageText(z.strictObject({}), () => ({ text: 'Foto gelöscht' })),
   /** Spezifikation 3: Gewicht eingetragen („91,8 kg eingetragen · Rückgängig“); nur die Person selbst sieht es. */

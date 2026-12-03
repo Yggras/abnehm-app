@@ -47,6 +47,8 @@ export type EntryChange = Readonly<{ meal: MealKey; displayUnit: DisplayUnit; di
 /** Was „Rückgängig“ braucht; flüchtig und nie synchronisiert. */
 export type EntryUndo =
   | Readonly<{ type: 'entry_added'; entryId: EntityId }>
+  /** Mehrere Einträge aus einem Befehl, etwa einem übernommenen Mahlzeitenfavoriten (#159). */
+  | Readonly<{ type: 'entries_added'; entryIds: readonly EntityId[] }>
   | Readonly<{ type: 'entry_updated'; entryId: EntityId; previous: EntryChange }>
   | Readonly<{ type: 'entry_deleted'; deleted: NutritionEntryUpsert }>;
 
@@ -142,7 +144,7 @@ export function deleteEntry(tx: TransactionContext, dependencies: EntryDependenc
 /**
  * Nimmt einen Befehl zurück und meldet den Tag mit `rueckgaengig`. Sync-sicher, weil Tombstones für
  * Clientoperationen endgültig sind (Spezifikation 0, Abschnitt 10):
- * - Hinzufügen: Der Eintrag wird gelöscht.
+ * - Hinzufügen: Der Eintrag bzw. alle Einträge des Befehls werden gelöscht.
  * - Ändern: Menge, Einheit und Mahlzeit von vorher werden zurückgeschrieben (Last-Write-Wins).
  * - Löschen: Ein **neuer** Eintrag mit neuer ID und identischem Inhalt entsteht: Snapshot, Menge, Tag,
  *   Mahlzeit, Erfassungsart, Erfassungszeitpunkt samt Zone und Fotoverknüpfung. Verknüpft wird nur ein
@@ -155,6 +157,9 @@ export function undoEntry(tx: TransactionContext, dependencies: EntryDependencie
   switch (undo.type) {
     case 'entry_added':
       removeEntry(tx, dependencies, undo.entryId, 'rueckgaengig');
+      return;
+    case 'entries_added':
+      for (const entryId of undo.entryIds) removeEntry(tx, dependencies, entryId, 'rueckgaengig');
       return;
     case 'entry_updated': {
       const existing = readEntryContent(tx, undo.entryId);
