@@ -64,7 +64,9 @@ name: Challenge-Verlauf
     timeout: 10000
 # Erst tippen, wenn die Liste steht; im Android-Release-Build ging ein Tipp während des Nachlaufs verloren.
 - waitForAnimationToEnd
-- tapOn: "Bisherige Challenges.*"
+- tapOn:
+    text: "Bisherige Challenges.*"
+    retryTapIfNoChange: true
 - extendedWaitUntil:
     visible: "Gemeinsam geschafft"
     timeout: 10000
@@ -93,7 +95,9 @@ name: Challenge-Verlauf
     when:
       visible: "Bisherige Challenges.*"
     commands:
-      - tapOn: "Bisherige Challenges.*"
+      - tapOn:
+          text: "Bisherige Challenges.*"
+          retryTapIfNoChange: true
 - runFlow:
     when:
       notVisible: "Bisherige Challenges.*|Die Challenge-Woche ist vorbei|Die Woche ist um.*"
@@ -103,7 +107,9 @@ name: Challenge-Verlauf
           direction: DOWN
           timeout: 10000
       - waitForAnimationToEnd
-      - tapOn: "Bisherige Challenges.*"
+      - tapOn:
+          text: "Bisherige Challenges.*"
+          retryTapIfNoChange: true
 - extendedWaitUntil:
     visible: "Die Challenge-Woche ist vorbei"
     timeout: 30000
