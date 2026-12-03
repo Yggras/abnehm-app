@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { CatalogKey, EntityId, Instant } from './base.ts';
 import { uuidV5 } from './ids.ts';
-import { ChallengeStatus, CommonStage, IslandEventKind, IslandRole } from './island.ts';
+import { ChallengeStatus, CommonStage, IslandEventKind, IslandRole, MomoSlot } from './island.ts';
 import { SharedEventType } from './wir.ts';
 
 // Kanonische Datensätze der Inselinhalte im Sync (Spezifikation 0, Abschnitt 8 „Energie, Insel und
@@ -167,11 +167,48 @@ const islandContentNamespace = 'a3c1f0e2-5b7d-4e9a-8c6f-1d2e3f4a5b6b';
 
 /**
  * ID einer Inselzeile, die je Insel über ihren Schlüssel eindeutig ist: Gebietsfreischaltung (Gebiet), Inselfeld
- * (Feldschlüssel) oder Bauplanfreischaltung (Katalogschlüssel). Server und Seeds vergeben so dieselbe ID für eine
- * Freischaltung, ohne Rückfrage (#204).
+ * (Feldschlüssel), Bauplanfreischaltung (Katalogschlüssel) oder Momo-Ausstattung (Stelle). Server, Geräte und Seeds
+ * vergeben so dieselbe ID, ohne Rückfrage (#204, #206).
  */
-export function islandContentId(entityType: 'area_unlock' | 'island_field' | 'blueprint_unlock' | 'community_project', islandId: EntityId, key: string): EntityId {
+export function islandContentId(
+  entityType: 'area_unlock' | 'island_field' | 'blueprint_unlock' | 'community_project' | 'momo_outfit',
+  islandId: EntityId,
+  key: string,
+): EntityId {
   return EntityId.parse(uuidV5(islandContentNamespace, `${entityType}:${islandId}:${key}`));
+}
+
+/**
+ * Momo-Accessoire (Spezifikation 0, Abschnitt 8; Spezifikation 4, Abschnitt 6; #206): ein Stück im gemeinsamen
+ * Schrank, eindeutig je Insel und Katalogschlüssel. Es entsteht nur als Belohnung von Momos Wunsch, gehört dem
+ * Paar und ist unveränderlich. Die ID ist die der Belohnung (`eventRewardId`), Gerät und Server kennen sie also.
+ */
+export const MomoAccessoryRecord = z.strictObject({
+  ...owned,
+  catalogKey: CatalogKey,
+  /** Momos Wunsch, der das Stück gebracht hat. */
+  sourceEventId: EntityId,
+  receivedAt: Instant,
+  createdAt: Instant,
+});
+export type MomoAccessoryRecord = z.infer<typeof MomoAccessoryRecord>;
+
+/**
+ * Momo-Ausstattung je Insel und Stelle (Spezifikation 0, Abschnitt 8; #206): das getragene Accessoire oder
+ * keines. Geändert nur über `dressMomo`, Last-Write-Wins; die ID ist `momoOutfitId(islandId, slot)`.
+ */
+export const MomoOutfitRecord = z.strictObject({
+  ...owned,
+  slot: MomoSlot,
+  accessoryKey: CatalogKey.nullable(),
+  createdAt: Instant,
+  updatedAt: Instant,
+});
+export type MomoOutfitRecord = z.infer<typeof MomoOutfitRecord>;
+
+/** ID der Momo-Ausstattung einer Stelle; Gerät und Server legen sie ohne Rückfrage unter derselben ID an. */
+export function momoOutfitId(islandId: EntityId, slot: MomoSlot): EntityId {
+  return islandContentId('momo_outfit', islandId, slot);
 }
 
 const startedStatuses: readonly ChallengeStatus[] = ['aktiv', 'geschafft', 'abgelaufen', 'beendet'];
@@ -266,3 +303,14 @@ export const DiscoveryEventDetails = z.strictObject({
   deko: z.array(CatalogKey),
 });
 export type DiscoveryEventDetails = z.infer<typeof DiscoveryEventDetails>;
+
+/**
+ * Inhalt von `reward` bei Momos Wunsch (Spezifikation 4, Abschnitt 9; #206): die Bedingung, ein Objekt neu in die
+ * eigene Ecke zu stellen, und das Accessoire, das Momo sich wünscht. Wie beim Besucher steht die Bedingung mit
+ * der Belohnung im Feld `reward` (Spezifikation 0, Abschnitt 8, kennt kein eigenes Bedingungsfeld).
+ */
+export const MomoWishDetails = z.strictObject({
+  wish: z.strictObject({ type: z.literal('objekt_in_ecke') }),
+  reward: z.strictObject({ type: z.literal('accessoire'), key: CatalogKey }),
+});
+export type MomoWishDetails = z.infer<typeof MomoWishDetails>;

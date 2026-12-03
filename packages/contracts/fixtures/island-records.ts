@@ -10,6 +10,9 @@ import {
   IslandFieldRecord,
   IslandObjectOrigin,
   IslandObjectRecord,
+  MomoAccessoryRecord,
+  MomoOutfitRecord,
+  MomoWishDetails,
   ProjectContributionRecord,
   VisitorEventDetails,
   VisitorReward,
@@ -207,6 +210,30 @@ export const islandRecordFixtures = {
       'ohne Gebiet': { blueprints: [], deko: [] },
       'Deko als Text': { areaKey: 'schilfwiese', blueprints: [], deko: 'steinfrosch' },
       'mit Energie': { areaKey: 'schilfwiese', blueprints: [], deko: [], energy: 3 },
+    },
+  }),
+  MomoWishDetails: fixtures(MomoWishDetails, {
+    valid: { 'Objekt in die Ecke für das Strohhütchen': { wish: { type: 'objekt_in_ecke' }, reward: { type: 'accessoire', key: 'strohhuetchen' } } },
+    invalid: {
+      'Deko statt Accessoire': { wish: { type: 'objekt_in_ecke' }, reward: { type: 'deko', key: 'muschel' } },
+      'Bauplan-Wunsch': { wish: { type: 'bauplan_bauen', blueprintKey: 'laterne' }, reward: { type: 'accessoire', key: 'strohhuetchen' } },
+    },
+  }),
+  MomoAccessoryRecord: fixtures(MomoAccessoryRecord, {
+    valid: { 'Strohhütchen aus Momos Wunsch': { ...owned, catalogKey: 'strohhuetchen', sourceEventId: islandEvent, receivedAt: now, createdAt: now } },
+    invalid: {
+      'ohne Herkunftsereignis': { ...owned, catalogKey: 'strohhuetchen', receivedAt: now, createdAt: now },
+      'mit Besitzerin': { ...owned, catalogKey: 'strohhuetchen', sourceEventId: islandEvent, receivedAt: now, createdAt: now, ownerPersonId: anna },
+    },
+  }),
+  MomoOutfitRecord: fixtures(MomoOutfitRecord, {
+    valid: {
+      'Strohhütchen auf dem Kopf': { ...owned, slot: 'kopf', accessoryKey: 'strohhuetchen', createdAt: now, updatedAt: now },
+      'Hals frei': { ...owned, slot: 'hals', accessoryKey: null, createdAt: now, updatedAt: now },
+    },
+    invalid: {
+      'ohne Stelle': { ...owned, accessoryKey: 'strohhuetchen', createdAt: now, updatedAt: now },
+      'unbekannte Stelle': { ...owned, slot: 'schwanz', accessoryKey: null, createdAt: now, updatedAt: now },
     },
   }),
 };

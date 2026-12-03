@@ -1,7 +1,7 @@
 import type { IslandEventKind, IslandRole } from '@abnehm/contracts/island';
-import type { IslandObjectOrigin, VisitorEventDetails, VisitorReward } from '@abnehm/contracts/island-records';
+import type { IslandObjectOrigin, MomoWishDetails, VisitorEventDetails, VisitorReward } from '@abnehm/contracts/island-records';
 
-import type { GameCatalog } from './catalog.ts';
+import type { FieldKind, GameCatalog } from './catalog.ts';
 import { basePrice } from './prices.ts';
 import { pick, seededRandom, shuffled, type Random } from './random.ts';
 
@@ -10,8 +10,8 @@ import { pick, seededRandom, shuffled, type Random } from './random.ts';
 // Bedingung eines Wunschs und die Belohnung beim Abholen rechnen Gerät und Server mit denselben Regeln:
 // Das Gerät holt offline vorläufig ab, der Server bestätigt kanonisch.
 //
-// Inselwetter (#207) und Momos Wunsch (#206) belegen Plätze des Tagesdeckels vor den Besuchern; sie kommen
-// mit ihren Tickets. Entdeckungen (#204) zählen nicht zum Deckel.
+// Momos Wunsch (#206) belegt einen Platz des Tagesdeckels vor den Besuchern (`planIslandDay`); Inselwetter
+// (#207) kommt mit seinem Ticket davor. Entdeckungen (#204) zählen nicht zum Deckel.
 
 /** Höchstens so viele sonstige Ereignisse je Insel und Inseltag (#28; Designwert, nicht belegt). */
 export const dailyEventCap = 2;
@@ -232,4 +232,121 @@ export function planVisitors(catalog: GameCatalog, input: VisitorDayInput): Plan
     });
   }
   return visitors;
+}
+
+/** Mindestabstand zwischen zwei Wünschen Momos in Inseltagen (Nutzerentscheidung vom 2026-10-15 in #83). */
+export const momoWishIntervalDays = 14;
+
+/** Anlassschlüssel von Momos Wunsch: `momowunsch:‹laufnummer›`, eindeutig je Insel (Spezifikation 0, Abschnitt 8). */
+export function momoWishOccasionKey(sequence: number): string {
+  return `momowunsch:${sequence}`;
+}
+
+/** Laufnummer eines Anlassschlüssels `momowunsch:‹laufnummer›`; `null` bei jedem anderen Schlüssel. */
+export function momoWishSequenceOf(occasionKey: string): number | null {
+  const prefix = 'momowunsch:';
+  if (!occasionKey.startsWith(prefix)) return null;
+  const n = Number(occasionKey.slice(prefix.length));
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+
+const dayMs = 24 * 60 * 60 * 1000;
+
+/**
+ * Ob Momos Wunsch am Inseltag `date` fällig ist: Seit dem Inseltag des letzten sind mindestens 14 Tage vergangen.
+ * Vor dem ersten Wunsch ist er sofort fällig (Nutzerentscheidung in #206). Inseltage sind Kalenderdaten ohne Zeit.
+ */
+export function momoWishDue(lastDate: string | null, date: string): boolean {
+  if (lastDate === null) return true;
+  return Math.round((Date.parse(date) - Date.parse(lastDate)) / dayMs) >= momoWishIntervalDays;
+}
+
+/** Eine Person am Inseltag, wie Momos Wunsch sie sieht. */
+export type MomoWishPerson = PersonEventDay & Readonly<{ personId: string }>;
+
+/** Was die Planung von Momos Wunsch über die Insel weiß. */
+export type MomoWishInput = Readonly<{
+  islandId: string;
+  /** Aktueller Inseltag in der Zeitzone der Insel. */
+  date: string;
+  /** Ereignisse dieses Inseltags, die zum Deckel zählen. */
+  cappedToday: number;
+  /** Letzter Wunsch mit Laufnummer und Inseltag; `null` vor dem ersten. */
+  last: Readonly<{ sequence: number; date: string }> | null;
+  /** Beide Personen; zuerst die, die die Rollenwahl angenommen hat. */
+  persons: readonly [MomoWishPerson, MomoWishPerson];
+  /** Accessoires, die der Insel schon gehören. */
+  ownedAccessories: ReadonlySet<string>;
+  /** Accessoires, die offenen Wünschen schon versprochen sind. */
+  promisedAccessories: ReadonlySet<string>;
+}>;
+
+export type PlannedMomoWish = Readonly<{
+  occasionKey: string;
+  sequence: number;
+  responsiblePersonId: string;
+  details: MomoWishDetails;
+}>;
+
+/**
+ * Momos Wunsch (Schritt 4 in Abschnitt 9): fällig nach 14 Inseltagen, solange ein Accessoire des Katalogs weder
+ * der Insel gehört noch einem offenen Wunsch versprochen ist; sonst setzt er aus, bis ein Katalog-Update neue
+ * Stücke bringt. Er geht abwechselnd an beide Personen, der erste an die Person, die die Rollenwahl angenommen
+ * hat. Er belegt einen Platz des Tagesdeckels und zählt zur Grenze je Person. Darf seine Person heute kein
+ * neues Ereignis bekommen, wartet er auf sie, damit die Abwechslung erhalten bleibt (Festlegung in #206).
+ * Das Accessoire wählt ein aus Insel und Laufnummer abgeleiteter Zufall.
+ */
+export function planMomoWish(catalog: GameCatalog, input: MomoWishInput): PlannedMomoWish | null {
+  if (!momoWishDue(input.last?.date ?? null, input.date) || freeEventSlots(input.cappedToday) === 0) return null;
+  const available = catalog.accessories.filter((a) => !input.ownedAccessories.has(a.key) && !input.promisedAccessories.has(a.key)).map((a) => a.key);
+  const sequence = (input.last?.sequence ?? 0) + 1;
+  const person = input.persons[(sequence - 1) % 2]!;
+  if (available.length === 0 || !personalEventAllowed(person)) return null;
+  const occasionKey = momoWishOccasionKey(sequence);
+  const key = pick(seededRandom(`${input.islandId}:${occasionKey}`), available)!;
+  return { occasionKey, sequence, responsiblePersonId: person.personId, details: { wish: { type: 'objekt_in_ecke' }, reward: { type: 'accessoire', key } } };
+}
+
+/** Was die Planung eines Inseltags über Momos Wünsche weiß; der Rest steht in `VisitorDayInput`. */
+export type MomoWishFacts = Pick<MomoWishInput, 'last' | 'ownedAccessories' | 'promisedAccessories'> & Readonly<{ acceptorPersonId: string }>;
+
+/**
+ * Die neuen Ereignisse eines Inseltags in der Reihenfolge von Abschnitt 9: zuerst Momos Wunsch, dann füllen
+ * Besucher den Deckel auf. Der Wunsch belegt einen Platz und das neue Ereignis seiner Person.
+ */
+export function planIslandDay(
+  catalog: GameCatalog,
+  input: VisitorDayInput & Readonly<{ momoWish: MomoWishFacts }>,
+): Readonly<{ momoWish: PlannedMomoWish | null; visitors: PlannedVisitor[] }> {
+  const { momoWish: facts, ...day } = input;
+  const acceptor = day.persons.find((person) => person.personId === facts.acceptorPersonId);
+  const other = day.persons.find((person) => person.personId !== facts.acceptorPersonId);
+  const momoWish =
+    acceptor === undefined || other === undefined
+      ? null
+      : planMomoWish(catalog, {
+          islandId: day.islandId,
+          date: day.date,
+          cappedToday: day.cappedToday,
+          last: facts.last,
+          persons: [acceptor, other],
+          ownedAccessories: facts.ownedAccessories,
+          promisedAccessories: facts.promisedAccessories,
+        });
+  if (momoWish === null) return { momoWish, visitors: planVisitors(catalog, day) };
+  const persons = day.persons.map((person) => (person.personId === momoWish.responsiblePersonId ? { ...person, personalToday: person.personalToday + 1 } : person));
+  return { momoWish, visitors: planVisitors(catalog, { ...day, cappedToday: day.cappedToday + 1, persons }) };
+}
+
+/** Wo ein Objekt vor oder nach einer Handlung steht: neu gebaut, im Lager oder auf einem Feld dieser Art. */
+export type ObjectZone = 'neu' | 'lager' | FieldKind;
+
+/**
+ * Bedingung von Momos Wunsch: Ein Objekt kommt neu in die eigene Ecke, gebaut oder aus Lager bzw. Rollenbereich
+ * umgestellt; Umstellen innerhalb der Ecke zählt nicht. Dass das Feld der Person gehört, prüfen die
+ * Platzierungsregeln. Es zählen nur Handlungen nach dem Erzeugen; Gerät und Server prüfen deshalb nur bei der
+ * Handlung selbst und nur gegen Wünsche, die es dann schon gibt.
+ */
+export function fulfillsMomoWish(from: ObjectZone, to: ObjectZone): boolean {
+  return to === 'ecke' && from !== 'ecke';
 }

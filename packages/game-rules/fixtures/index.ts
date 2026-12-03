@@ -1,8 +1,9 @@
 import { EnergyBooking } from '@abnehm/contracts/energy';
+import { MomoForm } from '@abnehm/contracts/island';
 
 import { baseIsland } from '../content/base-island.ts';
 import { rect, stageArt } from '../content/define.ts';
-import type { Area, Blueprint, Deko, GameCatalog, LandscapeTemplate } from '../src/catalog.ts';
+import type { Accessory, Area, Blueprint, Deko, GameCatalog, LandscapeTemplate } from '../src/catalog.ts';
 
 // Fixtures der Spielregeln; nur in Tests verwenden.
 //
@@ -92,6 +93,13 @@ const template = (name: string, reuse: number): LandscapeTemplate => ({
 });
 
 const areas = [area(1, 4, -5), area(2, 8, -10)];
+const accessory = (key: string, slot: Accessory['slot']): Accessory => ({
+  key,
+  name: key,
+  slot,
+  art: key,
+  fit: Object.fromEntries(MomoForm.options.map((form) => [form, { x: 0, y: 0, rotation: 0, scale: 1 }])) as Accessory['fit'],
+});
 
 export function testCatalog(): GameCatalog {
   return {
@@ -130,7 +138,8 @@ export function testCatalog(): GameCatalog {
       { key: 't_igel', name: 'Igel', animal: 't_igel', wish: 'bauplan_bauen', rewards: { blueprints: ['t_bes_bauen_a', 't_bes_natur_a'], deko: ['t_bes_deko_1'] } },
       { key: 't_fuchs', name: 'Fuchs', animal: 't_fuchs', wish: 'bauplan_bauen', rewards: { blueprints: ['t_bes_bauen_b'], deko: ['t_bes_deko_2'] } },
     ],
-    accessories: [],
+    // Drei Accessoires für Momos Wunsch (#206): zwei für den Kopf, eines für den Hals.
+    accessories: [accessory('t_hut', 'kopf'), accessory('t_kette', 'hals'), accessory('t_schleife', 'kopf')],
     projects: [{ key: 't_projekt', name: 'Testprojekt', landmark: 't_projekt', site: 'grundinsel:7:2' }],
     projectExpansions: [{ key: 't_projekt_ausbau', name: 'Testausbau', project: 't_projekt' }],
     challengeTemplates: [],
