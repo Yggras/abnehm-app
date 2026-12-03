@@ -5,8 +5,9 @@ import { challengeDecoId, challengeRequirementId, islandEventId } from '@abnehm/
 import { notificationIntentId } from '@abnehm/contracts/notifications';
 import type { CanonicalChange } from '@abnehm/contracts/sync';
 import type { SharedEventType } from '@abnehm/contracts/wir';
+import type { CommonStage, EndedChallengeStatus } from '@abnehm/contracts/island';
 import { indexCatalog, type ChallengeTemplate } from '@abnehm/game-rules/catalog';
-import { challengeCount, challengeProgress, challengeRunning } from '@abnehm/game-rules/challenges';
+import { challengeCount, challengeOccasionKey, challengeProgress, challengeRunning, type ChallengeStep } from '@abnehm/game-rules/challenges';
 import { gameCatalog } from '@abnehm/game-rules/content';
 
 import { changeWriter, updated } from '../coupling/change-writer.ts';
@@ -42,18 +43,24 @@ import { islandEventEntity, islandObjectEntity } from './island-entities.ts';
 const catalog = indexCatalog(gameCatalog);
 
 type ChallengeRow = typeof challenge.$inferSelect;
-type Ended = 'geschafft' | 'abgelaufen' | 'beendet';
 
 const iso = (at: Date) => Instant.parse(at.toISOString());
 
-function templateOf(templateKey: string): ChallengeTemplate {
+/** Challenge-Vorlage des Katalogs; ein unbekannter Schlüssel ist eine Ablehnung mit `unknown_catalog_key`. */
+export function challengeTemplateOf(templateKey: string): ChallengeTemplate {
   const found = catalog.find('challenge_vorlage', templateKey);
-  if (found.type !== 'found') throw new Error(`Challenge-Vorlage ${templateKey} fehlt im Katalog`);
+  if (found.type !== 'found') throw new CommandRejection('unknown_catalog_key');
   return found.entry;
 }
 
-/** Anlassschlüssel der gemeinsamen Ereignisse einer Challenge, je Übergang einer. */
-export const challengeOccasionKey = (challengeId: string, step: 'gestartet' | Ended) => `challenge:${challengeId}:${step}`;
+/** Die aktive Kopplung der Person; ohne `null`. */
+export async function activeCouplingOf(tx: DbExecutor, personId: string): Promise<EntityId | null> {
+  const [membership] = await tx
+    .select({ couplingId: couplingMember.couplingId })
+    .from(couplingMember)
+    .where(and(eq(couplingMember.personId, personId), eq(couplingMember.couplingStatus, 'aktiv')));
+  return membership === undefined ? null : EntityId.parse(membership.couplingId);
+}
 
 /** Die aktive Challenge der Kopplung, gesperrt; ohne aktive `undefined`. */
 async function lockedActive(tx: DbExecutor, couplingId: string): Promise<ChallengeRow | undefined> {
@@ -65,13 +72,15 @@ async function lockedActive(tx: DbExecutor, couplingId: string): Promise<Challen
   return row;
 }
 
+type Progress = Readonly<{ stage: CommonStage; achieved: boolean; requirements: readonly Readonly<{ id: string; personId: string }>[] }>;
+
 /**
- * Stand beider Personen und die gemeinsame Stufe. `knownBefore` begrenzt auf Erfüllungen, die der Server vor
- * diesem Zeitpunkt kannte; beim Ablauf ist das das Ende.
+ * Stand beider Personen und die gemeinsame Stufe, dazu die Teilzeilen beider. `knownBefore` begrenzt auf
+ * Erfüllungen, die der Server vor diesem Zeitpunkt kannte; beim Ablauf ist das das Ende.
  */
-async function progressOf(tx: DbExecutor, row: ChallengeRow, knownBefore: Date | null) {
+async function progressOf(tx: DbExecutor, row: ChallengeRow, knownBefore: Date | null): Promise<Progress> {
   const requirements = await tx
-    .select({ personId: challengeRequirement.personId, requiredCount: challengeRequirement.requiredCount })
+    .select({ id: challengeRequirement.id, personId: challengeRequirement.personId, requiredCount: challengeRequirement.requiredCount })
     .from(challengeRequirement)
     .where(eq(challengeRequirement.challengeId, row.id))
     .orderBy(asc(challengeRequirement.personId));
@@ -90,7 +99,7 @@ async function progressOf(tx: DbExecutor, row: ChallengeRow, knownBefore: Date |
         ...(knownBefore === null ? [] : [lt(dailyGoalCompletion.createdAt, knownBefore)]),
       ),
     );
-  const template = templateOf(row.templateKey);
+  const template = challengeTemplateOf(row.templateKey);
   const window = { startedAt: iso(startedAt), endsAt: iso(endsAt) };
   const countOf = (personId: string) =>
     challengeCount(
@@ -98,10 +107,11 @@ async function progressOf(tx: DbExecutor, row: ChallengeRow, knownBefore: Date |
       window,
       completions.filter((completion) => completion.personId === personId).map(({ baustein, firstCompletedAt }) => ({ baustein: BausteinKey.parse(baustein), firstCompletedAt: iso(firstCompletedAt) })),
     );
-  return challengeProgress([
+  const progress = challengeProgress([
     { count: countOf(a.personId), required: a.requiredCount },
     { count: countOf(b.personId), required: b.requiredCount },
   ]);
+  return { ...progress, requirements: [a, b] };
 }
 
 /** Insel der Kopplung; sie entsteht mit der Kopplung (`couple.ts`). */
@@ -112,7 +122,7 @@ async function islandOf(tx: DbExecutor, couplingId: string): Promise<EntityId> {
 }
 
 /** Gemeinsames Ereignis eines Challenge-Übergangs für „Neu bei euch“; idempotent über den Anlassschlüssel. */
-async function sharedEvent(tx: DbExecutor, row: Pick<ChallengeRow, 'id' | 'couplingId' | 'templateKey'>, step: 'gestartet' | Ended, occurredAt: Date, at: Date) {
+async function sharedEvent(tx: DbExecutor, row: Pick<ChallengeRow, 'id' | 'couplingId' | 'templateKey'>, step: ChallengeStep, occurredAt: Date, at: Date) {
   const islandId = await islandOf(tx, row.couplingId);
   const occasionKey = challengeOccasionKey(row.id, step);
   const id = islandEventId(islandId, occasionKey);
@@ -140,9 +150,10 @@ export async function challengeStartedChanges(tx: DbExecutor, row: Pick<Challeng
 async function end(
   tx: DbExecutor,
   row: ChallengeRow,
-  { status, stage, endedAt, at, actor }: Readonly<{ status: Ended; stage: ReturnType<typeof challengeProgress>['stage']; endedAt: Date; at: Date; actor: string | null }>,
+  { status, progress, endedAt, at, actor }: Readonly<{ status: EndedChallengeStatus; progress: Progress; endedAt: Date; at: Date; actor: string | null }>,
 ): Promise<CanonicalChange[]> {
-  const template = templateOf(row.templateKey);
+  const template = challengeTemplateOf(row.templateKey);
+  const { stage, requirements } = progress;
   const write = changeWriter(tx, at);
   await write({ entityType: 'challenge', couplingId: row.couplingId }, async (stamp) => {
     await tx
@@ -151,11 +162,6 @@ async function end(
       .where(eq(challenge.id, row.id));
     return row.id;
   });
-  const requirements = await tx
-    .select({ id: challengeRequirement.id, personId: challengeRequirement.personId })
-    .from(challengeRequirement)
-    .where(eq(challengeRequirement.challengeId, row.id))
-    .orderBy(asc(challengeRequirement.personId));
   for (const requirement of requirements) {
     const serverVersion = await nextServerVersion(tx);
     await tx.update(challengeRequirement).set({ requiredCount: null, deletedAt: at, updatedAt: at, serverVersion }).where(eq(challengeRequirement.id, requirement.id));
@@ -193,20 +199,12 @@ async function end(
 /** Schreibt eine abgelaufene, gesperrte Challenge fest: Ende ist ihr Ende, gezählt wird, was der Server bis dahin kannte. */
 async function expire(tx: DbExecutor, row: ChallengeRow, at: Date, actor: string | null): Promise<CanonicalChange[]> {
   const endsAt = row.endsAt!;
-  const { stage, achieved } = await progressOf(tx, row, endsAt);
+  const progress = await progressOf(tx, row, endsAt);
   // Geschafft wäre sie schon mit dem letzten Push; der Zweig hält die Regel nur auch hier ein.
-  return end(tx, row, { status: achieved ? 'geschafft' : 'abgelaufen', stage, endedAt: endsAt, at, actor });
+  return end(tx, row, { status: progress.achieved ? 'geschafft' : 'abgelaufen', progress, endedAt: endsAt, at, actor });
 }
 
 const running = (row: ChallengeRow, at: Date) => challengeRunning(iso(row.endsAt!), iso(at));
-
-async function activeCouplingOf(tx: DbExecutor, personId: string): Promise<string | null> {
-  const [membership] = await tx
-    .select({ couplingId: couplingMember.couplingId })
-    .from(couplingMember)
-    .where(and(eq(couplingMember.personId, personId), eq(couplingMember.couplingStatus, 'aktiv')));
-  return membership?.couplingId ?? null;
-}
 
 /**
  * Wertet nach einer neuen Tageszielerfüllung die aktive Challenge der Person neu aus: geschafft, abgelaufen
@@ -217,8 +215,9 @@ export async function evaluateChallenge(tx: DbExecutor, personId: EntityId, at: 
   const row = couplingId === null ? undefined : await lockedActive(tx, couplingId);
   if (row === undefined) return [];
   if (!running(row, at)) return expire(tx, row, at, personId);
-  const { stage, achieved } = await progressOf(tx, row, null);
-  if (achieved) return end(tx, row, { status: 'geschafft', stage, endedAt: at, at, actor: personId });
+  const progress = await progressOf(tx, row, null);
+  if (progress.achieved) return end(tx, row, { status: 'geschafft', progress, endedAt: at, at, actor: personId });
+  const { stage } = progress;
   if (stage === row.commonStage) return [];
   await changeWriter(tx, at)({ entityType: 'challenge', couplingId: row.couplingId }, async (stamp) => {
     await tx.update(challenge).set({ commonStage: stage, ...updated(stamp) }).where(eq(challenge.id, row.id));
@@ -246,8 +245,7 @@ export async function expireChallengesOf(tx: DbExecutor, couplingId: string, at:
 export async function endChallengeNow(tx: DbExecutor, { challengeId, personId, at }: Readonly<{ challengeId: EntityId; personId: EntityId; at: Date }>) {
   const [row] = await tx.select().from(challenge).where(eq(challenge.id, challengeId)).for('update');
   if (row?.status !== 'aktiv' || !running(row, at)) throw new CommandRejection('conflict');
-  const { stage } = await progressOf(tx, row, null);
-  return end(tx, row, { status: 'beendet', stage, endedAt: at, at, actor: personId });
+  return end(tx, row, { status: 'beendet', progress: await progressOf(tx, row, null), endedAt: at, at, actor: personId });
 }
 
 /** Entkoppeln: Eine laufende Challenge endet neutral als `beendet`, eine schon abgelaufene als `abgelaufen`. */
@@ -258,6 +256,5 @@ export async function endOnUncoupling(tx: DbExecutor, couplingId: EntityId, at: 
     await expire(tx, row, at, null);
     return;
   }
-  const { stage } = await progressOf(tx, row, null);
-  await end(tx, row, { status: 'beendet', stage, endedAt: at, at, actor: null });
+  await end(tx, row, { status: 'beendet', progress: await progressOf(tx, row, null), endedAt: at, at, actor: null });
 }

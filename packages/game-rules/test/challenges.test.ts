@@ -9,6 +9,8 @@ import {
   challengeCount,
   challengeDays,
   challengeEndsAt,
+  challengeOccasionKey,
+  challengeOfOccasion,
   challengeProgress,
   challengeProposalExpiresAt,
   challengeRunning,
@@ -245,5 +247,16 @@ describe('challengeProgress: gemeinsame Stufe aus beiden Ständen (#211)', () =>
     expect(challengeProgress([{ count: 6, required: 6 }, { count: 0, required: 6 }]).stage).toBe('gut_unterwegs');
     expect(challengeProgress([{ count: 6, required: 6 }, { count: 3, required: 6 }]).stage).toBe('gut_unterwegs');
     expect(challengeProgress([{ count: 17, required: 17 }, { count: 11, required: 17 }]).stage).toBe('fast_geschafft');
+  });
+});
+
+describe('Anlassschlüssel der Challenge-Ereignisse (#211)', () => {
+  const id = '6a1f0c2e-3b4d-4e5f-8a9b-0c1d2e3f4a09';
+
+  it('baut `challenge:<id>:<übergang>` und liest die Challenge zurück', () => {
+    expect(challengeOccasionKey(id, 'geschafft')).toBe(`challenge:${id}:geschafft`);
+    expect(challengeOfOccasion(challengeOccasionKey(id, 'gestartet'))).toBe(id);
+    expect(challengeOfOccasion('level:insel:3')).toBeNull();
+    expect(challengeOfOccasion('challenge:keine-id:geschafft')).toBeNull();
   });
 });

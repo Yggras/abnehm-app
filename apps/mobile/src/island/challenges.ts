@@ -13,6 +13,7 @@ import {
   WithdrawChallengeProposal,
   withdrawChallengeProposalKey,
   type ChallengeProposalDecision,
+  EndedChallengeStatus,
   type CommonStage,
 } from '@abnehm/contracts/island';
 import { ChallengeRecord, ChallengeRequirementRecord } from '@abnehm/contracts/island-records';
@@ -127,7 +128,7 @@ export type ChallengeResult = Readonly<{
   startedAt: Instant;
   endsAt: Instant;
   endedAt: Instant;
-  outcome: 'geschafft' | 'abgelaufen' | 'beendet';
+  outcome: EndedChallengeStatus;
   /** Die erreichte gemeinsame Stufe; bei Erfolg `geschafft`. */
   stage: CommonStage;
   /** Challenge-Deko der Vorlage, die bei Erfolg im eigenen Lager liegt. */
@@ -150,11 +151,7 @@ export function readChallengeStage(tx: ReadContext, reading: ClockReading): Chal
   if (own === undefined) return { type: 'ohne_person' };
   const personId = EntityId.parse(own.id);
   const db = sqliteOf(tx);
-  const membership = db
-    .select({ couplingId: couplingMember.couplingId })
-    .from(couplingMember)
-    .where(and(eq(couplingMember.personId, personId), eq(couplingMember.couplingStatus, 'aktiv')))
-    .get();
+  const membership = activeCouplingOf(tx, personId);
   if (membership === undefined) return { type: 'ohne_kopplung' };
   const partner = db
     .select({ displayName: couplingMember.displayName })
@@ -250,7 +247,14 @@ function ownCountOf(tx: ReadContext, personId: EntityId, templateKey: string, wi
   return challengeCount(challengeTemplate(templateKey), window, completions);
 }
 
-const endedOutcomes = ['geschafft', 'abgelaufen', 'beendet'] as const;
+/** Die aktive Kopplung der Person; ohne `undefined`. */
+function activeCouplingOf(tx: ReadContext, personId: EntityId) {
+  return sqliteOf(tx)
+    .select({ couplingId: couplingMember.couplingId })
+    .from(couplingMember)
+    .where(and(eq(couplingMember.personId, personId), eq(couplingMember.couplingStatus, 'aktiv')))
+    .get();
+}
 
 /**
  * Verlauf der aktiven Kopplung (#211): gestartete und beendete Challenges mit Vorlage, Zeitraum, Ergebnis und
@@ -259,17 +263,12 @@ const endedOutcomes = ['geschafft', 'abgelaufen', 'beendet'] as const;
 export function readChallengeHistory(tx: ReadContext): ChallengeResult[] {
   const own = readOwnPerson(tx);
   if (own === undefined) return [];
-  const db = sqliteOf(tx);
-  const membership = db
-    .select({ couplingId: couplingMember.couplingId })
-    .from(couplingMember)
-    .where(and(eq(couplingMember.personId, own.id), eq(couplingMember.couplingStatus, 'aktiv')))
-    .get();
+  const membership = activeCouplingOf(tx, EntityId.parse(own.id));
   if (membership === undefined) return [];
-  return db
+  return sqliteOf(tx)
     .select()
     .from(challenge)
-    .where(and(eq(challenge.couplingId, membership.couplingId), inArray(challenge.status, [...endedOutcomes])))
+    .where(and(eq(challenge.couplingId, membership.couplingId), inArray(challenge.status, EndedChallengeStatus.options)))
     .orderBy(desc(challenge.endedAt), desc(challenge.id))
     .all()
     .map(challengeOf)
@@ -279,7 +278,7 @@ export function readChallengeHistory(tx: ReadContext): ChallengeResult[] {
       startedAt: record.startedAt!,
       endsAt: record.endsAt!,
       endedAt: record.endedAt!,
-      outcome: record.status as ChallengeResult['outcome'],
+      outcome: EndedChallengeStatus.parse(record.status),
       stage: record.commonStage ?? 'gestartet',
       decoKey: record.challengeDecoKey,
     }));

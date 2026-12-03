@@ -222,17 +222,17 @@ function History({ results }: { results: readonly ChallengeResult[] }) {
   );
 }
 
-/** „Gilt bis Freitag, 14:00 Uhr“ in der Zone des Geräts. */
-function validUntil(expiresAt: Instant, timeZone: TimeZone): string {
-  const reading = readingOf(expiresAt, timeZone);
-  return challengeTexts.validUntil(weekdayNames[weekdayOf(reading.localDate)], wallClockTimeOf(minutesOfDay(reading)));
+/** Wochentag und Uhrzeit eines Zeitpunkts in der Zone des Geräts, etwa „Freitag“ und „14:00“. */
+function weekdayAndTime(at: Instant, timeZone: TimeZone): [string, string] {
+  const reading = readingOf(at, timeZone);
+  return [weekdayNames[weekdayOf(reading.localDate)], wallClockTimeOf(minutesOfDay(reading))];
 }
 
-/** „Endet Mittwoch, 14:00 Uhr“ in der Zone des Geräts. */
-function endsAtText(endsAt: Instant, now: ClockReading): string {
-  const reading = readingOf(endsAt, now.timeZone);
-  return challengeTexts.endsAt(weekdayNames[weekdayOf(reading.localDate)], wallClockTimeOf(minutesOfDay(reading)));
-}
+/** „Gilt bis Freitag, 14:00 Uhr“. */
+const validUntil = (expiresAt: Instant, timeZone: TimeZone) => challengeTexts.validUntil(...weekdayAndTime(expiresAt, timeZone));
+
+/** „Endet Mittwoch, 14:00 Uhr“. */
+const endsAtText = (endsAt: Instant, now: ClockReading) => challengeTexts.endsAt(...weekdayAndTime(endsAt, now.timeZone));
 
 /** „14.10. – 20.10.“: vom Start bis zum tatsächlichen Ende, in der Zone des Geräts. */
 function periodText(result: ChallengeResult, timeZone: TimeZone): string {

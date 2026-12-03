@@ -17,9 +17,8 @@ import { challengeRequirementId } from '@abnehm/contracts/island-records';
 import { notificationIntentId } from '@abnehm/contracts/notifications';
 import type { PlanReader } from '@abnehm/contracts/ports';
 import type { CanonicalChange } from '@abnehm/contracts/sync';
-import { indexCatalog, type ChallengeTemplate } from '@abnehm/game-rules/catalog';
+import type { ChallengeTemplate } from '@abnehm/game-rules/catalog';
 import { challengeDays, challengeEndsAt, challengeProposalExpiresAt, challengeShare, proposalOpen } from '@abnehm/game-rules/challenges';
-import { gameCatalog } from '@abnehm/game-rules/content';
 
 import { policies } from '../authorization/authorization.ts';
 import { changeWriter, updated } from '../coupling/change-writer.ts';
@@ -31,7 +30,15 @@ import { CommandRejection, type ServerCommand } from '../sync/commands.ts';
 import { insertNotificationIntent } from '../sync/notification-intents.ts';
 import { canonicalAfterWrite, type PrePullStep } from '../sync/sync.ts';
 import { challengeEntity, challengeRequirementEntity } from './challenge-entities.ts';
-import { challengeStartedChanges, endChallengeNow, endOnUncoupling, evaluateChallenge, expireChallengesOf } from './challenge-outcomes.ts';
+import {
+  activeCouplingOf,
+  challengeStartedChanges,
+  challengeTemplateOf,
+  endChallengeNow,
+  endOnUncoupling,
+  evaluateChallenge,
+  expireChallengesOf,
+} from './challenge-outcomes.ts';
 
 // Gemeinsame Challenges auf dem Server: Vorschlag, Annahme, Verfall und Ende (Spezifikation 4, Abschnitt 10;
 // #210, #211). Nur der Server entscheidet über den Lebenszyklus:
@@ -54,7 +61,6 @@ import { challengeStartedChanges, endChallengeNow, endOnUncoupling, evaluateChal
 // Server Vorschlag und Annahme mit `conflict` und dem Kontext `challengeUnfitContext` ab („Passt gerade
 // nicht zu euren Wochenplänen“); die App kennt den Plan des Partners nicht und zeigt den Hinweis danach.
 
-const catalog = indexCatalog(gameCatalog);
 
 export type ChallengeDependencies = Readonly<{
   /** Wochenplan beider Personen in der Transaktion des Befehls; in Tests der Fake aus Spezifikation 1. */
@@ -75,11 +81,6 @@ export type Challenges = Readonly<{
   withdrawOnUncoupling: UncouplingObserver;
 }>;
 
-function templateOf(templateKey: string): ChallengeTemplate {
-  const found = catalog.find('challenge_vorlage', templateKey);
-  if (found.type !== 'found') throw new CommandRejection('unknown_catalog_key');
-  return found.entry;
-}
 
 /** Ein Vorschlag ist offen, solange er `vorgeschlagen` ist und seine Frist nicht erreicht hat (Spielregel). */
 const expired = (row: { proposalExpiresAt: Date }, at: Date) =>
@@ -153,7 +154,7 @@ export function createChallenges({ planReader }: ChallengeDependencies): Challen
     duplicate: () => [],
     async execute(tx, { actor, resource, payload, businessKey, at }) {
       if (businessKey !== proposeChallengeKey(payload.challengeId)) throw new CommandRejection('invalid_payload');
-      const template = templateOf(payload.templateKey);
+      const template = challengeTemplateOf(payload.templateKey);
       const couplingId = EntityId.parse(resource.couplingId);
       const partnerPersonId = EntityId.parse(resource.partnerPersonId);
       await sharesOf(tx, template, [actor.personId, partnerPersonId], at);
@@ -216,7 +217,7 @@ export function createChallenges({ planReader }: ChallengeDependencies): Challen
 
       // Annehmen: Die Anteile beider Personen gelten ab der Annahme, also aus den Wochenplänen ab heute.
       const proposer = EntityId.parse(current.proposerPersonId);
-      const shares = await sharesOf(tx, templateOf(current.templateKey), [proposer, actor.personId], at);
+      const shares = await sharesOf(tx, challengeTemplateOf(current.templateKey), [proposer, actor.personId], at);
       const startedAt = Instant.parse(at.toISOString());
       const write = changeWriter(tx, at);
       await write({ entityType: 'challenge', couplingId }, async (stamp) => {
@@ -272,13 +273,10 @@ export function createChallenges({ planReader }: ChallengeDependencies): Challen
   };
 
   const expireProposals: PrePullStep = async (tx, { personId, now }) => {
-    const [membership] = await tx
-      .select({ couplingId: couplingMember.couplingId })
-      .from(couplingMember)
-      .where(and(eq(couplingMember.personId, personId), eq(couplingMember.couplingStatus, 'aktiv')));
-    if (membership === undefined) return;
-    await expireProposalsOf(tx, EntityId.parse(membership.couplingId), new Date(now));
-    await expireChallengesOf(tx, membership.couplingId, new Date(now));
+    const couplingId = await activeCouplingOf(tx, personId);
+    if (couplingId === null) return;
+    await expireProposalsOf(tx, couplingId, new Date(now));
+    await expireChallengesOf(tx, couplingId, new Date(now));
   };
 
   const evaluating = (command: ServerCommand): ServerCommand => ({

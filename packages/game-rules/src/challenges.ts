@@ -1,5 +1,5 @@
-import { Instant, localDateAfter, type BausteinKey, type LocalDate } from '@abnehm/contracts/base';
-import type { CommonStage } from '@abnehm/contracts/island';
+import { EntityId, Instant, localDateAfter, type BausteinKey, type LocalDate } from '@abnehm/contracts/base';
+import type { CommonStage, EndedChallengeStatus } from '@abnehm/contracts/island';
 import type { EffectivePlan } from '@abnehm/contracts/ports';
 
 import type { ChallengeTemplate } from './catalog.ts';
@@ -113,6 +113,20 @@ export function challengeCount({ measure }: ChallengeTemplate, { startedAt, ends
     const at = Date.parse(firstCompletedAt);
     return at >= from && at < until && (measure.type === 'tagesziele' || baustein === measure.baustein);
   }).length;
+}
+
+/** Übergang einer gestarteten Challenge, zu dem ein gemeinsames Ereignis entsteht. */
+export type ChallengeStep = 'gestartet' | EndedChallengeStatus;
+
+/** Anlassschlüssel des gemeinsamen Ereignisses eines Übergangs (#211): `challenge:<challenge>:<übergang>`. */
+export function challengeOccasionKey(challengeId: string, step: ChallengeStep): string {
+  return `challenge:${challengeId}:${step}`;
+}
+
+/** Die Challenge eines Anlassschlüssels aus `challengeOccasionKey`; sonst `null`. */
+export function challengeOfOccasion(occasionKey: string): EntityId | null {
+  const parsed = EntityId.safeParse(/^challenge:([^:]+):/.exec(occasionKey)?.[1]);
+  return parsed.success ? parsed.data : null;
 }
 
 /** Stand und festgeschriebener Anteil einer Person. */

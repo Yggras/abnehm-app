@@ -5,6 +5,7 @@ import { IslandRole, MomoAppearance, type IslandProgress } from '@abnehm/contrac
 import { IslandObjectOrigin } from '@abnehm/contracts/island-records';
 import { SharedEventType } from '@abnehm/contracts/wir';
 import { indexCatalog, type ArtKey } from '@abnehm/game-rules/catalog';
+import { challengeOfOccasion } from '@abnehm/game-rules/challenges';
 import { gameCatalog } from '@abnehm/game-rules/content';
 import type { IslandFieldOwner } from '@abnehm/game-rules/hatching';
 import { spentOnIsland } from '@abnehm/game-rules/progress';
@@ -53,12 +54,6 @@ export type IslandField = IslandFieldOwner & Readonly<{ id: EntityId }>;
  */
 export type SharedIslandEvent = Readonly<{ eventId: EntityId; type: SharedEventType; occurredAt: Instant; challengeId: EntityId | null }>;
 
-/** Die Challenge eines Challenge-Ereignisses aus seinem Anlassschlüssel; sonst `null`. */
-function challengeOfOccasion(occasionKey: string): EntityId | null {
-  const match = /^challenge:([^:]+):/.exec(occasionKey);
-  const parsed = match === null ? null : EntityId.safeParse(match[1]);
-  return parsed?.success === true ? parsed.data : null;
-}
 
 export type HatchedIsland = Readonly<{
   islandId: EntityId;

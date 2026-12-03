@@ -1,8 +1,9 @@
 import { indexCatalog, type ChallengeTemplate } from '@abnehm/game-rules/catalog';
-import { challengeCount, challengeEndsAt, challengeProgress } from '@abnehm/game-rules/challenges';
+import { challengeCount, challengeEndsAt, challengeOccasionKey, challengeProgress, challengeProposalExpiresAt, type ChallengeStep } from '@abnehm/game-rules/challenges';
 import { gameCatalog } from '@abnehm/game-rules/content';
 
 import { BausteinKey, EntityId, Instant } from '../src/base.ts';
+import type { CommonStage, EndedChallengeStatus } from '../src/island.ts';
 import { challengeDecoId, challengeRequirementId, islandEventId } from '../src/island-records.ts';
 import type { SeedEntity, SeedPart } from './build.ts';
 import { seedIds } from './ids.ts';
@@ -70,10 +71,8 @@ export function seedProgress(challenge: SeedChallenge, completions: readonly Com
   return { counts: shares.map((share) => share.count), ...challengeProgress([shares[0]!, shares[1]!]) };
 }
 
-type Ended = 'geschafft' | 'abgelaufen' | 'beendet';
-
 /** Die Challenge-Zeile, laufend oder mit Ergebnis. */
-export function challengeEntity(challenge: SeedChallenge, state: Readonly<{ status: 'aktiv' | Ended; stage: string; endedAt: string | null; updatedAt: string }>): SeedEntity {
+export function challengeEntity(challenge: SeedChallenge, state: Readonly<{ status: 'aktiv' | EndedChallengeStatus; stage: CommonStage; endedAt: string | null; updatedAt: string }>): SeedEntity {
   return {
     table: 'challenge',
     entityType: 'challenge',
@@ -85,7 +84,7 @@ export function challengeEntity(challenge: SeedChallenge, state: Readonly<{ stat
       proposer_person_id: seedIds.person.philipp,
       status: state.status,
       proposed_at: challenge.proposedAt,
-      proposal_expires_at: new Date(Date.parse(challenge.proposedAt) + 48 * 3_600_000).toISOString(),
+      proposal_expires_at: challengeProposalExpiresAt(Instant.parse(challenge.proposedAt)),
       started_at: challenge.startedAt,
       ends_at: challengeEndOf(challenge),
       ended_at: state.endedAt,
@@ -118,8 +117,8 @@ export function requirementEntities(challenge: SeedChallenge, deletedAt: string 
 }
 
 /** Gemeinsames Ereignis eines Übergangs für „Neu bei euch“. */
-export function challengeEventEntity(challenge: SeedChallenge, step: 'gestartet' | Ended, occurredAt: string, createdAt: string = occurredAt): SeedEntity {
-  const occasionKey = `challenge:${challenge.id}:${step}`;
+export function challengeEventEntity(challenge: SeedChallenge, step: ChallengeStep, occurredAt: string, createdAt: string = occurredAt): SeedEntity {
+  const occasionKey = challengeOccasionKey(challenge.id, step);
   return {
     table: 'island_event',
     entityType: 'island_event',

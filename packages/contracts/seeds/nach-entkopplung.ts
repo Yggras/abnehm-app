@@ -1,3 +1,5 @@
+import { challengeOccasionKey } from '@abnehm/game-rules/challenges';
+
 import { EntityId, ServerVersion } from '../src/base.ts';
 import { islandEventId } from '../src/island-records.ts';
 import { revocationNoticeId } from '../src/partner.ts';
@@ -124,7 +126,7 @@ export function uncoupledState(state: SeedState, { couplingId, actionId, at, req
       // Auf dem Gerät setzt die Löschmarkierung nur Löschzeitpunkt und Serverversion und leert den Anteil.
       endedRequirements.push({ id: String(requirement.id), required_count: null, deleted_at: at, server_version: version });
     }
-    const occasionKey = `challenge:${String(running.id)}:beendet`;
+    const occasionKey = challengeOccasionKey(String(running.id), 'beendet');
     const eventId = islandEventId(EntityId.parse(String(island.id)), occasionKey);
     server.island_event = [
       ...rowsOf(server, 'island_event'),

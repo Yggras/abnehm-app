@@ -416,7 +416,6 @@ describe('Gestartete Challenges auf den geseedeten Geräten (#211)', { timeout: 
 
   it.each([
     ['challenge-geschafft', { templateKey: 'gut_getrunken', outcome: 'geschafft', stage: 'geschafft', decoKey: 'trinkbrunnen', endedAt: '2026-10-13T19:20:00.000Z' }],
-    ['challenge-abgelaufen', { templateKey: 'gemeinsam_dranbleiben', outcome: 'abgelaufen', stage: 'fast_geschafft', decoKey: null, endedAt: '2026-10-13T16:00:00.000Z' }],
     ['challenge-beendet', { templateKey: 'gut_getrunken', outcome: 'beendet', stage: 'gestartet', decoKey: null, endedAt: '2026-10-12T06:00:00.000Z' }],
   ] as const)('%s: keine Challenge läuft, das Ergebnis steht im Verlauf; jede Person kann wieder vorschlagen', async (scenario, result) => {
     const { phones } = await seeded(seedManifests[scenario]);
@@ -427,6 +426,24 @@ describe('Gestartete Challenges auf den geseedeten Geräten (#211)', { timeout: 
       expect(deko).toEqual(result.decoKey === null ? [] : [result.decoKey]);
     }
     expect(phones['philipp-iphone']!.game.proposeChallenge('aktive_woche')).toBe('vorgemerkt');
+  });
+});
+
+describe('challenge-abgelaufen (#211)', { timeout: 30_000 }, () => {
+  it('lokal läuft die Challenge nach dem Ende nicht mehr; Philipps Pull schreibt den Ablauf fest, mit 0 von 6 „gestartet“', async () => {
+    const manifest = seedManifests['challenge-abgelaufen'];
+    const world = await seeded(manifest);
+    const [philipp, anna] = [world.phones['philipp-iphone']!, world.phones['anna-android']!];
+    expect(philipp.challenges()).toMatchObject({ type: 'aktiv', ownCount: 0, ownRequired: 6, over: true });
+
+    await runSyncSteps(manifest, world);
+
+    for (const phone of [philipp, anna]) {
+      expect(phone.challenges()).toMatchObject({ type: 'frei' });
+      expect(phone.history()).toEqual([
+        expect.objectContaining({ templateKey: 'gut_getrunken', outcome: 'abgelaufen', stage: 'gestartet', decoKey: null, endedAt: '2026-10-13T16:00:00.000Z' }),
+      ]);
+    }
   });
 });
 

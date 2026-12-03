@@ -1,4 +1,4 @@
-import type { CommonStage, IslandRole, MomoForm } from '@abnehm/contracts/island';
+import type { CommonStage, EndedChallengeStatus, IslandRole, MomoForm } from '@abnehm/contracts/island';
 import type { ChallengeMeasure, Season } from '@abnehm/game-rules/catalog';
 import type { ChallengeShare } from '@abnehm/game-rules/challenges';
 import type { ProjectKind } from '@abnehm/game-rules/projects';
@@ -264,21 +264,19 @@ export const challengeTexts = {
     geschafft: 'Gemeinsam geschafft',
     abgelaufen: 'Die Challenge-Woche ist vorbei',
     beendet: 'Challenge beendet',
-  } satisfies Readonly<Record<ChallengeOutcomeKey, string>>,
+  } satisfies Readonly<Record<EndedChallengeStatus, string>>,
   /** Positive Zusammenfassung der erreichten gemeinsamen Stufe, ohne Schuldzuweisung (User Story 69). */
   summary: (stage: CommonStage) => stageSummaries[stage],
   decoInStorage: (template: string, deko: string) => `„${template}“ habt ihr gemeinsam geschafft. ${deko} liegt in deinem Lager.`,
   period: (from: string, to: string) => `${from} – ${to}`,
   reached: (stage: CommonStage) => `Gemeinsam erreicht: ${projectTexts.stageNames[stage]}`,
-  outcome: { geschafft: 'geschafft', abgelaufen: 'abgelaufen', beendet: 'beendet' } satisfies Readonly<Record<ChallengeOutcomeKey, string>>,
+  outcome: { geschafft: 'geschafft', abgelaufen: 'abgelaufen', beendet: 'beendet' } satisfies Readonly<Record<EndedChallengeStatus, string>>,
   history: 'Bisherige Challenges',
   historyRow: (period: string, outcome: string) => `${period} · ${outcome}`,
 };
 
-type ChallengeOutcomeKey = 'geschafft' | 'abgelaufen' | 'beendet';
-
 const stageSummaries: Readonly<Record<CommonStage, string>> = {
-  gestartet: 'Ihr habt gemeinsam angefangen. Jedes erfüllte Tagesziel hat gezählt.',
+  gestartet: 'Ihr habt euch gemeinsam auf den Weg gemacht.',
   gut_unterwegs: 'Ihr wart gemeinsam gut unterwegs.',
   fast_geschafft: 'Ihr wart gemeinsam fast am Ziel.',
   geschafft: 'Ihr habt es gemeinsam geschafft.',

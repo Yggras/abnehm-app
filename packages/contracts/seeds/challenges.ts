@@ -14,9 +14,9 @@ import {
   seedProgress,
   type SeedChallenge,
 } from './challenge-rows.ts';
-import { gekoppeltExtensions, gekoppeltOhneChallengeParts as gekoppeltParts } from './gekoppelt.ts';
+import { gekoppeltExtensions, gekoppeltOhneChallengeParts as gekoppeltParts, vorDemSchluepfenParts } from './gekoppelt.ts';
 import { seedAccounts, seedClock, seedDays, seedIds, seedInstallations } from './ids.ts';
-import { SeedManifest, type SeedRow, type SeedState } from './manifest.ts';
+import { SeedExtensions, SeedManifest, type SeedRow, type SeedState } from './manifest.ts';
 import { seedCreated, seedWeeklyPlan } from './rows.ts';
 
 // Szenarien der gemeinsamen Challenges (Spezifikation 4, Abschnitt 13; #210, #211), mit denselben IDs, derselben
@@ -38,16 +38,13 @@ import { seedCreated, seedWeeklyPlan } from './rows.ts';
 //   geschafft“. Erfüllt Philipp heute sein Wasserziel, ist die Challenge mit seinem Push geschafft.
 // - `challenge-geschafft` (#211): „Gut getrunken“ ab Mittwoch der Vorwoche; mit Philipps sechstem Wasserziel gestern
 //   Abend war sie geschafft. Beide Anteile sind Löschmarkierungen, der Trinkbrunnen liegt in beiden Lagern.
-// - `challenge-abgelaufen` (#211): „Gemeinsam dranbleiben“ ab Dienstag der Vorwoche, gestern abgelaufen und beim
-//   nächsten Pull festgeschrieben, mit der erreichten Stufe „fast geschafft“.
+// - `challenge-abgelaufen` (#211): auf `gekoppelt` vor dem Schlüpfen. „Gut getrunken“ lief von Dienstag bis gestern
+//   ohne eine Erfüllung; Philipps Pull schreibt den Ablauf neutral fest, mit der erreichten Stufe „gestartet“.
 // - `challenge-beendet` (#211): „Gut getrunken“ ab Samstag, von Anna am Montagmorgen beendet, mit der erreichten Stufe
 //   „gestartet“. Danach läuft keine Challenge; jede Person kann wieder vorschlagen.
 //
-// Alle Werte sind erfunden. Stand und Stufe von `challenge-aktiv`, `-geschafft` und `-beendet` sind mit den
-// Spielregeln aus den Tageszielerfüllungen von `gekoppelt` nachgerechnet (`challenge-rows.ts`). Der Energieverlauf
-// erfüllt jedes geplante Tagesziel; eine nicht geschaffte Woche lässt sich daraus nicht nachrechnen. Die Stufe von
-// `challenge-abgelaufen` ist deshalb gesetzt (Designwert); eine beendete Challenge rechnet der Server nie nach, ihre
-// Anteile sind dann schon Löschmarkierungen.
+// Alle Werte sind erfunden. Stand und Stufe der gestarteten Challenges sind mit den Spielregeln aus den
+// Tageszielerfüllungen ihres Szenarios nachgerechnet (`challenge-rows.ts`).
 
 const philipp = seedIds.person.philipp;
 const anna = seedIds.person.anna;
@@ -205,7 +202,7 @@ const completions = completionsOf(gekoppeltParts);
 const required = { philipp: 6, anna: 6 };
 
 /** Ein Szenario ohne Übergang: Ein Sync ändert nichts, beide Geräte sind auf dem Stand. */
-function staticManifest(scenario: 'challenge-aktiv' | 'challenge-geschafft' | 'challenge-abgelaufen' | 'challenge-beendet', entities: SeedPart) {
+function staticManifest(scenario: 'challenge-aktiv' | 'challenge-geschafft' | 'challenge-beendet', entities: SeedPart) {
   const state = buildSeedState({ parts: [...gekoppeltParts, entities], createdAt: now, devices: bothDevices });
   return SeedManifest.parse({ ...common, scenario, initial: state, steps, target: state });
 }
@@ -238,25 +235,43 @@ function geschafftPart(): SeedPart {
 
 export const challengeGeschafftManifest = staticManifest('challenge-geschafft', geschafftPart());
 
-function abgelaufenPart(): SeedPart {
-  const challenge: SeedChallenge = {
-    id: seedIds.challenge.abgelaufen, templateKey: 'gemeinsam_dranbleiben', proposedAt: '2026-10-06T06:00:00.000Z', startedAt: '2026-10-06T16:00:00.000Z', required: { philipp: 17, anna: 17 },
-  };
+/**
+ * `challenge-abgelaufen`: auf `gekoppelt` vor dem Schlüpfen, also ohne den Energieverlauf, der jedes geplante
+ * Tagesziel erfüllt. „Gut getrunken“ lief von Dienstag bis gestern; in der Woche gibt es keine Erfüllung, beide
+ * stehen bei 0 von 6. Philipps Pull schreibt den Ablauf fest, Annas Pull bringt ihn auf ihr Gerät.
+ */
+function abgelaufen() {
+  const challenge: SeedChallenge = { id: seedIds.challenge.abgelaufen, templateKey: 'gut_getrunken', proposedAt: '2026-10-06T06:00:00.000Z', startedAt: '2026-10-06T16:00:00.000Z', required };
+  const parts = vorDemSchluepfenParts;
   const endsAt = challengeEndOf(challenge);
-  // Der Vor-Pull-Schritt hat den Ablauf mit Annas nächstem Pull festgeschrieben.
-  const materializedAt = '2026-10-13T18:30:00.000Z';
-  return {
-    area: 'spiel',
-    entities: [
-      challengeEntity(challenge, { status: 'abgelaufen', stage: 'fast_geschafft', endedAt: endsAt, updatedAt: materializedAt }),
-      ...requirementEntities(challenge, materializedAt),
-      challengeEventEntity(challenge, 'gestartet', challenge.startedAt),
-      challengeEventEntity(challenge, 'abgelaufen', endsAt, materializedAt),
+  const progress = seedProgress(challenge, completionsOf(parts), endsAt);
+  if (progress.achieved) throw new Error('Seed: `challenge-abgelaufen` wäre geschafft');
+  const running = runningChallengePart(challenge, completionsOf(parts), now);
+  const initial = buildSeedState({ parts: [...parts, running], createdAt: now, devices: bothDevices });
+  // Wie der Vor-Pull-Schritt in Philipps Pull: Challenge, beide Teilzeilen nach Person, Ereignis.
+  const server = changedOnServer(initial, {
+    createdAt: now,
+    changes: [
+      challengeEntity(challenge, { status: 'abgelaufen', stage: progress.stage, endedAt: endsAt, updatedAt: now }),
+      ...requirementEntities(challenge, now),
+      challengeEventEntity(challenge, 'abgelaufen', endsAt, now),
     ],
-  };
+  });
+  return { initial, target: pulledBy(pulledBy(server, iphone, philipp), android, anna) };
 }
 
-export const challengeAbgelaufenManifest = staticManifest('challenge-abgelaufen', abgelaufenPart());
+const abgelaufenStates = abgelaufen();
+
+export const challengeAbgelaufenManifest = SeedManifest.parse({
+  ...common,
+  scenario: 'challenge-abgelaufen',
+  initial: abgelaufenStates.initial,
+  // Philipps Pull schreibt den Ablauf fest, danach zieht Annas Android.
+  steps,
+  target: abgelaufenStates.target,
+  // Vor dem Schlüpfen gibt es kein Deko-Geschenk; die Mahlzeitenfotos gelten wie in `gekoppelt`.
+  extensions: SeedExtensions.parse({ mealPhotos: gekoppeltExtensions.mealPhotos }),
+});
 
 function beendetPart(): SeedPart {
   const challenge: SeedChallenge = { id: seedIds.challenge.beendet, templateKey: 'gut_getrunken', proposedAt: '2026-10-09T18:00:00.000Z', startedAt: '2026-10-10T08:00:00.000Z', required };
