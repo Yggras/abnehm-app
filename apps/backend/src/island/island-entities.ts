@@ -6,10 +6,24 @@ import {
   IslandEventStateRecord,
   IslandFieldRecord,
   IslandObjectRecord,
+  MomoAccessoryRecord,
+  MomoOutfitRecord,
   ProjectContributionRecord,
 } from '@abnehm/contracts/island-records';
 
-import { areaUnlock, blueprintUnlock, communityProject, islandEvent, islandEventState, islandField, islandObject, islandProgress, projectContribution } from '../db/schema/index.ts';
+import {
+  areaUnlock,
+  blueprintUnlock,
+  communityProject,
+  islandEvent,
+  islandEventState,
+  islandField,
+  islandObject,
+  islandProgress,
+  momoAccessory,
+  momoOutfit,
+  projectContribution,
+} from '../db/schema/index.ts';
 import { iso, isoOrNull, serverManaged, type ServerSyncEntity } from '../sync/registry.ts';
 import { islandProgressRecord } from './progress-projector.ts';
 
@@ -142,6 +156,24 @@ export const projectContributionEntity = serverManaged({
     }),
 });
 
+/** Momo-Accessoire (#206): entsteht nur beim Abholen von Momos Wunsch, gehört dem Paar und ist unveränderlich. */
+export const momoAccessoryEntity = serverManaged({
+  entityType: 'momo_accessory',
+  resource: 'momo_accessory',
+  table: momoAccessory,
+  record: (row) =>
+    MomoAccessoryRecord.parse({ ...owned(row), catalogKey: row.catalogKey, sourceEventId: row.sourceEventId, receivedAt: iso(row.receivedAt), createdAt: iso(row.createdAt) }),
+});
+
+/** Momo-Ausstattung je Stelle (#206): ändert nur `dressMomo`, Last-Write-Wins; beide Mitglieder sehen sie. */
+export const momoOutfitEntity = serverManaged({
+  entityType: 'momo_outfit',
+  resource: 'momo_outfit',
+  table: momoOutfit,
+  record: (row) =>
+    MomoOutfitRecord.parse({ ...owned(row), slot: row.slot, accessoryKey: row.accessoryKey, createdAt: iso(row.createdAt), updatedAt: iso(row.updatedAt) }),
+});
+
 export const islandSyncEntities: readonly ServerSyncEntity[] = [
   islandFieldEntity,
   blueprintUnlockEntity,
@@ -152,4 +184,7 @@ export const islandSyncEntities: readonly ServerSyncEntity[] = [
   islandEventStateEntity,
   islandObjectEntity,
   islandProgressEntity,
+  // Erst das Accessoire, dann die Ausstattung, die darauf verweist.
+  momoAccessoryEntity,
+  momoOutfitEntity,
 ];

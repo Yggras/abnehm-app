@@ -8,9 +8,12 @@ import {
   momoWishSequenceOf,
   planIslandDay,
   planMomoWish,
+  resolveMomoWishReward,
+  zoneOf,
   type MomoWishInput,
   type ObjectZone,
 } from '../src/events.ts';
+import { indexCatalog } from '../src/catalog.ts';
 
 // Nachweis für #206: Momos Wunsch nach Abschnitt 9 von #83. Wahrheitstabellen für den 14-Tage-Takt, die
 // Abwechslung beider Personen und das Katalogende, mit dem Test-Katalog (drei Accessoires).
@@ -167,6 +170,17 @@ describe('Inseltag mit Momos Wunsch und Besuchern', () => {
   });
 });
 
+describe('Ort eines Objekts', () => {
+  const index = indexCatalog(catalog);
+  it.each([
+    [null, 'lager'],
+    ['grundinsel:0:0', 'ecke'],
+    ['grundinsel:99:99', null], // unbekanntes Feld
+  ])('Feld %s → %s', (fieldKey, zone) => {
+    expect(zoneOf(index, fieldKey)).toBe(zone);
+  });
+});
+
 describe('Bedingung: ein Objekt neu in die eigene Ecke', () => {
   it.each<[ObjectZone, ObjectZone, boolean]>([
     ['neu', 'ecke', true], // gebaut
@@ -179,5 +193,21 @@ describe('Bedingung: ein Objekt neu in die eigene Ecke', () => {
     ['lager', 'rollenbereich', false],
   ])('%s → %s erfüllt: %s', (from, to, fulfills) => {
     expect(fulfillsMomoWish(from, to)).toBe(fulfills);
+  });
+});
+
+describe('Belohnung beim Abholen', () => {
+  const eventId = '5d6e7f80-1a2b-4c3d-8e4f-5a6b7c8d9e0f';
+  it.each([
+    [[], 't_hut', ['t_hut']], // das versprochene Stück
+    [['t_kette'], 't_hut', ['t_hut']],
+    [['t_hut'], 't_hut', ['t_kette', 't_schleife']], // schon im Schrank: ein anderes freies
+    [['t_hut', 't_kette'], 't_hut', ['t_schleife']],
+  ])('Schrank %j, versprochen %s → eines aus %j', (owned, planned, candidates) => {
+    expect(candidates).toContain(resolveMomoWishReward(catalog, { eventId, planned, ownedAccessories: new Set(owned) }));
+  });
+
+  it('nichts, wenn der Insel schon alle Stücke gehören', () => {
+    expect(resolveMomoWishReward(catalog, { eventId, planned: 't_hut', ownedAccessories: new Set(accessories) })).toBeNull();
   });
 });

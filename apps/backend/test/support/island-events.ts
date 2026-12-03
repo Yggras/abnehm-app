@@ -81,9 +81,17 @@ export async function visitOf(world: Pick<BuildWorld, 'backend' | 'islandId'>, p
   return visit;
 }
 
-/** `builtWorld` nach dem ersten Pull: Philipp und Anna haben je einen Besucher; die Uhr steht eine Minute später. */
+const dayMs = 24 * 60 * 60 * 1000;
+
+/**
+ * `builtWorld` nach Pulls an zwei Inseltagen: Am ersten bekommt Philipp, der die Rollenwahl angenommen hat, Momos
+ * Wunsch und Anna einen Besucher (#206), am zweiten bekommen beide einen Besucher. Philipp hat so genau einen
+ * Besucher; die Uhr steht eine Minute nach dem zweiten Pull.
+ */
 export async function visitedWorld() {
   const world = await builtWorld();
+  await pullAll(world.backend, world.actor);
+  world.clock.advanceBy(dayMs);
   await pullAll(world.backend, world.actor);
   // Für einen Wunsch zählen nur Handlungen danach; die Testuhr steht sonst still.
   world.clock.advanceBy(60_000);
@@ -96,8 +104,9 @@ const denials = {
   // Der Stand der Partnerin und ein Stand des anderen Paars.
   manipulierte_id: async (world: VisitedWorld, attempt: (stateId: EntityId) => CommandOperation) => {
     const other = await otherHatchedPair(world);
-    await pullAll(world.backend, other.philipp.device);
-    const foreign = await visitOf({ backend: world.backend, islandId: other.islandId }, other.philipp);
+    // Am ersten Inseltag hat dort nur Anna einen Besucher; der Anderer bekommt Momos Wunsch (#206).
+    await pullAll(world.backend, other.anna.device);
+    const foreign = await visitOf({ backend: world.backend, islandId: other.islandId }, other.anna);
     for (const stateId of [world.annasVisit.stateId, foreign.stateId]) {
       const outcome = await pushOutcome(world.backend, world.actor, attempt(stateId));
       if (outcome !== 'verweigert') return outcome;

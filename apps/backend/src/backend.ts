@@ -19,6 +19,7 @@ import { contributeToProjectCommand } from './island/community-projects.ts';
 import { placeObjectCommand, upgradeObjectCommand } from './island/object-commands.ts';
 import { islandSyncEntities } from './island/island-entities.ts';
 import { generateIslandEvents, islandEventCommands } from './island/island-events.ts';
+import { dressMomoCommand } from './island/momo-outfit.ts';
 import { roleChoiceKind } from './island/role-choice.ts';
 import type { Database } from './database.ts';
 import { createJobRegistry } from './jobs/job-registry.ts';
@@ -132,6 +133,8 @@ export function createBackend({
   // Insel-Ereignisse (#202): der Ereignisgenerator vor jedem Pull, Ansehen und Abholen.
   for (const command of islandEventCommands) sync.registerCommand(command);
   sync.registerPrePullStep('island_events', generateIslandEvents);
+  // Momo ankleiden (#206): Accessoire aus dem gemeinsamen Schrank an- und ablegen, Last-Write-Wins.
+  sync.registerCommand(dressMomoCommand);
   // Entkopplungs-Kern: Spezifikation 4 meldet ihre Beobachter an, Spezifikation 5 ruft ihn aus `requestUncoupling` auf.
   const uncoupling = createUncoupling();
   // Gemeinsame Challenges (#210): Vorschlag, Annahme mit den Anteilen aus dem Wochenplan und der Verfall nach

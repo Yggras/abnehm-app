@@ -1,7 +1,7 @@
 import type { IslandEventKind, IslandRole } from '@abnehm/contracts/island';
 import type { IslandObjectOrigin, MomoWishDetails, VisitorEventDetails, VisitorReward } from '@abnehm/contracts/island-records';
 
-import type { FieldKind, GameCatalog } from './catalog.ts';
+import type { CatalogIndex, FieldKind, GameCatalog } from './catalog.ts';
 import { basePrice } from './prices.ts';
 import { pick, seededRandom, shuffled, type Random } from './random.ts';
 
@@ -242,6 +242,14 @@ export function momoWishOccasionKey(sequence: number): string {
   return `momowunsch:${sequence}`;
 }
 
+/**
+ * Anlassschlüssel des gemeinsamen Ereignisses „neues Accessoire im Schrank“ (Spezifikation 4, Abschnitt 12):
+ * `accessoire:‹schlüssel›`, eines je Accessoire und Insel.
+ */
+export function accessoryOccasionKey(accessoryKey: string): string {
+  return `accessoire:${accessoryKey}`;
+}
+
 /** Laufnummer eines Anlassschlüssels `momowunsch:‹laufnummer›`; `null` bei jedem anderen Schlüssel. */
 export function momoWishSequenceOf(occasionKey: string): number | null {
   const prefix = 'momowunsch:';
@@ -341,6 +349,13 @@ export function planIslandDay(
 /** Wo ein Objekt vor oder nach einer Handlung steht: neu gebaut, im Lager oder auf einem Feld dieser Art. */
 export type ObjectZone = 'neu' | 'lager' | FieldKind;
 
+/** Wo ein Objekt steht: ohne Feld im Lager, sonst die Feldart aus dem Katalog; `null` bei unbekanntem Feldschlüssel. */
+export function zoneOf(catalog: CatalogIndex, fieldKey: string | null): ObjectZone | null {
+  if (fieldKey === null) return 'lager';
+  const field = catalog.find('feld', fieldKey);
+  return field.type === 'found' ? field.entry.kind : null;
+}
+
 /**
  * Bedingung von Momos Wunsch: Ein Objekt kommt neu in die eigene Ecke, gebaut oder aus Lager bzw. Rollenbereich
  * umgestellt; Umstellen innerhalb der Ecke zählt nicht. Dass das Feld der Person gehört, prüfen die
@@ -349,4 +364,18 @@ export type ObjectZone = 'neu' | 'lager' | FieldKind;
  */
 export function fulfillsMomoWish(from: ObjectZone, to: ObjectZone): boolean {
   return to === 'ecke' && from !== 'ecke';
+}
+
+/**
+ * Das Accessoire beim Abholen von Momos Wunsch: das versprochene, solange es der Insel noch nicht gehört. Sonst,
+ * etwa nach einem Fehler oder Seed, ein anderes noch nicht vorhandenes Stück mit einem aus der Ereignis-ID
+ * abgeleiteten Zufall, auf Gerät und Server gleich; `null`, wenn der Insel schon alle gehören.
+ */
+export function resolveMomoWishReward(
+  catalog: GameCatalog,
+  { eventId, planned, ownedAccessories }: Readonly<{ eventId: string; planned: string; ownedAccessories: ReadonlySet<string> }>,
+): string | null {
+  if (!ownedAccessories.has(planned)) return planned;
+  const open = catalog.accessories.filter((a) => !ownedAccessories.has(a.key)).map((a) => a.key);
+  return pick(seededRandom(`${eventId}:belohnung`), open) ?? null;
 }
