@@ -38,9 +38,22 @@ name: Gewohntes Frühstück als Mahlzeitenfavorit übernehmen
 - extendedWaitUntil:
     visible: "Menge für diesmal"
     timeout: 10000
-- eraseText: 10
+# Der Tipp setzt den Cursor ans Ende; `eraseText` löscht die 1, die neue Menge rechnet sofort 188 kcal.
+# Den Ziffernblock schließt unter iOS „Done“.
+- tapOn: "1"
+- eraseText: 4
 - inputText: "0,5"
+- extendedWaitUntil:
+    visible: "188 kcal"
+    timeout: 5000
+- tapOn:
+    text: "Done"
+    optional: true
 - takeScreenshot: mahlzeitenfavoriten-3-menge
+# Kein `hideKeyboard`: Unter Android wirkt es wie „Zurück“ und schließt das Sheet.
+- scrollUntilVisible:
+    element: "Übernehmen"
+    direction: DOWN
 - tapOn: "Übernehmen"
 # Ein halbes Glas (187,5 kcal) und ein Apfel (104,4 kcal).
 - extendedWaitUntil:
