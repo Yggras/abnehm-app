@@ -59,10 +59,10 @@ name: Challenge-Verlauf
     visible: "Gemeinsam dranbleiben"
     timeout: 30000
 - scrollUntilVisible:
-    element: "Bisherige Challenges"
+    element: "Bisherige Challenges.*"
     direction: DOWN
     timeout: 10000
-- tapOn: "Bisherige Challenges"
+- tapOn: "Bisherige Challenges.*"
 - extendedWaitUntil:
     visible: "Gemeinsam geschafft"
     timeout: 10000
@@ -88,18 +88,18 @@ name: Challenge-Verlauf
       - tapOn: "Ansehen"
 - runFlow:
     when:
-      visible: "Bisherige Challenges"
+      visible: "Bisherige Challenges.*"
     commands:
-      - tapOn: "Bisherige Challenges"
+      - tapOn: "Bisherige Challenges.*"
 - runFlow:
     when:
-      notVisible: "Bisherige Challenges|Die Challenge-Woche ist vorbei|Die Woche ist um.*"
+      notVisible: "Bisherige Challenges.*|Die Challenge-Woche ist vorbei|Die Woche ist um.*"
     commands:
       - scrollUntilVisible:
-          element: "Bisherige Challenges"
+          element: "Bisherige Challenges.*"
           direction: DOWN
           timeout: 10000
-      - tapOn: "Bisherige Challenges"
+      - tapOn: "Bisherige Challenges.*"
 - extendedWaitUntil:
     visible: "Die Challenge-Woche ist vorbei"
     timeout: 30000
