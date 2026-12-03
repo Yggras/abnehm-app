@@ -45,6 +45,7 @@ import { sharingSyncEntities } from './partner-projections/sharing-entities.ts';
 import { personTimeZoneCommand } from './person/time-zone.ts';
 import { acceptBudgetSuggestionCommand } from './plan/accept-budget-suggestion.ts';
 import { budgetSuggestionEntity } from './plan/budget-suggestion-entity.ts';
+import { dailyGoalEntity, materializeDailyGoalsCommand } from './plan/daily-goals.ts';
 import { createGoalVersionCommand, goalVersionEntity } from './plan/goal-versions.ts';
 import { postgresPlanReader } from './plan/plan-reader.ts';
 import { createWeeklyPlanVersionCommand, weeklyPlanVersionEntity } from './plan/weekly-plan-versions.ts';
@@ -150,6 +151,9 @@ export function createBackend({
   sync.registerCommand(createGoalVersionCommand);
   sync.registerCommand(createWeeklyPlanVersionCommand);
   sync.registerCommand(acceptBudgetSuggestionCommand);
+  // Tagesziele (#133): nur über `materializeDailyGoals`, je Person und Tag genau drei, unveränderlich.
+  sync.registerEntity(dailyGoalEntity);
+  sync.registerCommand(materializeDailyGoalsCommand);
   sync.registerEntity(dailyGoalCompletionEntity);
   sync.registerEntity(energyBookingEntity);
   for (const command of dailyGoalCommands) sync.registerCommand(command);

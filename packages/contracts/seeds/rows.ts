@@ -96,7 +96,10 @@ export function seedWeeklyPlan(options: { id: string; personId: string; validFro
   };
 }
 
-/** Die drei Tagesziele eines Tags nach dem Wochenplantag, mit den Schwellen aus der Zielversion (Spezifikation 1). */
+/**
+ * Die drei Tagesziele eines Tags nach dem Wochenplantag, mit den Schwellen aus der Zielversion (Spezifikation 1),
+ * im Änderungsprotokoll unter `daily_goal`, sodass der Pull sie auf jedes Gerät der Person bringt (#133).
+ */
 export function seedDailyGoals(options: {
   personId: string;
   ids: readonly [string, string, string];
@@ -110,6 +113,7 @@ export function seedDailyGoals(options: {
     const slot = index + 1;
     return {
       table: 'daily_goal',
+      entityType: 'daily_goal',
       ownerPersonId: options.personId,
       row: {
         id: options.ids[index] as string,

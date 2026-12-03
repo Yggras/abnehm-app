@@ -21,7 +21,7 @@ import { createLocalDatabases } from '../../mobile/src/local-db/local-databases.
 import { goalVersion as localGoalVersion } from '../../mobile/src/local-db/schema/index.ts';
 import { sqliteOf } from '../../mobile/src/local-db/sqlite.ts';
 import { createBetterSqliteFiles } from '../../mobile/src/local-db/testing/better-sqlite.ts';
-import { createPlan, goalVersionEntity, planCommands, planReaderOf, weeklyPlanVersionEntity, type InitialPlanDraft } from '../../mobile/src/plan/index.ts';
+import { createPlan, dailyGoalEntity, goalVersionEntity, planCommands, planReaderOf, weeklyPlanVersionEntity, type InitialPlanDraft } from '../../mobile/src/plan/index.ts';
 import {
   createHttpSyncTransport,
   createLocalCommandRegistry,
@@ -84,7 +84,7 @@ async function phone(backend: TestBackend, accountId: string, device: Device) {
   const database = await databases.open(accountId);
   const clock = createTestClock(start);
   const newId = () => EntityId.parse(randomUUID());
-  const registry = createSyncRegistry([...foundationSyncEntities, goalVersionEntity, weeklyPlanVersionEntity, dailyGoalCompletionEntity, energyBookingEntity]);
+  const registry = createSyncRegistry([...foundationSyncEntities, goalVersionEntity, weeklyPlanVersionEntity, dailyGoalEntity, dailyGoalCompletionEntity, energyBookingEntity]);
   const writer = createSyncWriter({ registry, clock, newId });
   const signals: DaysChanged[] = [];
   const dispatcher = createDaysChangedDispatcher({ database, observers: [(signal) => void signals.push(signal)], onError: (error) => { throw error; } });

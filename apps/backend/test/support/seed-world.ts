@@ -19,7 +19,7 @@ import { createLocalDatabases } from '../../../mobile/src/local-db/local-databas
 import { createBetterSqliteFiles } from '../../../mobile/src/local-db/testing/better-sqlite.ts';
 import { confirmPhotoDraftCommand, foodFavoriteEntity, intakeReaderOf, mealPhotoEntity, nutritionEntryEntity, ownFoodEntity } from '../../../mobile/src/nutrition/index.ts';
 import { readPartnerCache } from '../../../mobile/src/partner-cache/index.ts';
-import { budgetSuggestionEntity, createPlan, goalVersionEntity, planCommands, weeklyPlanVersionEntity } from '../../../mobile/src/plan/index.ts';
+import { budgetSuggestionEntity, createPlan, dailyGoalEntity, goalVersionEntity, planCommands, weeklyPlanVersionEntity } from '../../../mobile/src/plan/index.ts';
 import {
   createHttpSyncTransport,
   createLocalCommandRegistry,
@@ -53,15 +53,18 @@ import { encouragementEntity } from '../../../mobile/src/partner/encouragement.t
 
 /** Alle Sync-Entitäten der App, wie im Composition Root. */
 const registry = createSyncRegistry([
-  ...foundationSyncEntities, ...islandSyncEntities, ...challengeSyncEntities, goalVersionEntity, weeklyPlanVersionEntity, budgetSuggestionEntity, dailyGoalCompletionEntity, energyBookingEntity, waterEntryEntity, weightEntryEntity, sportEntryEntity, nutritionEntryEntity, mealPhotoEntity, ownFoodEntity, foodFavoriteEntity, notificationSettingEntity, encouragementEntity,
+  ...foundationSyncEntities, ...islandSyncEntities, ...challengeSyncEntities, goalVersionEntity, weeklyPlanVersionEntity, budgetSuggestionEntity, dailyGoalEntity, dailyGoalCompletionEntity, energyBookingEntity, waterEntryEntity, weightEntryEntity, sportEntryEntity, nutritionEntryEntity, mealPhotoEntity, ownFoodEntity, foodFavoriteEntity, notificationSettingEntity, encouragementEntity,
 ]);
 
 export type SeedPhone = Readonly<{
   device: Device;
   personId: string;
   database: LocalDatabase;
-  /** Push und Pull; übernommene Tage wertet der Persistenzdienst in derselben Transaktion aus. */
-  sync(): Promise<void>;
+  /**
+   * Push und Pull; übernommene Tage wertet der Persistenzdienst in derselben Transaktion aus. Mit `step`
+   * vergibt der Writer genau dessen Operations-IDs, etwa für einen dabei nachgeholten Tag (#133).
+   */
+  sync(step?: Extract<SeedStep, { type: 'sync' }>): Promise<void>;
   /** Genau ein Push-Batch ohne Pull (`pushNow`), etwa um einen Zwischenstand zu prüfen. */
   pushOnce(): Promise<PushNowResult>;
   /** Schritt `tagesziele_auswerten`; der Writer vergibt dabei genau die Operations-IDs des Schritts. */
@@ -99,12 +102,11 @@ export async function seedPhone(backend: TestBackend, manifest: SeedManifest, ke
   const writer = createSyncWriter({ registry, clock, newId });
   const dispatcher = createDaysChangedDispatcher({ database, observers: [], onError: (error) => { throw error; } });
   const persistence = createDailyGoalPersistence({ registry: seedDailyGoalRegistry(), clock, writer, dispatcher });
-  // Plan-Modul wie im Composition Root, für den Schritt `tagesziele_sicherstellen` (#131). Seinen Haken für
-  // fehlende Tage meldet die Seed-Welt bewusst nicht an: Die Szenarien vor #131 beschreiben Pull und
-  // Auswertung ohne Nachholen, und bis „Tagesziele auf dem Server“ (#133) lehnt der Server jede
-  // Materialisierung ab. Den Haken belegt `apps/mobile/src/plan/daily-goals.test.ts`.
+  // Plan-Modul wie im Composition Root, für den Schritt `tagesziele_sicherstellen` (#131), samt seinem Haken
+  // für fehlende Tage: Eine Auswertung legt einen fehlenden Tag im Nachholfenster vorher an (#133).
   const trackers = createTrackers({ database, clock, writer, persistence, newId });
   const plan = createPlan({ database, clock, writer, persistence, newId, weightRecorder: trackers.weightRecorder });
+  persistence.registerMissingDaysHook(plan.materializeMissingDays);
   const http = createHttpSyncTransport({
     baseUrl: testBaseUrl,
     fetch: async (input, init) => {
@@ -140,8 +142,11 @@ export async function seedPhone(backend: TestBackend, manifest: SeedManifest, ke
     database,
     // Die Frist liegt eine Minute nach der Uhr des Manifests; die Testuhr steht still.
     pushOnce: () => engine.pushNow({ deadline: Instant.parse(new Date(Date.parse(clock.read().instant) + 60_000).toISOString()) }),
-    async sync() {
+    async sync(step) {
+      operationIds.push(...(step?.operationIds ?? []));
       expect(await engine.sync()).toEqual({ push: expect.stringMatching(/^(done|nothing_to_do)$/), pull: 'done' });
+      const unused = operationIds.splice(0);
+      expect(unused, 'Der Sync legt weniger Fachbefehle an, als der Schritt Operations-IDs nennt').toEqual([]);
       await dispatcher.deliver();
     },
     async evaluate(step) {
@@ -202,7 +207,7 @@ export async function runSteps({ backend, manifest, phones }: SeedWorld): Promis
   for (const step of manifest.steps) {
     switch (step.type) {
       case 'sync':
-        await phones[step.installation]!.sync();
+        await phones[step.installation]!.sync(step);
         break;
       case 'tagesziele_auswerten':
         await phones[step.installation]!.evaluate(step);

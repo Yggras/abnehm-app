@@ -1,7 +1,7 @@
 import { EntityId, Instant, LocalDate, localDateAfter, TimeZone } from '../src/base.ts';
-import { dailyGoalId, dailyGoalKey, dailyGoalsKey } from '../src/daily-goals.ts';
+import { dailyGoalKey, dailyGoalsKey } from '../src/daily-goals.ts';
 import { CompleteDailyGoalPayload } from '../src/energy.ts';
-import { dailyGoalSnapshotsOf, MaterializeDailyGoals, type WeeklyPlanDays } from '../src/plan.ts';
+import { materializationOf, type MaterializeDailyGoals, type WeeklyPlanDays } from '../src/plan.ts';
 import { currentSyncSchemaVersion, OutboxOperation } from '../src/sync.ts';
 import { buildSeedState, type SeedEntity, type SeedPart } from './build.ts';
 import { seedAccounts, seedClock, seedDays, seedIds, seedInstallations } from './ids.ts';
@@ -57,24 +57,21 @@ type DayStamp = Readonly<{ localDate: string; timeZone: TimeZone; utcOffsetMinut
 /** Die drei Tagesziele eines Tags, wie sie das Plan-Modul anlegt: IDs aus Person, Tag und Platz. */
 function materializedGoals(day: DayStamp): MaterializeDailyGoals['goals'] {
   const localDate = LocalDate.parse(day.localDate);
-  const snapshots = dailyGoalSnapshotsOf({
+  return materializationOf({
     personId: EntityId.parse(philipp),
     localDate,
     timeZone: day.timeZone,
     dayEndsAt: Instant.parse(day.dayEndsAt),
     goal,
     days: plan as unknown as WeeklyPlanDays,
-  });
-  return MaterializeDailyGoals.parse({
-    localDate,
-    goals: snapshots.map((snapshot) => ({ id: dailyGoalId(EntityId.parse(philipp), localDate, snapshot.slot), snapshot })),
   }).goals;
 }
 
-/** Zeilen der Tagesziele eines Tags; nicht beim Sync angemeldet, deshalb ohne Änderungsprotokoll. */
+/** Zeilen der Tagesziele eines Tags, im Änderungsprotokoll unter `daily_goal` (#133). */
 function dailyGoalRows(day: DayStamp): SeedEntity[] {
   return materializedGoals(day).map(({ id, snapshot }) => ({
     table: 'daily_goal',
+    entityType: 'daily_goal',
     ownerPersonId: philipp,
     row: {
       id,
