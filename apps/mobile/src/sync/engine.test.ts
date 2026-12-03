@@ -8,7 +8,7 @@ import { z } from 'zod';
 
 import { createTestClock } from '@abnehm/clock/testing';
 import { EntityId, Instant, ServerVersion, TimeZone } from '@abnehm/contracts/base';
-import type { TestWaterRecord, TestWaterUpsert } from '@abnehm/contracts/fixtures';
+import { testCommandType, type TestWaterRecord, type TestWaterUpsert } from '@abnehm/contracts/fixtures';
 import type { CanonicalChange, PullRequest, PullResponse, PushRequest, PushResponse, PushResult } from '@abnehm/contracts/sync';
 
 import { createLocalCommandRegistry, createSyncEngine, createSyncRegistry, createSyncWriter, foundationSyncEntities, readLastPullAt, restoreSyncState, type LocalCommand, type SyncTransport, type TransportReply } from '.';
@@ -413,7 +413,7 @@ describe('Sync der App', () => {
   it('übernimmt bei dauerhafter Ablehnung eines Fachbefehls den genannten kanonischen Datensatz nach der Reconciliation des Befehls (#134)', async () => {
     const reconciled: string[] = [];
     const command: LocalCommand = {
-      type: 'saveMealFavorite',
+      type: testCommandType,
       payload: z.record(z.string(), z.unknown()) as never,
       referencePaths: [],
       apply: () => [],
@@ -443,7 +443,7 @@ describe('Sync der App', () => {
 
   it('übernimmt den kanonischen Datensatz einer Befehlsablehnung nicht über eine jüngere offene Operation derselben Entität', async () => {
     const command: LocalCommand = {
-      type: 'saveMealFavorite', payload: z.record(z.string(), z.unknown()) as never, referencePaths: [], apply: () => [], reconcileRejected: () => {},
+      type: testCommandType, payload: z.record(z.string(), z.unknown()) as never, referencePaths: [], apply: () => [], reconcileRejected: () => {},
     };
     const { database, repository, transport, engine, databases, files } = await setup({ commands: [command] });
     const id = EntityId.parse(randomUUID());

@@ -142,6 +142,12 @@ async function setup({ catalogFoods = testCatalogFoods }: { catalogFoods?: typeo
   };
 }
 
+/** Die geprüfte Nutzlast einer Operation `saveMealFavorite`. */
+function savedPayload(operation: ReturnType<Awaited<ReturnType<typeof setup>>['operations']>[number] | undefined) {
+  if (operation === undefined || !('payload' in operation)) throw new Error(`Fachbefehl erwartet: ${JSON.stringify(operation)}`);
+  return SaveMealFavorite.parse(operation.payload);
+}
+
 /** Speichert die Einträge als neuen Favoriten und liefert seine ID. */
 function saveNew(nutrition: Awaited<ReturnType<typeof setup>>['nutrition'], entryIds: EntityId[], name = 'Mein Frühstück') {
   return nutrition.saveMealFavorite({ entryIds, target: { type: 'neu', name } }).id;
@@ -161,7 +167,7 @@ describe('Als Mahlzeitenfavorit speichern', () => {
     expect(components(saved.id)).toEqual(['Hafer Flocken · 60 g', 'Apfel roh · 80 g']);
     const added = operations().slice(before);
     expect(added.map((operation) => operation.type)).toEqual(['saveMealFavorite']);
-    const payload = SaveMealFavorite.parse(added[0]!.payload);
+    const payload = savedPayload(added[0]!);
     expect(payload).toMatchObject({ mealFavoriteId: saved.id, name: 'Mein Frühstück' });
     expect(payload.items.map((item) => item.foodRef)).toEqual([oats.ref, apple.ref]);
     expect(added[0]).toMatchObject({ businessKey: `mahlzeitenfavorit:${payload.saveId}`, knownServerVersion: null });
@@ -177,7 +183,7 @@ describe('Als Mahlzeitenfavorit speichern', () => {
 
     expect(ownFoods()).toEqual([expect.objectContaining({ name: 'Bratkartoffeln', referenceAmount: 180_000, milliKcal: 270_000, originType: null })]);
     expect(operations().slice(before).map(({ type }) => type)).toEqual(['upsert_entity', 'saveMealFavorite']);
-    const [item] = SaveMealFavorite.parse(operations().at(-1)!.payload).items;
+    const [item] = savedPayload(operations().at(-1)).items;
     expect(item).toMatchObject({ foodRef: { type: 'eigen', key: ownFoods()[0]!.id }, snapshot: { source: 'eigen' }, amount: { baseAmount: 180_000, displayUnit: 'g' } });
     expect(components(id)).toEqual(['Bratkartoffeln · 180 g']);
 
@@ -250,7 +256,7 @@ describe('Favorit aktualisieren, umbenennen und löschen', () => {
     expect(components(id)).toEqual(['Hafer Flocken · 60 g']);
     const added = operations().slice(before);
     expect(added.map(({ type }) => type)).toEqual(['saveMealFavorite']);
-    expect(SaveMealFavorite.parse(added[0]!.payload).name).toBe('Haferfrühstück');
+    expect(savedPayload(added[0]!).name).toBe('Haferfrühstück');
     expect(() => nutrition.renameMealFavorite(id, '')).toThrow(InvalidNutritionInputError);
   });
 
@@ -296,7 +302,7 @@ describe('Mahlzeitenfavorit übernehmen', () => {
     expect(outcome).toMatchObject({ messageKey: 'ernaehrung.eintrag_hinzugefuegt', values: { meal: 'abendessen', kcal: 278 } });
     const created = entries().filter((entry) => entry.captureMethod === 'mahlzeitenfavorit');
     expect(created).toEqual([expect.objectContaining({ localDate: yesterday, meal: 'abendessen', foodRefType: 'bls', foodRefKey: 'C133000', baseAmount: 80_000 })]);
-    expect(operations().slice(before).map(({ type, entityType }) => `${type}:${entityType ?? ''}`)).toEqual(['upsert_entity:nutrition_entry']);
+    expect(operations().slice(before).map((operation) => `${operation.type}:${'entityType' in operation ? operation.entityType : ''}`)).toEqual(['upsert_entity:nutrition_entry']);
     expect(reported).toEqual([{ localDates: [yesterday], cause: 'eingabe' }]);
     expect(components(id)).toEqual(['Hafer Flocken · 60 g', 'Apfel roh · 150 g']);
   });
@@ -352,7 +358,7 @@ describe('Folgen und Rückfall je Bestandteil', () => {
     expect(created).toMatchObject({ snapshotMilliKcal: 160_000, displayUnit: 'portion', displayAmountMilli: 500, totalMilliKcal: 200_000 });
     const added = operations().slice(before);
     expect(added.map(({ type }) => type)).toEqual(['upsert_entity', 'saveMealFavorite']);
-    const [item] = SaveMealFavorite.parse(added[1]!.payload).items;
+    const [item] = savedPayload(added[1]!).items;
     // Die Fassung folgt, die übliche Menge bleibt ein Glas statt der halben Portion vom Übernehmen.
     expect(item).toMatchObject({ snapshot: { milliKcal: 160_000 }, amount: { displayUnit: 'portion', displayAmountMilli: 1_000 } });
   });

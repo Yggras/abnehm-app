@@ -1,17 +1,18 @@
 import type { MealKey } from '@abnehm/contracts/base';
-import type { FoodRef } from '@abnehm/contracts/nutrition';
+import type { FoodRef, NutritionEntryAddedOutcome } from '@abnehm/contracts/nutrition';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 
 import type { BundledCatalog } from '../local-db';
 import { CatalogProvider, useCatalogDatabase } from '../local-db/CatalogProvider';
 import { blsCatalogVersion } from './bls-catalog-version';
 import type { FoodSearch } from './food-search';
+import type { MealFavoriteUse, MealFavoriteView } from './meal-favorites';
 import type { Nutrition } from './nutrition';
 import type { QuickFoods } from './quick-foods';
 
 // Der mitgelieferte BLS-Katalog (Spezifikation 2, Abschnitt 3). Bildschirme, die Lebensmittel suchen,
 // liegen innerhalb von `BlsCatalogProvider`, suchen mit `useFoodSearch` und zeigen „Zuletzt verwendet“ und
-// die Lebensmittelfavoriten mit `useQuickFoods`.
+// die Lebensmittelfavoriten mit `useQuickFoods`, die Mahlzeitenfavoriten mit `useMealFavorites`.
 
 const blsCatalog: BundledCatalog = {
   databaseName: 'bls-katalog.db',
@@ -43,3 +44,18 @@ export function useRecordFavoriteUse(nutrition: Nutrition): (ref: FoodRef) => vo
   const catalog = useCatalogDatabase();
   return useCallback((ref: FoodRef) => nutrition.recordFavoriteUse(catalog, ref), [nutrition, catalog]);
 }
+
+/** Die Mahlzeitenfavoriten, aufgelöst über den Katalog; `null`, bis die erste Abfrage gelaufen ist (#159). */
+export function useMealFavorites(nutrition: Nutrition): readonly MealFavoriteView[] | null {
+  const catalog = useCatalogDatabase();
+  const [favorites, setFavorites] = useState<readonly MealFavoriteView[] | null>(null);
+  useEffect(() => nutrition.observeMealFavorites(catalog, setFavorites), [nutrition, catalog]);
+  return favorites;
+}
+
+/** Übernehmen eines Mahlzeitenfavoriten; die Bestandteile lösen sich über denselben Katalog auf wie in der Prüfliste. */
+export function useUseMealFavorite(nutrition: Nutrition): (input: MealFavoriteUse) => NutritionEntryAddedOutcome {
+  const catalog = useCatalogDatabase();
+  return useCallback((input: MealFavoriteUse) => nutrition.useMealFavorite(catalog, input), [nutrition, catalog]);
+}
+

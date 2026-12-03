@@ -4,7 +4,6 @@ import {
   entryAmount,
   entryTotals,
   foodValuesOf,
-  roundKcal,
   SaveMealFavorite,
   saveMealFavoriteKey,
   sameSnapshot,
@@ -278,12 +277,15 @@ export function useMealFavorite(tx: TransactionContext, dependencies: EntryDepen
   };
 }
 
-/** Ganze kcal der gewählten Bestandteile in der geprüften Menge; ohne gültige Menge zählt ein Bestandteil 0. */
-export function selectionKcal(components: readonly Readonly<{ snapshot: NutritionSnapshot; displayUnit: DisplayUnit; displayAmountMilli: number }>[]): number {
-  return roundKcal(
-    components.reduce((sum, component) => {
+/** Summen der gewählten Bestandteile in der geprüften Menge, wie sie als Einträge entstünden; ohne gültige Menge zählt ein Bestandteil 0. */
+export function selectionTotals(components: readonly Readonly<{ snapshot: NutritionSnapshot; displayUnit: DisplayUnit; displayAmountMilli: number }>[]): EntryTotals {
+  return components.reduce<EntryTotals>(
+    (sum, component) => {
       const amount = entryAmount(component.snapshot, component.displayUnit, component.displayAmountMilli);
-      return sum + (amount.type === 'menge' ? entryTotals(component.snapshot, amount.amount).milliKcal : 0);
-    }, 0),
+      if (amount.type === 'problem') return sum;
+      const totals = entryTotals(component.snapshot, amount.amount);
+      return { milliKcal: sum.milliKcal + totals.milliKcal, proteinMg: sum.proteinMg + totals.proteinMg, carbsMg: sum.carbsMg + totals.carbsMg, fatMg: sum.fatMg + totals.fatMg };
+    },
+    { milliKcal: 0, proteinMg: 0, carbsMg: 0, fatMg: 0 },
   );
 }

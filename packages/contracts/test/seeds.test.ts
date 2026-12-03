@@ -94,7 +94,23 @@ describe('Seed-Manifest', () => {
       ...seedIds.sportEntry.philippVorwoche.map((id) =>
         expect.objectContaining({ entity_type: 'sport_entry', entity_id: id, owner_person_id: philipp, operation: 'upsert' })),
       expect.objectContaining({ entity_type: 'own_food', entity_id: skyrCorrection, owner_person_id: philipp, operation: 'upsert' }),
+      expect.objectContaining({ entity_type: 'meal_favorite', entity_id: seedIds.mealFavorite.philippBircherMitApfel, owner_person_id: philipp, operation: 'upsert' }),
     ]);
+  });
+
+  it('enthält einen Mahlzeitenfavoriten aus zwei eigenen Lebensmitteln, geordnet und auf Server und iPhone gleich (#159)', () => {
+    const rows = solo.initial.devices['philipp-iphone']!.rows;
+
+    expect(rows.meal_favorite).toEqual([
+      expect.objectContaining({ id: seedIds.mealFavorite.philippBircherMitApfel, person_id: philipp, name: 'Bircher mit Apfel', deleted_at: null }),
+    ]);
+    expect(rows.meal_favorite_item!.map(({ position, food_ref_type, food_ref_key, display_unit, display_amount_milli }) =>
+      [position, food_ref_type, food_ref_key, display_unit, display_amount_milli])).toEqual([
+      [0, 'eigen', seedIds.ownFood.philippBircher, 'portion', 1_000],
+      [1, 'eigen', seedIds.ownFood.philippApfel, 'stueck', 1_000],
+    ]);
+    expect(solo.initial.server.meal_favorite).toEqual(rows.meal_favorite);
+    expect(solo.initial.server.meal_favorite_item).toEqual(rows.meal_favorite_item);
   });
 
   it('enthält einen Lebensmittelfavoriten und Frühstücke in und vor dem 30-Tage-Fenster von „Zuletzt verwendet“ (#158)', () => {

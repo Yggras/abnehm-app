@@ -4,7 +4,7 @@ import { seedClock, seedUtcOffsetMinutes } from './ids.ts';
 import { EntityId, LocalDate, type BausteinKey, type MealKey } from '../src/base.ts';
 import { dailyGoalCompletionId, dailyGoalKey, type DailyGoalSlot } from '../src/daily-goals.ts';
 import { dailyBonusKey, energyBookingId } from '../src/energy.ts';
-import { entryAmount, entryTotals, FoodFavoriteUpsert, foodFavoriteId, FoodRef, NutritionSnapshot, OwnFoodUpsert, PortionConversion } from '../src/nutrition.ts';
+import { entryAmount, entryTotals, FoodFavoriteUpsert, foodFavoriteId, FoodRef, MealFavoriteItem, NutritionSnapshot, OwnFoodUpsert, PortionConversion } from '../src/nutrition.ts';
 
 // Zeilenhelfer der Bereichsbeiträge: wiederkehrende Zeilenformen der Spezifikationen 1–3 in der
 // kanonischen Form des Manifests. Der Baukasten (`build.ts`) kennt sie nicht; er setzt nur zusammen.
@@ -268,6 +268,33 @@ export function seedFoodFavorite(options: { personId: string; at: string; favori
       snapshot: favorite.snapshot,
       removed_at: favorite.removedAt,
       ...seedCreated(options.at),
+    },
+  };
+}
+
+/**
+ * Mahlzeitenfavorit samt geordneten Bestandteilen (Spezifikation 2, Abschnitt 7), seit #159 beim Sync
+ * angemeldet. Referenz, Menge und Fassung jedes Bestandteils prüft der Vertrag.
+ */
+export function seedMealFavorite(options: { id: string; personId: string; at: string; name: string; items: readonly MealFavoriteItem[] }): SeedEntity {
+  const items = options.items.map((item) => MealFavoriteItem.parse(item));
+  return {
+    table: 'meal_favorite',
+    entityType: 'meal_favorite',
+    ownerPersonId: options.personId,
+    row: { id: options.id, person_id: options.personId, name: options.name, ...seedCreated(options.at) },
+    children: {
+      meal_favorite_item: items.map((item, position) => ({
+        meal_favorite_id: options.id,
+        person_id: options.personId,
+        position,
+        food_ref_type: item.foodRef.type,
+        food_ref_key: item.foodRef.key,
+        base_amount: item.amount.baseAmount,
+        display_unit: item.amount.displayUnit,
+        display_amount_milli: item.amount.displayAmountMilli,
+        snapshot: item.snapshot,
+      })),
     },
   };
 }

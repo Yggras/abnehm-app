@@ -180,6 +180,8 @@ export const seedIds = {
   mealPhoto: { philippHeute: id('0032', 1), annaHeute: id('0032', 2), philippNichtGeteilt: id('0032', 3), philippVerwaist: id('0032', 4) },
   /** Philipps eigene Lebensmittel in `solo` und seinen Varianten (#157): ein eigenes mit Portion, eine BLS-Korrektur. */
   ownFood: { philippBircher: id('0034', 1), philippApfel: id('0034', 2) },
+  /** Philipps Mahlzeitenfavorit in `solo` und seinen Varianten (#159): Bircher-Müsli mit Apfel. */
+  mealFavorite: { philippBircherMitApfel: id('0035', 1) },
   /** Server-only; ein abgelaufener Fotoentwurf als Randzustand (#162). */
   photoDraft: { philippAbgelaufen: id('0033', 1) },
   coupling: { philippAnna: id('0040', 1) },

@@ -15,6 +15,7 @@ import type { DayLog, DayLogMeal, EntryDetail } from './day-log';
 import type { EntryChange } from './entries';
 import { EntryEditor } from './EntryEditor';
 import { MealPhotoStrip, MealPhotoView } from './MealPhotos';
+import { SaveMealFavorite } from './SaveMealFavorite';
 import type { Nutrition } from './nutrition';
 import { useDayLog, useLocalToday } from './use-day-log';
 import { amountText, kcalText, logDayParts, logDayText, macrosText, mealNames, nutritionTexts } from './texts';
@@ -24,7 +25,8 @@ import { amountText, kcalText, logDayParts, logDayText, macrosText, mealNames, n
 // Summe, Einträgen und „+“. Das Protokoll öffnet „Heute“, blättert tageweise zurück und springt mit „Heute“
 // zurück; künftige Tage sind nicht erreichbar. Ein neuer Eintrag gehört zum gewählten Tag. Antippen eines
 // Eintrags öffnet seine Mengenansicht. Online zeigt jede Mahlzeit die Vorschauen ihrer Fotos; Antippen öffnet
-// die Fotoansicht (#164). Der Bildschirm spricht nur mit dem Ernährungsmodul.
+// die Fotoansicht (#164). Eine Mahlzeit mit Einträgen lässt sich als Mahlzeitenfavorit speichern oder einen
+// bestehenden aktualisieren (#159). Der Bildschirm spricht nur mit dem Ernährungsmodul.
 
 /** Pfade der übrigen Tabs; dorthin zu wechseln setzt den gewählten Tag zurück. */
 const otherTabPaths = new Set(
@@ -66,6 +68,8 @@ export function LogScreen() {
 function DayLogView({ nutrition, log, today, onDay }: { nutrition: Nutrition; log: DayLog; today: LocalDate; onDay: (day: LocalDate) => void }) {
   const [editing, setEditing] = useState<EntryDetail | null>(null);
   const [viewing, setViewing] = useState<{ photoId: EntityId; meal: MealKey } | null>(null);
+  const [saving, setSaving] = useState<MealKey | null>(null);
+  const savingMeal = saving === null ? undefined : log.meals.find((meal) => meal.meal === saving && meal.entries.length > 0);
   const message = useUndoableMessage();
   const { showMessage } = useMessageHost();
   const closePhoto = useCallback(() => setViewing(null), []);
@@ -92,8 +96,26 @@ function DayLogView({ nutrition, log, today, onDay }: { nutrition: Nutrition; lo
           localDate={log.localDate}
           onEntry={(id) => setEditing(nutrition.entryDetail(id))}
           onPhoto={(photoId) => setViewing({ photoId, meal: meal.meal })}
+          onSaveFavorite={() => setSaving(meal.meal)}
         />
       ))}
+      <Sheet visible={savingMeal !== undefined} onClose={() => setSaving(null)} height="full">
+        {savingMeal === undefined ? null : (
+          <SaveMealFavorite
+            key={`${log.localDate}:${savingMeal.meal}`}
+            nutrition={nutrition}
+            meal={savingMeal}
+            localDate={log.localDate}
+            today={today}
+            onClose={() => setSaving(null)}
+            onSaved={(target) => {
+              setSaving(null);
+              showMessage({ messageKey: target === 'neu' ? 'ernaehrung.mahlzeitenfavorit_gespeichert' : 'ernaehrung.mahlzeitenfavorit_aktualisiert', values: {} });
+            }}
+            onFailed={message.failed}
+          />
+        )}
+      </Sheet>
       <Sheet visible={viewing !== null} onClose={closePhoto} height="full">
         {viewing === null ? null : (
           <MealPhotoView
@@ -178,12 +200,15 @@ function MealSection({
   localDate,
   onEntry,
   onPhoto,
+  onSaveFavorite,
 }: {
   nutrition: Nutrition;
   meal: DayLogMeal;
   localDate: LocalDate;
   onEntry: (id: EntityId) => void;
   onPhoto: (photoId: EntityId) => void;
+  /** „Als Mahlzeitenfavorit speichern“; nur bei einer Mahlzeit mit Einträgen. */
+  onSaveFavorite: () => void;
 }) {
   const name = mealNames[meal.meal];
   const hasEntries = meal.entries.length > 0;
@@ -198,6 +223,7 @@ function MealSection({
             </Text>
           ) : null}
         </View>
+        {hasEntries ? <IconButton icon="star" accessibilityLabel={nutritionTexts.mealFavorites.saveAction(meal.meal)} onPress={onSaveFavorite} /> : null}
         <IconButton
           icon="plus"
           accessibilityLabel={nutritionTexts.addTo(meal.meal)}
