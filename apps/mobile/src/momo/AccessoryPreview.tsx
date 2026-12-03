@@ -1,6 +1,7 @@
 import { Canvas, Group } from '@shopify/react-native-skia';
 import { StyleSheet, View } from 'react-native';
 
+import type { MomoSlot } from '@abnehm/contracts/island';
 import type { ArtKey } from '@abnehm/game-rules/catalog';
 
 import { color, radius, size } from '../design';
@@ -13,9 +14,9 @@ import { accessoryArt } from './rig/accessories';
 const preview = size.islandTile;
 /** Ausschnitt in Rig-Einheiten um den Steckplatz; Kopfstücke sitzen darüber, Halsstücke darunter (Designwert). */
 const viewBox = 40;
-const centerOffset = { kopf: 5, hals: -4 } as const;
+const centerOffset: Readonly<Record<MomoSlot, number>> = { kopf: 5, hals: -4 };
 
-export function AccessoryPreview({ art, slot }: Readonly<{ art: ArtKey; slot: 'kopf' | 'hals' }>) {
+export function AccessoryPreview({ art, slot }: Readonly<{ art: ArtKey; slot: MomoSlot }>) {
   const drawn = accessoryArt[art];
   const shapes = drawn === undefined ? [] : [...(drawn.hinten ?? []), ...drawn.vorn];
   const scale = preview / viewBox;

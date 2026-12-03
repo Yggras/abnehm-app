@@ -262,7 +262,7 @@ const dayMs = 24 * 60 * 60 * 1000;
 
 /**
  * Ob Momos Wunsch am Inseltag `date` fällig ist: Seit dem Inseltag des letzten sind mindestens 14 Tage vergangen.
- * Vor dem ersten Wunsch ist er sofort fällig (Nutzerentscheidung in #206). Inseltage sind Kalenderdaten ohne Zeit.
+ * Vor dem ersten Wunsch ist er sofort fällig (Nutzerentscheidung, https://github.com/Yggras/abnehm-app/issues/206#issuecomment-7378812944). Inseltage sind Kalenderdaten ohne Zeit.
  */
 export function momoWishDue(lastDate: string | null, date: string): boolean {
   if (lastDate === null) return true;
@@ -301,7 +301,7 @@ export type PlannedMomoWish = Readonly<{
  * der Insel gehört noch einem offenen Wunsch versprochen ist; sonst setzt er aus, bis ein Katalog-Update neue
  * Stücke bringt. Er geht abwechselnd an beide Personen, der erste an die Person, die die Rollenwahl angenommen
  * hat. Er belegt einen Platz des Tagesdeckels und zählt zur Grenze je Person. Darf seine Person heute kein
- * neues Ereignis bekommen, wartet er auf sie, damit die Abwechslung erhalten bleibt (Festlegung in #206).
+ * neues Ereignis bekommen, wartet er auf sie, damit die Abwechslung erhalten bleibt (Festlegung, nicht aus der Spezifikation belegt: https://github.com/Yggras/abnehm-app/issues/206#issuecomment-7378812944).
  * Das Accessoire wählt ein aus Insel und Laufnummer abgeleiteter Zufall.
  */
 export function planMomoWish(catalog: GameCatalog, input: MomoWishInput): PlannedMomoWish | null {
@@ -316,7 +316,10 @@ export function planMomoWish(catalog: GameCatalog, input: MomoWishInput): Planne
 }
 
 /** Was die Planung eines Inseltags über Momos Wünsche weiß; der Rest steht in `VisitorDayInput`. */
-export type MomoWishFacts = Pick<MomoWishInput, 'last' | 'ownedAccessories' | 'promisedAccessories'> & Readonly<{ acceptorPersonId: string }>;
+export type MomoWishFacts = Pick<MomoWishInput, 'last' | 'ownedAccessories' | 'promisedAccessories'> & Readonly<{
+  /** Person, die die Rollenwahl angenommen hat; ohne sie (`null`) plant der Tag keinen Wunsch. */
+  acceptorPersonId: string | null;
+}>;
 
 /**
  * Die neuen Ereignisse eines Inseltags in der Reihenfolge von Abschnitt 9: zuerst Momos Wunsch, dann füllen
@@ -327,8 +330,8 @@ export function planIslandDay(
   input: VisitorDayInput & Readonly<{ momoWish: MomoWishFacts }>,
 ): Readonly<{ momoWish: PlannedMomoWish | null; visitors: PlannedVisitor[] }> {
   const { momoWish: facts, ...day } = input;
-  const acceptor = day.persons.find((person) => person.personId === facts.acceptorPersonId);
-  const other = day.persons.find((person) => person.personId !== facts.acceptorPersonId);
+  const acceptor = facts.acceptorPersonId === null ? undefined : day.persons.find((person) => person.personId === facts.acceptorPersonId);
+  const other = day.persons.find((person) => person.personId !== acceptor?.personId);
   const momoWish =
     acceptor === undefined || other === undefined
       ? null

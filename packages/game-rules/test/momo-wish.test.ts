@@ -168,6 +168,12 @@ describe('Inseltag mit Momos Wunsch und Besuchern', () => {
     expect(planned.momoWish).toMatchObject({ responsiblePersonId: anna, sequence: 2 });
     expect(planned.visitors.map((visitor) => visitor.responsiblePersonId)).toEqual([philipp]);
   });
+
+  it('ohne Person, die die Rollenwahl angenommen hat, plant der Tag keinen Wunsch, nur Besucher', () => {
+    const planned = planIslandDay(catalog, { ...day, momoWish: { ...wishFacts, acceptorPersonId: null } });
+    expect(planned.momoWish).toBeNull();
+    expect(planned.visitors).toHaveLength(2);
+  });
 });
 
 describe('Ort eines Objekts', () => {

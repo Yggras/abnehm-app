@@ -156,7 +156,7 @@ async function insertPersonalEvent(
   { current, occasionKey, type, templateKey, responsible, reward, at }: Readonly<{
     current: ActiveIsland;
     occasionKey: string;
-    type: 'besuch' | 'momos_wunsch';
+    type: Extract<IslandEventKind, 'besuch' | 'momos_wunsch'>;
     templateKey: string | null;
     responsible: EntityId;
     reward: Record<string, unknown>;
@@ -190,7 +190,9 @@ async function insertPersonalEvent(
 /**
  * Was Momos Wunsch über die Insel wissen muss: den letzten Wunsch, die Accessoires im Schrank, die offenen
  * Wünschen versprochenen und die Person, die die Rollenwahl angenommen hat. Ohne angenommene Rollenwahl, etwa
- * bei einer per Seed geschlüpften Insel, beginnt das Mitglied mit der kleineren Personen-ID.
+ * bei einer per Seed geschlüpften Insel, beginnt das Mitglied mit der kleineren Personen-ID. Diese Ersatzregel ist
+ * eine Festlegung (https://github.com/Yggras/abnehm-app/issues/206#issuecomment-7378812944), nicht aus der Spezifikation belegt: Im echten Ablauf schlüpft Momo erst mit der
+ * angenommenen Rollenwahl.
  */
 async function momoWishFacts(tx: DbExecutor, current: ActiveIsland) {
   const wishes = await tx
@@ -225,14 +227,17 @@ async function momoWishFacts(tx: DbExecutor, current: ActiveIsland) {
     last,
     ownedAccessories: new Set(owned.map((row) => row.key)),
     promisedAccessories,
-    acceptorPersonId: acceptor?.personId ?? '',
+    acceptorPersonId: acceptor?.personId ?? null,
   };
 }
 
 /**
  * Setzt offene Wünsche Momos der Person auf erfüllbar, wenn ihr Objekt neu in die eigene Ecke kommt: gebaut
  * (`buildObject`) oder aus Lager bzw. Rollenbereich umgestellt (`placeObject`), im selben Befehl (#206).
- * Umstellen innerhalb der Ecke zählt nicht. Liefert die geänderten Ereignisse als kanonische Änderungen.
+ * Umstellen innerhalb der Ecke zählt nicht. „Nach dem Erzeugen“ heißt wie bei Besucherwünschen: nach dem Erzeugen beim
+ * Server eingegangen, denn Befehle kennen nur die Serverzeit `at`. Eine offline vor dem Erzeugen gemachte Handlung,
+ * die erst danach ankommt, zählt deshalb mit (Festlegung, nicht aus der Spezifikation belegt: https://github.com/Yggras/abnehm-app/issues/206#issuecomment-7378812944).
+ * Liefert die geänderten Ereignisse als kanonische Änderungen.
  */
 export async function fulfillMomoWishes(
   tx: DbExecutor,
@@ -251,13 +256,7 @@ export async function fulfillMomoWishes(
       ),
     );
   const changes: CanonicalChange[] = [];
-  for (const event of open) {
-    await changeWriter(tx, moved.at)({ entityType: 'island_event', couplingId: moved.couplingId }, async (stamp) => {
-      await tx.update(islandEvent).set({ status: 'erfuellbar', ...updated(stamp) }).where(eq(islandEvent.id, event.id));
-      return event.id;
-    });
-    changes.push(await canonicalAfterWrite(tx, islandEventEntity, EntityId.parse(event.id)));
-  }
+  for (const event of open) changes.push(await markFulfillable(tx, moved, event.id));
   return changes;
 }
 
@@ -280,13 +279,18 @@ export async function fulfillWishes(
   for (const event of open) {
     const details = VisitorEventDetails.parse(event.reward);
     if (!isWishFulfilled({ wish: details.wish, responsiblePersonId: built.personId, occurredAt: event.occurredAt.toISOString() }, [object])) continue;
-    await changeWriter(tx, built.at)({ entityType: 'island_event', couplingId: built.couplingId }, async (stamp) => {
-      await tx.update(islandEvent).set({ status: 'erfuellbar', ...updated(stamp) }).where(eq(islandEvent.id, event.id));
-      return event.id;
-    });
-    changes.push(await canonicalAfterWrite(tx, islandEventEntity, EntityId.parse(event.id)));
+    changes.push(await markFulfillable(tx, built, event.id));
   }
   return changes;
+}
+
+/** Setzt ein offenes Ereignis auf erfüllbar; die gemeinsame Schreibstelle von Besucher- und Momo-Wünschen. */
+async function markFulfillable(tx: DbExecutor, write: Readonly<{ couplingId: EntityId; at: Date }>, eventId: string): Promise<CanonicalChange> {
+  await changeWriter(tx, write.at)({ entityType: 'island_event', couplingId: write.couplingId }, async (stamp) => {
+    await tx.update(islandEvent).set({ status: 'erfuellbar', ...updated(stamp) }).where(eq(islandEvent.id, eventId));
+    return eventId;
+  });
+  return canonicalAfterWrite(tx, islandEventEntity, EntityId.parse(eventId));
 }
 
 /** Ereignisstand samt Ereignis, gelesen nach erfolgreicher Autorisierung. */

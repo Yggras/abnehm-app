@@ -104,8 +104,8 @@ export function readHatchedIsland(tx: ReadContext, { couplingId, personId, energ
   const ownRole = IslandRole.parse(own.role);
   const projects = readProjects(tx, { islandId, progress, personId, ownRole, energy });
   if (projects === null) return null;
-  // Verbaute Energie dieser Insel: alle ihre Objekte und Projekte, auch eingelagerte Objekte.
   const wardrobe = readWardrobe(tx, islandId);
+  // Verbaute Energie dieser Insel: alle ihre Objekte und Projekte, auch eingelagerte Objekte.
   const holdings = {
     objectIds: new Set(db.select({ id: islandObject.id }).from(islandObject).where(eq(islandObject.islandId, islandId)).all().map((row) => row.id)),
     projectIds: new Set(db.select({ id: communityProject.id }).from(communityProject).where(eq(communityProject.islandId, islandId)).all().map((row) => row.id)),

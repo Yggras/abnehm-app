@@ -44,7 +44,11 @@ export type ShownObjectReward = VisitorReward & Readonly<{ name: string; art: Ar
 /** Eine Belohnung mit sichtbarem Namen und Grafik: Bauplan, Deko oder ein Accessoire aus Momos Wunsch (#206). */
 export type ShownReward = ShownObjectReward | Readonly<{ type: 'accessoire'; key: string; name: string; art: ArtKey; slot: MomoSlot }>;
 
-/** Ein Accessoire mit sichtbarem Namen, Grafik und Stelle. */
+/**
+ * Ein Accessoire mit sichtbarem Namen, Grafik und Stelle. Einen unbekannten Schlüssel (neuerer Katalog) zeigt der
+ * Wunsch wie `shownReward` unter seinem Schlüssel, damit er abholbar bleibt; die Stelle richtet dann nur die
+ * Vorschau aus. Der Schrank (`readWardrobe`) blendet solche Stücke dagegen aus, weil Momo sie nicht tragen kann.
+ */
 function shownAccessory(key: string): Extract<ShownReward, { type: 'accessoire' }> {
   const accessory = catalog.find('accessoire', key);
   return accessory.type === 'found'
