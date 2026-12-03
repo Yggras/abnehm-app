@@ -72,7 +72,7 @@ describe('Vergleich und Übernahme ab morgen', () => {
     expect(radio('Schwanger oder stillend: Nein')).toBeChecked();
     expect(radio('Bekannte Essstörung: Nein')).toBeChecked();
 
-    expect(row('Kalorienbudget pro Tag: 1.620 kcal, bisher 1.620 kcal')).toBeOnTheScreen();
+    expect(row('Kalorienbudget pro Tag: 1.620 kcal, unverändert')).toBeOnTheScreen();
     expect(screen.getByText('Ändere eine Angabe, um neu zu berechnen.')).toBeOnTheScreen();
     expect(save()).toBeDisabled();
   });
@@ -85,11 +85,11 @@ describe('Vergleich und Übernahme ab morgen', () => {
     // 1.514 kcal × 1,6 = 2.422,4 kcal; − 500 = 1.922,4 → 1.920 kcal.
     expect(screen.getByRole('header', { name: 'Neu berechnet' })).toBeOnTheScreen();
     expect(row('Kalorienbudget pro Tag: 1.920 kcal, bisher 1.620 kcal')).toBeOnTheScreen();
-    expect(row('Grundumsatz: 1.514 kcal, bisher 1.514 kcal')).toBeOnTheScreen();
+    expect(row('Grundumsatz: 1.514 kcal, unverändert')).toBeOnTheScreen();
     expect(row('Gesamtumsatz: 2.422 kcal, bisher 2.120 kcal')).toBeOnTheScreen();
-    expect(row('Untergrenze: 1.514 kcal, bisher 1.514 kcal')).toBeOnTheScreen();
-    expect(row('Tempo: entspannt, bisher entspannt')).toBeOnTheScreen();
-    expect(row('Haltemodus: aus, bisher aus')).toBeOnTheScreen();
+    expect(row('Untergrenze: 1.514 kcal, unverändert')).toBeOnTheScreen();
+    expect(row('Tempo: entspannt, unverändert')).toBeOnTheScreen();
+    expect(row('Haltemodus: aus, unverändert')).toBeOnTheScreen();
     expect(world.goalVersions()).toHaveLength(1);
 
     await user.press(save());
@@ -227,7 +227,7 @@ describe('Sicherheitsangaben und Haltemodus', () => {
     expect(radio('entspannt, etwa 0,5 kg pro Woche')).not.toBeChecked();
     expect(field('Zielgewicht')).toHaveProp('value', '76,0');
     expect(row('Haltemodus: an (selbst gewählt), bisher an (Sicherheits-Check)')).toBeOnTheScreen();
-    expect(row('Kalorienbudget pro Tag: 2.120 kcal, bisher 2.120 kcal')).toBeOnTheScreen();
+    expect(row('Kalorienbudget pro Tag: 2.120 kcal, unverändert')).toBeOnTheScreen();
     await user.press(save());
 
     expect(world.goalVersions()[1]).toMatchObject({ validFrom: '2026-10-15', maintenanceReason: 'gewaehlt', pace: null });

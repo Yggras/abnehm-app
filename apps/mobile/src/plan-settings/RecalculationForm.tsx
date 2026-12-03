@@ -326,7 +326,8 @@ function Comparison({ previous, result, comparison }: { previous: GoalVersionVie
       </Text>
       <ListGroup>
         {rows.map(({ title, after, before: previousText }) => (
-          <ValueRow key={title} title={title} value={after} subtitle={goalTexts.previously(previousText)} />
+          // Gleiche Werte heißen „unverändert“, damit die geänderten beim Überfliegen auffallen (Impeccable-critique).
+          <ValueRow key={title} title={title} value={after} subtitle={after === previousText ? texts.unchanged : goalTexts.previously(previousText)} />
         ))}
       </ListGroup>
       {comparison.ownBudgetDropped ? <Notice tone="hint" text={texts.ownBudgetDropped} /> : null}

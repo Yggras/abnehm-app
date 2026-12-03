@@ -32,7 +32,9 @@ export function GoalsScreen({ target }: RouteScreenProps<'settings'>) {
   const [editing, setEditing] = useState<'goals' | 'body' | null>(null);
   const done = () => setEditing(null);
   return (
-    <ScreenFrame title={titleOf(target)} presentation="page">
+    // Je Ansicht ein eigener Bildschirmrahmen: Ein Wechsel beginnt oben, statt die Scrollposition der Übersicht
+    // zu behalten (Gerätelauf iPhone SE, #148).
+    <ScreenFrame key={editing ?? 'overview'} title={titleOf(target)} presentation="page">
       {state.type === 'loading' ? (
         <View style={styles.loading} accessibilityLabel={texts.loading}>
           <Skeleton width="60%" />
