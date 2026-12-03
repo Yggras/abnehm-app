@@ -465,10 +465,8 @@ async function claimMomoWish(
   const rewardId = eventRewardId(stateId);
   const sharedEventId = islandEventId(islandId, accessoryOccasionKey(key));
   const write = changeWriter(tx, at);
-  await write({ entityType: 'momo_accessory', couplingId }, async (stamp) => {
-    await tx.insert(momoAccessory).values({ id: rewardId, islandId, couplingId, catalogKey: key, sourceEventId: event.id, receivedAt: at, ...stamp });
-    return rewardId;
-  });
+  // Erst das Ereignis, dann das Accessoire, das darauf verweist: Ein Pull liefert jede Zeile mit ihrer letzten
+  // Serverversion, und das Gerät des Partners kennt den Wunsch womöglich noch nicht.
   await write({ entityType: 'island_event', couplingId }, async (stamp) => {
     const reward = { ...details.data, reward: { type: 'accessoire' as const, key } };
     await tx.update(islandEvent).set({ status: 'abgeschlossen', reward, ...updated(stamp) }).where(eq(islandEvent.id, event.id));
@@ -477,6 +475,10 @@ async function claimMomoWish(
   await write({ entityType: 'island_event_state', ownerPersonId: personId }, async (stamp) => {
     await tx.update(islandEventState).set({ claimedAt: at, seenAt: seenAt ?? at, ...updated(stamp) }).where(eq(islandEventState.id, stateId));
     return stateId;
+  });
+  await write({ entityType: 'momo_accessory', couplingId }, async (stamp) => {
+    await tx.insert(momoAccessory).values({ id: rewardId, islandId, couplingId, catalogKey: key, sourceEventId: event.id, receivedAt: at, ...stamp });
+    return rewardId;
   });
   await write({ entityType: 'island_event', couplingId }, async (stamp) => {
     await tx.insert(islandEvent).values({

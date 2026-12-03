@@ -2,7 +2,8 @@ import type { EntityId } from '@abnehm/contracts/base';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { boxShadow, Button, color, radius, size, space, Text } from '../design';
-import type { Discovery, IslandEvent, ShownReward, VisitorWish } from './island-events';
+import { AccessoryPreview } from '../momo';
+import type { Discovery, IslandEvent, MomoWish, ShownReward, VisitorWish } from './island-events';
 import { ObjectPreview } from './ObjectPreview';
 import { eventTexts } from './texts';
 
@@ -17,6 +18,9 @@ import { eventTexts } from './texts';
 // Entdeckungen (#204): Ein neues Gebiet steht unter „Neu auf der Insel“ und mit einer Karte unter „Neue
 // Gebiete“: die Baupläne, die mit ihm für die Insel freigeschaltet sind, und die Entdeckungs-Deko zum
 // Abholen. Ohne Deko (endlose Gebiete) verschwindet die Karte, sobald sie gesehen ist.
+//
+// Momos Wunsch (#206) steht als erste Karte unter „Offene Wünsche“: das Accessoire für Momos Schrank und, bis
+// ein Objekt neu in der eigenen Ecke steht, wie man den Wunsch erfüllt.
 
 export type EventsSheetProps = Readonly<{
   events: readonly IslandEvent[];
@@ -30,6 +34,7 @@ export type EventsSheetProps = Readonly<{
 export function EventsSheet({ events, freshAtOpen, claimed, onClaim }: EventsSheetProps) {
   const fresh = events.filter((event) => freshAtOpen.has(event.stateId));
   const discoveries = events.filter((event): event is Discovery => event.kind === 'entdeckung');
+  const momoWishes = events.filter((event): event is MomoWish => event.kind === 'momos_wunsch');
   const wishes = events.filter((event): event is VisitorWish => event.kind === 'besuch');
   return (
     <View style={styles.sheet}>
@@ -38,7 +43,7 @@ export function EventsSheet({ events, freshAtOpen, claimed, onClaim }: EventsShe
       </Text>
       {claimed.map((reward, index) => (
         <View key={`${reward.key}-${index}`} style={styles.claimed} accessibilityLiveRegion="polite">
-          <ObjectPreview art={reward.art} />
+          <RewardPreview reward={reward} />
           <Text variant="bodyStrong" style={styles.text}>
             {eventTexts.claimed(reward)}
           </Text>
@@ -55,7 +60,7 @@ export function EventsSheet({ events, freshAtOpen, claimed, onClaim }: EventsShe
               </Text>
               {fresh.map((event) => (
                 <View key={event.stateId} style={styles.arrival}>
-                  <ObjectPreview art={arrivalOf(event).art} />
+                  {event.kind === 'momos_wunsch' ? <RewardPreview reward={event.reward} /> : <ObjectPreview art={arrivalOf(event).art} />}
                   <Text style={styles.text}>{arrivalOf(event).text}</Text>
                 </View>
               ))}
@@ -71,7 +76,7 @@ export function EventsSheet({ events, freshAtOpen, claimed, onClaim }: EventsShe
               ))}
             </View>
           )}
-          {wishes.length > 0 && (
+          {wishes.length + momoWishes.length > 0 && (
             <View style={styles.section}>
               <Text variant="bodyStrong" accessibilityRole="header">
                 {eventTexts.wishes}
@@ -79,6 +84,9 @@ export function EventsSheet({ events, freshAtOpen, claimed, onClaim }: EventsShe
               <Text variant="label" tone="inkMuted">
                 {eventTexts.noPressure}
               </Text>
+              {momoWishes.map((event) => (
+                <MomoWishCard key={event.stateId} event={event} onClaim={onClaim} />
+              ))}
               {wishes.map((event) => (
                 <VisitorCard key={event.stateId} event={event} onClaim={onClaim} />
               ))}
@@ -97,7 +105,38 @@ function arrivalOf(event: IslandEvent): Readonly<{ art: string; text: string }> 
       return { art: event.visitor.animal, text: eventTexts.visiting(event.visitor.name) };
     case 'entdeckung':
       return { art: event.art, text: eventTexts.newArea(event.area.name) };
+    case 'momos_wunsch':
+      return { art: event.reward.art, text: eventTexts.momoWish };
   }
+}
+
+/** Bild einer Belohnung: Accessoires wie an Momo, alles andere wie auf der Insel. */
+function RewardPreview({ reward }: Readonly<{ reward: ShownReward }>) {
+  return reward.type === 'accessoire' ? <AccessoryPreview art={reward.art} slot={reward.slot} /> : <ObjectPreview art={reward.art} />;
+}
+
+function MomoWishCard({ event, onClaim }: Readonly<{ event: MomoWish; onClaim(event: MomoWish): void }>) {
+  return (
+    <View style={styles.card}>
+      <View style={styles.head}>
+        <RewardPreview reward={event.reward} />
+        <View style={styles.text}>
+          <Text variant="bodyStrong">{eventTexts.momoWish}</Text>
+          <Text>{eventTexts.momoWishText}</Text>
+          <Text variant="label" tone="inkMuted">
+            {eventTexts.momoWishReward(event.reward.name)}
+          </Text>
+        </View>
+      </View>
+      {event.claimable ? (
+        <Button block label={eventTexts.claim} accessibilityLabel={eventTexts.claimForMomo} onPress={() => onClaim(event)} />
+      ) : (
+        <Text variant="label" tone="inkMuted">
+          {eventTexts.momoWishHowTo}
+        </Text>
+      )}
+    </View>
+  );
 }
 
 function DiscoveryCard({ event, onClaim }: Readonly<{ event: Discovery; onClaim(event: Discovery): void }>) {
@@ -134,7 +173,7 @@ function VisitorCard({ event, onClaim }: Readonly<{ event: VisitorWish; onClaim(
         </View>
       </View>
       <View style={styles.reward}>
-        <ObjectPreview art={event.reward.art} />
+        <RewardPreview reward={event.reward} />
         <Text variant="label" tone="inkMuted" style={styles.text}>
           {eventTexts.reward(event.reward)}
         </Text>

@@ -28,7 +28,7 @@ function minuteLater(world: World) {
 const openOf = (phone: GamePhone) => islandOf(phone).events.open;
 
 function onlyVisit(phone: GamePhone) {
-  const [visit, ...rest] = openOf(phone);
+  const [visit, ...rest] = openOf(phone).filter((event) => event.kind === 'besuch');
   if (visit?.kind !== 'besuch' || rest.length > 0) throw new Error(`Genau ein offener Besuch erwartet: ${JSON.stringify(openOf(phone))}`);
   return visit;
 }
@@ -38,11 +38,16 @@ function buildWish(phone: GamePhone, fieldKey: string) {
   if (outcome.type !== 'gebaut') throw new Error(`Bau fehlgeschlagen: ${JSON.stringify(outcome)}`);
 }
 
-/** Geschlüpfte Insel mit Energie für Philipp; beide Geräte haben ihren ersten Besucher gepullt. */
+/**
+ * Geschlüpfte Insel mit Energie für Philipp; beide Geräte haben ihren ersten Besucher gepullt. Am ersten Inseltag
+ * bekommt Philipp, der die Rollenwahl angenommen hat, Momos Wunsch (#206); seinen ersten Besucher am zweiten.
+ * Anna hat dann zwei Besucher; die Tests nutzen nur Philipps.
+ */
 async function visitedPhones() {
   const world = await hatchedPhones();
   await energize(world, [worldToday]);
-  await world.annasPhone.sync();
+  for (const clock of [world.clock, world.philippsPhone.clock, world.annasPhone.clock]) clock.advanceBy(24 * 60 * 60 * 1000);
+  await world.philippsPhone.sync();
   minuteLater(world);
   return world;
 }
@@ -61,7 +66,7 @@ describe('Insel-Ereignisse App ↔ Backend', { timeout: 60_000 }, () => {
     const visit = onlyVisit(philippsPhone);
     expect(visit).toMatchObject({ kind: 'besuch', seen: false, claimable: false, reward: { type: 'bauplan' } });
     expect(gameCatalog.visitorTemplates.map((template) => template.name)).toContain(visit.visitor.name);
-    expect(onlyVisit(annasPhone).stateId).not.toBe(visit.stateId);
+    expect(openOf(annasPhone).filter((event) => event.kind === 'besuch').map((event) => event.stateId)).not.toContain(visit.stateId);
 
     philippsPhone.game.markEventsSeen([visit.stateId]);
     expect(onlyVisit(philippsPhone)).toMatchObject({ seen: true, claimable: false });
@@ -74,7 +79,7 @@ describe('Insel-Ereignisse App ↔ Backend', { timeout: 60_000 }, () => {
 
     expect(claimed).toEqual({ type: 'abgeholt', rewards: [expect.objectContaining({ type: 'bauplan', key: visit.reward.key, name: visit.reward.name })] });
     // Vorläufig: Der Wunsch ist weg, der Bauplan sofort freigeschaltet, alles offline.
-    expect(openOf(philippsPhone)).toEqual([]);
+    expect(openOf(philippsPhone).filter((event) => event.kind === 'besuch')).toEqual([]);
     expect(islandOf(philippsPhone).unlockedBlueprints).toContain(visit.reward.key);
     expect(philippsPhone.outbox().map((operation) => operation.type)).toEqual(['markEventsSeen', 'buildObject', 'claimEventReward']);
 
@@ -85,8 +90,8 @@ describe('Insel-Ereignisse App ↔ Backend', { timeout: 60_000 }, () => {
     expect(philippsPhone.outbox()).toEqual([]);
     expect(localRows(philippsPhone, eventRewardId(visit.stateId)).unlock).toMatchObject({ catalogKey: visit.reward.key, reason: 'besucher', serverVersion: expect.any(String) });
     expect(islandOf(annasPhone).unlockedBlueprints).toContain(visit.reward.key);
-    // Annas eigener Besuch bleibt offen, Philipps Stand sieht sie nicht.
-    expect(onlyVisit(annasPhone).seen).toBe(false);
+    // Annas eigene Besuche bleiben offen, Philipps Stand sieht sie nicht.
+    expect(openOf(annasPhone).filter((event) => event.kind === 'besuch').every((event) => !event.seen)).toBe(true);
   });
 
   it('Bestimmt der Server eine andere Belohnung, ersetzt die kanonische die vorläufige', async () => {

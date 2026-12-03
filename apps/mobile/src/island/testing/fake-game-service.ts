@@ -32,6 +32,7 @@ export function fakeGameService(stage: IslandStage, reactions: readonly MomoReac
     contribute: refuse,
     markEventsSeen: refuse,
     claimEventReward: refuse,
+    dress: refuse,
     observeChallenges(listener) {
       listener({ type: 'ohne_kopplung' });
       return () => {};

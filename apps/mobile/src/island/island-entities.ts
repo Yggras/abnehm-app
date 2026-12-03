@@ -9,10 +9,24 @@ import {
   IslandEventStateRecord,
   IslandFieldRecord,
   IslandObjectRecord,
+  MomoAccessoryRecord,
+  MomoOutfitRecord,
   ProjectContributionRecord,
 } from '@abnehm/contracts/island-records';
 
-import { areaUnlock, blueprintUnlock, communityProject, islandEvent, islandEventState, islandField, islandObject, islandProgress, projectContribution } from '../local-db/schema';
+import {
+  areaUnlock,
+  blueprintUnlock,
+  communityProject,
+  islandEvent,
+  islandEventState,
+  islandField,
+  islandObject,
+  islandProgress,
+  momoAccessory,
+  momoOutfit,
+  projectContribution,
+} from '../local-db/schema';
 import { sqliteOf } from '../local-db/sqlite';
 import { serverManagedEntity, sqliteEntity, type SyncEntityAdapter } from '../sync';
 
@@ -90,6 +104,10 @@ export const islandSyncEntities: readonly SyncEntityAdapter[] = [
     }),
     replay: () => undefined,
   }),
+  // Momos Schrank (#206): Accessoires legt das Gerät beim Abholen vorläufig unter derselben ID an wie der Server
+  // (`momo-wardrobe.ts`); die Ausstattung je Stelle ändert `dressMomo` vorab, Last-Write-Wins auf dem Server.
+  serverManagedEntity({ entityType: 'momo_accessory', ...coupled, record: MomoAccessoryRecord, table: momoAccessory }),
+  serverManagedEntity({ entityType: 'momo_outfit', ...coupled, record: MomoOutfitRecord, table: momoOutfit }),
 ];
 
 /** Der Inselfortschritt einer lokalen Zeile, geprüft am Vertrag; die Umkehrung von `row` oben. */
