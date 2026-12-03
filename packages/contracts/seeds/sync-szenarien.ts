@@ -1,13 +1,13 @@
-import { dailyGoalKey, type DailyGoalSlot } from '../src/daily-goals.ts';
+import { dailyGoalId, dailyGoalKey, dailyGoalsKey, type DailyGoalSlot } from '../src/daily-goals.ts';
 import { EntityId, Instant, LocalDate } from '../src/base.ts';
 import { CompleteDailyGoalPayload } from '../src/energy.ts';
 import { currentSyncSchemaVersion, OutboxOperation, type PushResult } from '../src/sync.ts';
 import { WaterEntryUpsert, WeightEntryUpsert } from '../src/trackers.ts';
 import { buildSeedState, changedOnServer, pulledBy, type SeedEntity, type SeedPart } from './build.ts';
-import { seedAccounts, seedClock, seedDays, seedIds, seedInstallations } from './ids.ts';
+import { seedAccounts, seedClock, seedDayEnds, seedDays, seedIds, seedInstallations } from './ids.ts';
 import { SeedManifest, type SeedKey, type SeedRow, type SeedScenarioKey, type SeedState, type SeedStep } from './manifest.ts';
-import { seedCompletion, seedWaterEntry } from './rows.ts';
-import { soloParts } from './solo.ts';
+import { seedCompletion, seedDailyGoals, seedWaterEntry } from './rows.ts';
+import { soloParts, soloWeeklyPlan } from './solo.ts';
 
 // Mehrgeräte- und Sync-Szenarien (Spezifikation 0, Abschnitt 12; #116). Beide starten mit Philipp wie in
 // `solo` und unterscheiden lokale und serverseitige Zustände: Geräte haben offline geändert, und der
@@ -26,6 +26,10 @@ import { soloParts } from './solo.ts';
 //   Fachbefehl zwischen beiden teilt den Push in zwei Batches; so ist die neuere Operation noch offen,
 //   wenn das Gerät die Ablehnung übernimmt. Die widerrufene Partnerprojektion aus Abschnitt 12 deckt
 //   `nach_entkopplung` ab (#117).
+//
+// In beiden korrigiert ein Gerät den Gewichtseintrag von gestern. Gestern hat in `solo` keine Tagesziele;
+// wertet der Persistenzdienst den Tag nach dem Push aus, legt das Plan-Modul ihn vorher an (Nachholen,
+// Spezifikation 1, Abschnitt 5), und seine Materialisierung erreicht den Server noch im selben Sync (#133).
 //
 // Alle Werte sind erfunden.
 
@@ -63,6 +67,27 @@ const weightPayload = (row: SeedRow): WeightEntryUpsert => WeightEntryUpsert.par
 
 const payloadOf = { water_entry: waterPayload, weight_entry: weightPayload } as const;
 type OfflineTable = keyof typeof payloadOf;
+
+/**
+ * Philipps Tagesziele von gestern (Dienstag), wie das Plan-Modul sie beim Nachholen aus Zielversion und
+ * Wochenplan von `solo` anlegt und der Server sie annimmt (#133): IDs aus Person, Tag und Platz, Budget und
+ * Untergrenze in ganzen kcal, Wasserziel und die Schwelle der Sporteinheit bei vier Sporttagen
+ * (150 ÷ 4 = 37,5, aufgerundet 38 Minuten). Die Werte stehen ausgeschrieben, damit der Sollzustand nicht mit
+ * derselben Rechnung entsteht, die er prüft.
+ */
+const tageszieleGestern = (): SeedEntity[] =>
+  seedDailyGoals({
+    personId: philipp,
+    ids: ([1, 2, 3] as const).map((slot) => dailyGoalId(EntityId.parse(philipp), LocalDate.parse(seedDays.gestern), slot)) as [string, string, string],
+    localDate: seedDays.gestern,
+    dayEndsAt: seedDayEnds.gestern,
+    createdAt: now,
+    bausteine: soloWeeklyPlan.dienstag,
+    thresholds: { im_kalorienbudget: { budgetKcal: 2_417, lowerBoundKcal: 1_882 }, wasserziel: { targetMl: 2_500 }, sporteinheit: { minimumSingleSessionMinutes: 38 } },
+  }).map((entity) => ({ ...entity, entityType: 'daily_goal' }));
+
+/** Fachlicher Schlüssel der Materialisierung von gestern. */
+const tageszieleGesternKey = dailyGoalsKey(EntityId.parse(philipp), LocalDate.parse(seedDays.gestern));
 
 /** Fachlicher Schlüssel eines Tagesziels von Philipp heute. */
 const keyToday = (slot: DailyGoalSlot) => dailyGoalKey(EntityId.parse(philipp), LocalDate.parse(seedDays.heute), slot);
@@ -188,6 +213,9 @@ type Szenario = Readonly<{ installations: readonly (typeof seedInstallations)[ke
  * ersetzt seine Erfüllung von 11:50 samt Gutschrift durch die kanonische. Beim Gewicht gewinnt das iPad
  * (91,7 kg), weil seine Korrektur zuletzt eingeht, obwohl sie auf dem Gerät früher entstand. Beide
  * Wassereinträge bleiben: heute zählen 3000 ml.
+ *
+ * Beide Geräte holen dabei die Tagesziele von gestern nach (#133). Die des iPhones nimmt der Server an; das
+ * iPad erhält `already_applied` samt den kanonischen Tageszielen und ersetzt seine eigenen.
  */
 function zweiInstallationen(): Szenario {
   const ops = seedIds.operation.zweiInstallationen;
@@ -226,8 +254,8 @@ function zweiInstallationen(): Szenario {
   const steps: SeedStep[] = [
     evaluate(iphone, '2026-10-14T11:40:00.000Z', ops.iphone.erfuellung),
     evaluate(ipad, '2026-10-14T11:50:00.000Z', ops.ipad.erfuellung),
-    { type: 'sync', installation: iphone },
-    { type: 'sync', installation: ipad },
+    { type: 'sync', installation: iphone, operationIds: [EntityId.parse(ops.iphone.tagesziele)] },
+    { type: 'sync', installation: ipad, operationIds: [EntityId.parse(ops.ipad.tagesziele)] },
     { type: 'sync', installation: iphone },
   ];
 
@@ -240,6 +268,7 @@ function zweiInstallationen(): Szenario {
       serverRevision('weight_entry', { ...weight, weight_g: 91_600 }),
       createdWater(seedIds.waterEntry.philippIphoneOffline, 500, '2026-10-14T11:40:00.000Z'),
       ...wasserziel({ slot, at: '2026-10-14T11:40:00.000Z', createdAt: now }),
+      ...tageszieleGestern(),
       serverRevision('weight_entry', { ...weight, weight_g: 91_700 }),
       createdWater(seedIds.waterEntry.philippIpadOffline, 500, '2026-10-14T11:50:00.000Z'),
     ],
@@ -248,10 +277,12 @@ function zweiInstallationen(): Szenario {
     processed(ops.iphone.gewicht, 'applied', { entityType: 'weight_entry', entityId: weight.id as string }),
     processed(ops.iphone.wasser, 'applied', { entityType: 'water_entry', entityId: seedIds.waterEntry.philippIphoneOffline }),
     processed(ops.iphone.erfuellung, 'applied', { command: 'completeDailyGoal', businessKey: completionKey }),
+    processed(ops.iphone.tagesziele, 'applied', { command: 'materializeDailyGoals', businessKey: tageszieleGesternKey }),
     processed(ops.ipad.gewicht, 'applied', { entityType: 'weight_entry', entityId: weight.id as string }),
     processed(ops.ipad.wasser, 'applied', { entityType: 'water_entry', entityId: seedIds.waterEntry.philippIpadOffline }),
-    // Das Duplikat belegt den fachlichen Schlüssel nicht noch einmal.
+    // Die Duplikate belegen den fachlichen Schlüssel nicht noch einmal.
     processed(ops.ipad.erfuellung, 'already_applied', { command: 'completeDailyGoal', businessKey: null }),
+    processed(ops.ipad.tagesziele, 'already_applied', { command: 'materializeDailyGoals', businessKey: null }),
   ], [iphone, ipad]);
 
   return { installations: [seedInstallations.philippIphone, seedInstallations.philippIpad], initial, steps, target };
@@ -277,6 +308,9 @@ function zweiInstallationen(): Szenario {
  * 3. 11:20 den Wassereintrag von 10:15 auf 500 ml geändert. Gewinner: die Löschung (`conflict`); Löschen
  *    gewinnt gegen ein späteres Offline-Update.
  * 4. 11:45 250 ml gebucht, noch ungesichert. Gewinner: das iPhone; der Server legt den Eintrag an.
+ *
+ * Die Korrektur von gestern holt dessen Tagesziele nach (#133). Ihre Materialisierung steht am Ende der
+ * Outbox und erreicht den Server als Letztes.
  */
 function offlineSync(): Szenario {
   const ops = seedIds.operation.offlineSync;
@@ -306,6 +340,7 @@ function offlineSync(): Szenario {
       ...wasserziel({ slot: 2, at: '2026-10-14T11:05:00.000Z', createdAt: now }),
       serverRevision('water_entry', { ...morgens, amount_ml: 550 }),
       createdWater(seedIds.waterEntry.philippUngesichert, 250, '2026-10-14T11:45:00.000Z'),
+      ...tageszieleGestern(),
     ],
   });
   const water = (entityId: string) => ({ entityType: 'water_entry', entityId });
@@ -316,9 +351,11 @@ function offlineSync(): Szenario {
     processed(ops.korrektur, 'applied', water(seedIds.waterEntry.philippHeute[0])),
     processed(ops.gegenLoeschung, 'permanently_rejected', water(seedIds.waterEntry.philippHeute[1])),
     processed(ops.ungesichert, 'applied', water(seedIds.waterEntry.philippUngesichert)),
+    processed(ops.tagesziele, 'applied', { command: 'materializeDailyGoals', businessKey: tageszieleGesternKey }),
   ], [iphone]);
 
-  return { installations: [seedInstallations.philippIphone], initial, steps: [{ type: 'sync', installation: iphone }], target };
+  const steps: SeedStep[] = [{ type: 'sync', installation: iphone, operationIds: [EntityId.parse(ops.tagesziele)] }];
+  return { installations: [seedInstallations.philippIphone], initial, steps, target };
 }
 
 const szenarien = { zwei_installationen: zweiInstallationen, offline_sync: offlineSync } as const satisfies Partial<Record<SeedScenarioKey, () => Szenario>>;

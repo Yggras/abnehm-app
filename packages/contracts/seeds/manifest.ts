@@ -172,10 +172,12 @@ export type SeedState = z.infer<typeof SeedState>;
 /** Benannte Operation zwischen Ausgangs- und Sollzustand. */
 export const SeedStep = z.discriminatedUnion('type', [
   /**
-   * Push und Pull einer Installation. Übernimmt der Pull tagesbezogene Entitäten, wertet der
-   * Persistenzdienst der Tagesziele (#105) deren Tage in derselben Transaktion neu aus.
+   * Push und Pull einer Installation. Übernimmt der Sync tagesbezogene Entitäten, wertet der
+   * Persistenzdienst der Tagesziele (#105) deren Tage in derselben Transaktion neu aus. Fehlt dabei ein
+   * Tag im Nachholfenster, legt das Plan-Modul ihn vorher an (#133); die Operations-IDs der so
+   * entstehenden Fachbefehle vergibt der Sync-Writer der Reihe nach aus `operationIds`.
    */
-  z.strictObject({ type: z.literal('sync'), installation: SeedKey }),
+  z.strictObject({ type: z.literal('sync'), installation: SeedKey, operationIds: z.array(EntityId).optional() }),
   /**
    * Der Persistenzdienst der Tagesziele (#105) einer Installation wertet Tage ihrer Person zur Uhr des
    * Manifests aus, etwa bei App-Öffnung (`app_oeffnung`) oder Tagesabschluss (`tagesabschluss`). Er legt

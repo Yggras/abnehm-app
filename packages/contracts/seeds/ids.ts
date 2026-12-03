@@ -145,11 +145,12 @@ export const seedIds = {
     tagesendeAbgeschlossen: [id('0090', 4), id('0090', 5)],
     /** Offene Operationen der Mehrgeräte- und Sync-Szenarien (#116), je Gerät in Entstehungsreihenfolge. */
     zweiInstallationen: {
-      iphone: { gewicht: id('0090', 6), wasser: id('0090', 7), erfuellung: id('0090', 8) },
-      ipad: { gewicht: id('0090', 9), wasser: id('0090', 10), erfuellung: id('0090', 11) },
+      iphone: { gewicht: id('0090', 6), wasser: id('0090', 7), erfuellung: id('0090', 8), tagesziele: id('0090', 60) },
+      ipad: { gewicht: id('0090', 9), wasser: id('0090', 10), erfuellung: id('0090', 11), tagesziele: id('0090', 61) },
     },
     offlineSync: {
       gewicht: id('0090', 12), tippfehler: id('0090', 13), erfuellung: id('0090', 17), korrektur: id('0090', 14), gegenLoeschung: id('0090', 15), ungesichert: id('0090', 16),
+      tagesziele: id('0090', 62),
     },
     /** Schritt `tagesziele_sicherstellen` in `tage_ohne_app_oeffnung` (#131): sieben Materialisierungen, eine Erfüllung. */
     tageOhneAppOeffnung: Array.from({ length: 8 }, (_, index) => id('0090', 18 + index)),

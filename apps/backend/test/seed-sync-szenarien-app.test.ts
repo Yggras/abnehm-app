@@ -56,6 +56,20 @@ describe('Szenario zwei_installationen', () => {
     // Beide Offline-Wassereinträge zählen: 2000 ml vom Server und je 500 ml von beiden Geräten.
     expect(waterTodayMl(phones[iphone]!)).toBe(3_000);
   });
+
+  it('beide Geräte holen die Tagesziele von gestern nach: Es gilt die Fassung des iPhones, das iPad ersetzt seine (#133)', async () => {
+    const world = await seeded(seedManifests.zwei_installationen);
+    const { phones } = world;
+    await runSteps(world);
+
+    expect(resultOf(phones[iphone]!, ops.zweiInstallationen.iphone.tagesziele)).toMatchObject({ type: 'applied' });
+    expect(resultOf(phones[ipad]!, ops.zweiInstallationen.ipad.tagesziele)).toMatchObject({ type: 'already_applied', idMappings: [] });
+    const yesterday = (rows: readonly SeedRow[] = []) => rows.filter((row) => row.local_date === seedDays.gestern);
+    const server = yesterday((await dumpServer(world.backend.database.db)).daily_goal);
+    expect(server).toHaveLength(3);
+    expect(yesterday(rowsOf(phones[iphone]!, 'daily_goal'))).toEqual(server);
+    expect(yesterday(rowsOf(phones[ipad]!, 'daily_goal'))).toEqual(server);
+  });
 });
 
 describe('Szenario offline_sync', () => {
@@ -70,7 +84,10 @@ describe('Szenario offline_sync', () => {
     expect(resultOf(phone, sync.tippfehler)).toMatchObject({ type: 'permanently_rejected', canonical: { type: 'record', data: { amountMl: 500 } } });
     expect(resultOf(phone, sync.korrektur)).toBeUndefined();
     const local = dumpLocalDatabase(phone.database);
-    expect(local.outbox.map((operation) => operation.operationId)).toEqual([sync.korrektur, sync.gegenLoeschung, sync.ungesichert]);
+    // Die angenommene Korrektur von gestern hat dessen Tagesziele nachgeholt (#133); ihre Materialisierung
+    // steht hinter den offenen Operationen. `pushOnce` ist kein Schritt des Manifests, ihre ID ist zufällig.
+    expect(local.outbox.map((operation) => (operation.type === 'materializeDailyGoals' ? operation.type : operation.operationId)))
+      .toEqual([sync.korrektur, sync.gegenLoeschung, sync.ungesichert, 'materializeDailyGoals']);
     // Kanonisch 500 ml, darauf erneut die Korrektur: 550 ml, noch auf dem Stand des Servers vor der Korrektur.
     const server = rowOf((await dumpServer(world.backend.database.db)).water_entry, seedIds.waterEntry.philippHeute[0]);
     expect(rowOf(local.rows.water_entry, seedIds.waterEntry.philippHeute[0])).toMatchObject({
@@ -106,8 +123,10 @@ describe('Szenario offline_sync', () => {
     expect(resultOf(phone, sync.gegenLoeschung)).toMatchObject({ type: 'permanently_rejected', error: { code: 'conflict' }, canonical: { type: 'tombstone' } });
     // Die ungesicherte Änderung erreicht den Server.
     expect(resultOf(phone, sync.ungesichert)).toMatchObject({ type: 'applied' });
+    // Die nachgeholten Tagesziele von gestern (#133) erreichen ihn als Letztes.
+    expect(resultOf(phone, sync.tagesziele)).toMatchObject({ type: 'applied' });
     expect(phone.pushResults().map((result) => result.operationId)).toEqual([
-      sync.gewicht, sync.tippfehler, sync.erfuellung, sync.korrektur, sync.gegenLoeschung, sync.ungesichert,
+      sync.gewicht, sync.tippfehler, sync.erfuellung, sync.korrektur, sync.gegenLoeschung, sync.ungesichert, sync.tagesziele,
     ]);
 
     const local = dumpLocalDatabase(phone.database);
