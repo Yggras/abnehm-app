@@ -49,7 +49,7 @@ export const weeklyPlanVersionEntity: ServerSyncEntity = {
 };
 
 /** Die sieben Tage einer Wochenplanversion, in der Transaktion des Aufrufers; `undefined`, wenn es sie nicht gibt. */
-export async function weeklyPlanDays(tx: DbExecutor, weeklyPlanVersionId: string): Promise<WeeklyPlanDays | undefined> {
+export async function weeklyPlanDays(tx: DbExecutor, weeklyPlanVersionId: EntityId): Promise<WeeklyPlanDays | undefined> {
   const days = await tx.select().from(weeklyPlanDay).where(eq(weeklyPlanDay.weeklyPlanVersionId, weeklyPlanVersionId));
   return days.length === 0 ? undefined : weeklyPlanDaysOf(days);
 }
