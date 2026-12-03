@@ -42,6 +42,11 @@ export function fakeGameService(stage: IslandStage, reactions: readonly MomoReac
     acceptChallenge: refuse,
     declineChallenge: refuse,
     withdrawChallenge: refuse,
+    endChallenge: refuse,
+    observeChallengeHistory(listener) {
+      listener([]);
+      return () => {};
+    },
     momoCharacter: {
       subscribe(listener) {
         listener(momoCharacterOf(stage));

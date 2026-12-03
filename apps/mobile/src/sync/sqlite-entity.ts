@@ -39,6 +39,11 @@ export function sqliteEntity<T extends SQLiteTable & SyncedColumns, U extends En
   row(entityId: EntityId, data: R, tx: TransactionContext): T['$inferInsert'];
   /** Wendet eine offene Operation erneut an, genau wie beim Erfassen. */
   replay(tx: TransactionContext, entityId: EntityId, change: PendingChange<U>): void;
+  /**
+   * Spalten, die eine Löschmarkierung leert, weil sie ohne Nutzlast ankommt; etwa der festgeschriebene
+   * Challenge-Anteil (#211). Ohne Angabe bleibt die Zeile bis auf Löschzeitpunkt und Serverversion stehen.
+   */
+  cleared?: Partial<T['$inferInsert']>;
 }): SyncEntityAdapter<U, R> {
   const { table } = options;
   const mutable = 'deletedAt' in table;
@@ -64,7 +69,7 @@ export function sqliteEntity<T extends SQLiteTable & SyncedColumns, U extends En
     if (!mutable) throw new Error(`${options.entityType} ist unveränderlich und wird nie gelöscht`);
     sqliteOf(tx)
       .update(table)
-      .set({ deletedAt: tombstone.deletedAt, serverVersion: tombstone.serverVersion } as never)
+      .set({ ...options.cleared, deletedAt: tombstone.deletedAt, serverVersion: tombstone.serverVersion } as never)
       .where(eq(table.id, tombstone.entityId))
       .run();
   }
@@ -101,6 +106,8 @@ export function serverManagedEntity<T extends SQLiteTable & SyncedColumns, R ext
   record: z.ZodType<R>;
   table: T;
   mirrored?: (data: R, tx: TransactionContext) => Partial<T['$inferInsert']>;
+  /** Spalten, die eine Löschmarkierung ohne Nutzlast leert (siehe `sqliteEntity`). */
+  cleared?: Partial<T['$inferInsert']>;
 }): SyncEntityAdapter<EntityData, R> {
   return sqliteEntity({
     entityType: options.entityType,
@@ -111,5 +118,6 @@ export function serverManagedEntity<T extends SQLiteTable & SyncedColumns, R ext
     table: options.table,
     row: (id: EntityId, data: R, tx: TransactionContext) => ({ id, ...data, ...options.mirrored?.(data, tx) }) as T['$inferInsert'],
     replay: () => undefined,
+    cleared: options.cleared,
   });
 }

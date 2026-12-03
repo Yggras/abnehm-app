@@ -1,38 +1,54 @@
-import { and, asc, eq, inArray, ne } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, lt, ne } from 'drizzle-orm';
 
 import { readingOf, type ClockReading } from '@abnehm/clock';
-import { EntityId, Instant, type LocalDate } from '@abnehm/contracts/base';
+import { BausteinKey, EntityId, Instant, type LocalDate } from '@abnehm/contracts/base';
 import {
   challengeUnfitContext,
   DecideChallengeProposal,
   decideChallengeProposalKey,
+  EndChallenge,
+  endChallengeKey,
   ProposeChallenge,
   proposeChallengeKey,
   WithdrawChallengeProposal,
   withdrawChallengeProposalKey,
   type ChallengeProposalDecision,
+  type CommonStage,
 } from '@abnehm/contracts/island';
 import { ChallengeRecord, ChallengeRequirementRecord } from '@abnehm/contracts/island-records';
 import type { PlanReader } from '@abnehm/contracts/ports';
 import type { WirContribution } from '@abnehm/contracts/wir';
 import { indexCatalog, type ChallengeTemplate } from '@abnehm/game-rules/catalog';
-import { challengeDays, challengeShare, fullPlanRequired, proposalOpen, type ChallengeShare } from '@abnehm/game-rules/challenges';
+import {
+  challengeCount,
+  challengeDays,
+  challengeRunning,
+  challengeShare,
+  fullPlanRequired,
+  proposalOpen,
+  type ChallengeShare,
+  type ChallengeWindow,
+} from '@abnehm/game-rules/challenges';
 import { gameCatalog } from '@abnehm/game-rules/content';
 import { z } from 'zod';
 
 import type { ReadContext, TransactionContext } from '../local-db';
 import { readDeviceState, writeDeviceState } from '../local-db/device-state';
 import { readOwnPerson } from '../local-db/person-header';
-import { challenge, challengeRequirement, couplingMember } from '../local-db/schema';
+import { challenge, challengeRequirement, couplingMember, dailyGoalCompletion } from '../local-db/schema';
 import { sqliteOf } from '../local-db/sqlite';
 import { serverManagedEntity, type LocalCommand, type SyncEntityAdapter, type SyncWriter } from '../sync';
 import { pendingCommandPayloads } from '../sync/outbox';
 
-// Gemeinsame Challenges in der App: Vorschlag, Annahme und Verfall (Spezifikation 4, Abschnitte 10 und 11;
-// #210). Über den Lebenszyklus entscheidet nur der Server. Die Befehle sind offline nur vorgemerkt: Sie
-// ändern lokal keine Fachzeile und stehen nur in der Outbox. Das Lesemodell liest sie dort mit, wie die
-// Rollenwahl (#180). Lehnt der Server einen Befehl dauerhaft ab, verschwindet er mit seiner
-// Outbox-Operation.
+// Gemeinsame Challenges in der App: Vorschlag, Annahme, Verfall, Stand, Ende und Verlauf (Spezifikation 4,
+// Abschnitte 10 und 11; #210, #211). Über den Lebenszyklus entscheidet nur der Server. Die Befehle sind
+// offline nur vorgemerkt: Sie ändern lokal keine Fachzeile und stehen nur in der Outbox. Das Lesemodell liest
+// sie dort mit, wie die Rollenwahl (#180). Lehnt der Server einen Befehl dauerhaft ab, verschwindet er mit
+// seiner Outbox-Operation.
+//
+// Lokal sofort wirksam ist nur der eigene Stand einer laufenden Challenge: Er zählt die eigenen lokalen
+// Tageszielerfüllungen mit derselben Spielregel wie der Server. Die gemeinsame Stufe, Erfolg, Ablauf und Ende
+// kommen erst mit dem Sync; den Stand des Partners kennt das Gerät nie.
 //
 // Ob eine Vorlage zum eigenen Wochenplan passt und welchen Anteil sie verlangt, rechnet die App mit den
 // Spielregeln über den `PlanReader` als Vorschau. Den Plan des Partners kennt sie nicht; ob die Vorlage zu
@@ -83,11 +99,40 @@ export type ChallengeStage =
       partnerDisplayName: string;
       challengeId: EntityId;
       templateKey: string;
+      /** Die eigene Person hat die Challenge vorgeschlagen. */
+      proposedBySelf: boolean;
       startedAt: Instant;
       endsAt: Instant;
       /** Der eigene festgeschriebene Anteil; `null`, bis er per Pull angekommen ist. */
       ownRequired: number | null;
+      /**
+       * Der eigene Stand aus den lokalen Tageszielerfüllungen, sofort wirksam, auch offline (#211). Ob der Server
+       * eine Erfüllung vor dem Ende kennt, entscheidet erst er.
+       */
+      ownCount: number;
+      /** Gemeinsame Stufe, wie der Server sie zuletzt ausgewertet hat. */
+      stage: CommonStage;
+      /** Das Ende ist erreicht; das Ergebnis schreibt der Server mit dem nächsten Pull fest. */
+      over: boolean;
+      /** „Challenge beenden“ ist vorgemerkt; beendet ist sie mit dem nächsten Sync. */
+      ending: boolean;
+      /** Letzte Änderung der Challenge beim Server: Datenstand von Stufe und Anteil. */
+      dataAsOf: Instant;
     }>;
+
+/** Ergebnis einer gestarteten und beendeten Challenge für Ergebnisansicht und Verlauf (#211). */
+export type ChallengeResult = Readonly<{
+  challengeId: EntityId;
+  templateKey: string;
+  startedAt: Instant;
+  endsAt: Instant;
+  endedAt: Instant;
+  outcome: 'geschafft' | 'abgelaufen' | 'beendet';
+  /** Die erreichte gemeinsame Stufe; bei Erfolg `geschafft`. */
+  stage: CommonStage;
+  /** Challenge-Deko der Vorlage, die bei Erfolg im eigenen Lager liegt. */
+  decoKey: string | null;
+}>;
 
 const pendingProposals = (tx: ReadContext) => pendingCommandPayloads(tx, 'proposeChallenge').map((payload) => ProposeChallenge.parse(payload));
 const pendingDecisions = (tx: ReadContext) => pendingCommandPayloads(tx, 'decideChallengeProposal').map((payload) => DecideChallengeProposal.parse(payload));
@@ -135,14 +180,20 @@ export function readChallengeStage(tx: ReadContext, reading: ClockReading): Chal
       .from(challengeRequirement)
       .where(and(eq(challengeRequirement.challengeId, active.id), eq(challengeRequirement.personId, personId)))
       .get();
+    const window = { startedAt: record.startedAt!, endsAt: record.endsAt! };
     return {
       type: 'aktiv',
       ...base,
       challengeId: active.id,
       templateKey: record.templateKey,
-      startedAt: record.startedAt!,
-      endsAt: record.endsAt!,
+      proposedBySelf: record.proposerPersonId === personId,
+      ...window,
       ownRequired: requirement?.deletedAt === null ? requirement.requiredCount : null,
+      ownCount: ownCountOf(tx, personId, record.templateKey, window),
+      stage: record.commonStage ?? 'gestartet',
+      over: !challengeRunning(window.endsAt, reading.instant),
+      ending: pendingEnds(tx).some((end) => end.challengeId === active.id),
+      dataAsOf: record.updatedAt,
     };
   }
 
@@ -184,6 +235,78 @@ export function readChallengeStage(tx: ReadContext, reading: ClockReading): Chal
 function challengeOf(row: typeof challenge.$inferSelect) {
   const { id, serverVersion: _version, deletedAt: _deleted, ...data } = row;
   return { id: EntityId.parse(id), record: ChallengeRecord.parse(data) };
+}
+
+const pendingEnds = (tx: ReadContext) => pendingCommandPayloads(tx, 'endChallenge').map((payload) => EndChallenge.parse(payload));
+
+/** Eigener Stand: die eigenen lokalen Tageszielerfüllungen, gezählt mit derselben Spielregel wie auf dem Server. */
+function ownCountOf(tx: ReadContext, personId: EntityId, templateKey: string, window: ChallengeWindow): number {
+  const completions = sqliteOf(tx)
+    .select({ baustein: dailyGoalCompletion.baustein, firstCompletedAt: dailyGoalCompletion.firstCompletedAt })
+    .from(dailyGoalCompletion)
+    .where(and(eq(dailyGoalCompletion.personId, personId), gte(dailyGoalCompletion.firstCompletedAt, window.startedAt), lt(dailyGoalCompletion.firstCompletedAt, window.endsAt)))
+    .all()
+    .map(({ baustein, firstCompletedAt }) => ({ baustein: BausteinKey.parse(baustein), firstCompletedAt: Instant.parse(firstCompletedAt) }));
+  return challengeCount(challengeTemplate(templateKey), window, completions);
+}
+
+const endedOutcomes = ['geschafft', 'abgelaufen', 'beendet'] as const;
+
+/**
+ * Verlauf der aktiven Kopplung (#211): gestartete und beendete Challenges mit Vorlage, Zeitraum, Ergebnis und
+ * Stufe, die jüngste zuerst. Die festgeschriebenen Anteile sind dann schon Löschmarkierungen.
+ */
+export function readChallengeHistory(tx: ReadContext): ChallengeResult[] {
+  const own = readOwnPerson(tx);
+  if (own === undefined) return [];
+  const db = sqliteOf(tx);
+  const membership = db
+    .select({ couplingId: couplingMember.couplingId })
+    .from(couplingMember)
+    .where(and(eq(couplingMember.personId, own.id), eq(couplingMember.couplingStatus, 'aktiv')))
+    .get();
+  if (membership === undefined) return [];
+  return db
+    .select()
+    .from(challenge)
+    .where(and(eq(challenge.couplingId, membership.couplingId), inArray(challenge.status, [...endedOutcomes])))
+    .orderBy(desc(challenge.endedAt), desc(challenge.id))
+    .all()
+    .map(challengeOf)
+    .map(({ id, record }) => ({
+      challengeId: id,
+      templateKey: record.templateKey,
+      startedAt: record.startedAt!,
+      endsAt: record.endsAt!,
+      endedAt: record.endedAt!,
+      outcome: record.status as ChallengeResult['outcome'],
+      stage: record.commonStage ?? 'gestartet',
+      decoKey: record.challengeDecoKey,
+    }));
+}
+
+/**
+ * Beitrag `challenge` an „Wir“ für die laufende Challenge (Spezifikation 4, Abschnitt 12; #211): eigener Stand
+ * und Bedarf, die gemeinsame Stufe, das Ende und die Aktion `challenge.detail`. Ohne angekommenen eigenen Anteil
+ * oder nach dem Ende gibt es keinen.
+ */
+export function activeChallengeContributionOf(stage: Extract<ChallengeStage, { type: 'aktiv' }>): WirContribution | null {
+  if (stage.ownRequired === null || stage.over || stage.ending) return null;
+  const { challengeId, templateKey } = stage;
+  return {
+    type: 'challenge',
+    id: challengeId,
+    dataAsOf: stage.dataAsOf,
+    action: { actionId: 'wir.open_challenge', target: { type: 'challenge.detail', challengeId } },
+    challengeId,
+    templateKey,
+    status: 'aktiv',
+    proposedBySelf: stage.proposedBySelf,
+    ownCount: stage.ownCount,
+    ownRequired: stage.ownRequired,
+    stage: stage.stage,
+    endsAt: stage.endsAt,
+  };
 }
 
 /**
@@ -295,6 +418,13 @@ export function challengeCommands({ writer, newId }: Readonly<{ writer: SyncWrit
       command(tx, 'withdrawChallengeProposal', withdrawChallengeProposalKey(challengeId), WithdrawChallengeProposal.parse({ challengeId }));
       return 'vorgemerkt';
     },
+    /** Beendet die laufende Challenge neutral; offline nur vorgemerkt (#211). */
+    end(tx: TransactionContext, reading: ClockReading, challengeId: EntityId): ChallengeOutcome {
+      const stage = readChallengeStage(tx, reading);
+      if (stage.type !== 'aktiv' || stage.challengeId !== challengeId || stage.over || stage.ending) return 'nicht_moeglich';
+      command(tx, 'endChallenge', endChallengeKey(challengeId), EndChallenge.parse({ challengeId }));
+      return 'vorgemerkt';
+    },
   };
 }
 
@@ -325,13 +455,22 @@ export const challengeLocalCommands: readonly LocalCommand[] = [
     },
   },
   { type: 'withdrawChallengeProposal', payload: WithdrawChallengeProposal, ...onlyQueued },
+  // Lehnt der Server das Ende ab, weil die Challenge schon vorbei ist, bringt der nächste Pull ihr Ergebnis.
+  { type: 'endChallenge', payload: EndChallenge, ...onlyQueued },
 ];
 
 /**
  * Challenge und eigener Anteil im Sync: Beide entstehen nur auf dem Server. Die Challenge kommt zu beiden
- * aktiven Mitgliedern, der Anteil nur zu seiner Person; nach dem Ende wird er eine Löschmarkierung (#211).
+ * aktiven Mitgliedern, der Anteil nur zu seiner Person; nach dem Ende wird er eine Löschmarkierung ohne
+ * Nutzlast, die lokal auch den Anteil leert (#211).
  */
 export const challengeSyncEntities: readonly SyncEntityAdapter[] = [
   serverManagedEntity({ entityType: 'challenge', ownerField: 'couplingId', record: ChallengeRecord, table: challenge }),
-  serverManagedEntity({ entityType: 'challenge_requirement', ownerField: 'personId', record: ChallengeRequirementRecord, table: challengeRequirement }),
+  serverManagedEntity({
+    entityType: 'challenge_requirement',
+    ownerField: 'personId',
+    record: ChallengeRequirementRecord,
+    table: challengeRequirement,
+    cleared: { requiredCount: null },
+  }),
 ];

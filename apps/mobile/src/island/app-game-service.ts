@@ -2,7 +2,7 @@ import type { ChallengeShare } from '@abnehm/game-rules/challenges';
 import { useEffect, useState } from 'react';
 
 import { createOpenedModule, useOpenedModule } from '../shell/opened-module';
-import type { ChallengeStage } from './challenges';
+import type { ChallengeResult, ChallengeStage } from './challenges';
 import type { GameService } from './game-service';
 import type { IslandStage } from './role-choice';
 
@@ -34,6 +34,13 @@ export function useIslandStage(game: GameService | null): IslandStage | null {
 /** Wo das Paar mit Challenges steht (#210); `null`, bis die erste Lesung da ist. */
 export function useChallengeStage(game: GameService | null): ChallengeStage | null {
   return useObserved(game, observeChallenges);
+}
+
+const observeChallengeHistory = (game: GameService, listener: (history: readonly ChallengeResult[]) => void) => game.observeChallengeHistory(listener);
+
+/** Die beendeten Challenges der Kopplung, die jüngste zuerst (#211); `null`, bis die erste Lesung da ist. */
+export function useChallengeHistory(game: GameService | null): readonly ChallengeResult[] | null {
+  return useObserved(game, observeChallengeHistory);
 }
 
 /** Vorschau des eigenen Anteils je Challenge-Vorlage (#210); `null`, bis sie berechnet ist. */

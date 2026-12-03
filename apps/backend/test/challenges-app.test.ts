@@ -1,8 +1,11 @@
 import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 
+import { challengeRequirement, islandObject } from '../../mobile/src/local-db/schema/index.ts';
+import { sqliteOf } from '../../mobile/src/local-db/sqlite.ts';
 import { challenge } from '../src/db/schema/index.ts';
-import { everyDay, testWeeklyPlans, threeSportDays } from './support/challenges.ts';
+import { everyDay, onlyThursday, testWeeklyPlans, threeSportDays } from './support/challenges.ts';
+import { insertDailyGoals } from './support/daily-goals.ts';
 import { coupleByInvitation, worldStart } from './support/coupled-world.ts';
 import { gamePhones, type GamePhone } from './support/game-phones.ts';
 
@@ -158,5 +161,134 @@ describe('Challenges App ↔ Backend', () => {
     expect(await backend.database.db.select().from(challenge)).toEqual([]);
     await annasPhone.sync();
     expect(annasPhone.challenges()).toMatchObject({ type: 'frei' });
+  });
+});
+
+// Nachweis für #211 auf zwei Geräten: der eigene Stand lokal sofort wirksam, Ende und Erfolg über den Sync,
+// Löschmarkierungen der Teilzeilen auf echtem SQLite und der Verlauf.
+describe('Laufende Challenge App ↔ Backend (#211)', { timeout: 60_000 }, () => {
+  /** Philipps „Gut getrunken“, von Anna angenommen; beide Geräte auf dem Stand. */
+  async function running(world: Awaited<ReturnType<typeof couple>>) {
+    world.philippsPhone.game.proposeChallenge('gut_getrunken');
+    await world.philippsPhone.sync();
+    await world.annasPhone.sync();
+    const { challengeId } = proposalOn(world.annasPhone);
+    world.annasPhone.game.acceptChallenge(challengeId);
+    await world.annasPhone.sync();
+    await world.philippsPhone.sync();
+    return challengeId;
+  }
+
+  /** Server und Gerät kennen dieselben drei Tagesziele des Tags, das erste davon ein Wasserziel. */
+  async function waterGoal(world: Awaited<ReturnType<typeof couple>>, phone: GamePhone, personId: string, localDate: string) {
+    phone.materialize(await insertDailyGoals(world.backend, personId, localDate, { bausteine: ['wasserziel', 'gewogen', 'sporteinheit'] }));
+  }
+
+  it('der eigene Stand ist lokal sofort wirksam, auch offline; den Stand des Partners sieht niemand', async () => {
+    const world = await couple();
+    const { philipp, philippsPhone, annasPhone } = world;
+    const challengeId = await running(world);
+    expect(philippsPhone.challenges()).toMatchObject({ type: 'aktiv', challengeId, proposedBySelf: true, ownCount: 0, ownRequired: 6, stage: 'gestartet', over: false });
+
+    await waterGoal(world, philippsPhone, philipp.personId, '2026-10-14');
+    philippsPhone.offline();
+    philippsPhone.drink(philipp.personId, '2026-10-14');
+
+    // Ohne Netz: Philipps Stand ist sofort 1 von 6, auf „Wir“ ebenso.
+    expect(philippsPhone.challenges()).toMatchObject({ type: 'aktiv', ownCount: 1, ownRequired: 6, stage: 'gestartet' });
+    await settled();
+    expect(challengeCards(philippsPhone)).toEqual([
+      {
+        type: 'challenge',
+        id: challengeId,
+        dataAsOf: worldStart.instant,
+        action: { actionId: 'wir.open_challenge', target: { type: 'challenge.detail', challengeId } },
+        challengeId,
+        templateKey: 'gut_getrunken',
+        status: 'aktiv',
+        proposedBySelf: true,
+        ownCount: 1,
+        ownRequired: 6,
+        stage: 'gestartet',
+        endsAt: '2026-10-21T12:00:00.000Z',
+      },
+    ]);
+
+    philippsPhone.online();
+    await philippsPhone.sync();
+    await annasPhone.sync();
+    await settled();
+    // Anna sieht ihren eigenen Stand und die gemeinsame Stufe, nie Philipps Zahl.
+    expect(annasPhone.challenges()).toMatchObject({ type: 'aktiv', proposedBySelf: false, ownCount: 0, ownRequired: 6, stage: 'gestartet' });
+    expect(challengeCards(annasPhone)).toEqual([expect.objectContaining({ status: 'aktiv', proposedBySelf: false, ownCount: 0, ownRequired: 6 })]);
+  });
+
+  it('„Challenge beenden“ ist offline vorgemerkt; mit dem Sync ist sie beendet, die Teilzeile leer und das Ergebnis im Verlauf', async () => {
+    const world = await couple();
+    const { philippsPhone, annasPhone } = world;
+    const challengeId = await running(world);
+
+    annasPhone.offline();
+    expect(annasPhone.game.endChallenge(challengeId)).toBe('vorgemerkt');
+    expect(annasPhone.challenges()).toMatchObject({ type: 'aktiv', ending: true });
+    expect(annasPhone.game.endChallenge(challengeId)).toBe('nicht_moeglich');
+    await settled();
+    expect(challengeCards(annasPhone)).toEqual([]);
+
+    annasPhone.online();
+    await annasPhone.sync();
+    await philippsPhone.sync();
+    for (const phone of [annasPhone, philippsPhone]) {
+      expect(phone.challenges()).toMatchObject({ type: 'frei' });
+      expect(phone.history()).toEqual([
+        {
+          challengeId,
+          templateKey: 'gut_getrunken',
+          startedAt: worldStart.instant,
+          endsAt: '2026-10-21T12:00:00.000Z',
+          endedAt: worldStart.instant,
+          outcome: 'beendet',
+          stage: 'gestartet',
+          decoKey: null,
+        },
+      ]);
+      // Die Löschmarkierung leert den festgeschriebenen Anteil auch lokal.
+      expect(phone.database.read((tx) => sqliteOf(tx).select().from(challengeRequirement).all())).toEqual([
+        expect.objectContaining({ challengeId, requiredCount: null, deletedAt: worldStart.instant }),
+      ]);
+    }
+  });
+
+  it('Tracer Bullet: Beide erfüllen ihr Wasserziel; mit Annas Push ist „Gut getrunken“ geschafft, und beide finden die Deko im Lager', async () => {
+    const world = await couple();
+    const { clock, plans, philipp, anna, philippsPhone, annasPhone } = world;
+    // Wasserziel nur am Donnerstag: Jede Person braucht ein erfülltes Wasserziel.
+    plans.set(philipp.personId, onlyThursday);
+    plans.set(anna.personId, onlyThursday);
+    const challengeId = await running(world);
+    for (const phone of [philippsPhone, annasPhone]) expect(phone.challenges()).toMatchObject({ ownRequired: 1 });
+
+    // Donnerstag, 15.10., 12:00 UTC auf Server und Geräten.
+    for (const each of [clock, philippsPhone.clock, annasPhone.clock]) each.advanceBy(24 * hour);
+    await waterGoal(world, philippsPhone, philipp.personId, '2026-10-15');
+    await waterGoal(world, annasPhone, anna.personId, '2026-10-15');
+    philippsPhone.drink(philipp.personId, '2026-10-15');
+    await philippsPhone.sync();
+    await annasPhone.sync();
+    expect(annasPhone.challenges()).toMatchObject({ type: 'aktiv', ownCount: 0, stage: 'gut_unterwegs' });
+
+    annasPhone.drink(anna.personId, '2026-10-15');
+    await annasPhone.sync();
+    await philippsPhone.sync();
+    for (const phone of [philippsPhone, annasPhone]) {
+      expect(phone.challenges()).toMatchObject({ type: 'frei' });
+      expect(phone.history()).toEqual([
+        expect.objectContaining({ challengeId, outcome: 'geschafft', stage: 'geschafft', decoKey: 'trinkbrunnen', endedAt: '2026-10-15T12:00:00.000Z' }),
+      ]);
+      const deko = phone.database.read((tx) => sqliteOf(tx).select().from(islandObject).all()).filter((row) => row.origin === 'challenge');
+      expect(deko.map(({ ownerPersonId, catalogKey, fieldId }) => ({ ownerPersonId, catalogKey, fieldId })).sort((a, b) => a.ownerPersonId.localeCompare(b.ownerPersonId))).toEqual(
+        [philipp.personId, anna.personId].sort().map((ownerPersonId) => ({ ownerPersonId, catalogKey: 'trinkbrunnen', fieldId: null })),
+      );
+    }
   });
 });

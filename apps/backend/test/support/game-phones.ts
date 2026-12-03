@@ -4,14 +4,15 @@ import { eq } from 'drizzle-orm';
 import { afterEach, expect } from 'vitest';
 
 import { createTestClock } from '@abnehm/clock/testing';
-import { EntityId } from '@abnehm/contracts/base';
+import { EntityId, LocalDate } from '@abnehm/contracts/base';
 import type { ContributionState } from '@abnehm/contracts/contribution';
 import { MomoCharacterState } from '@abnehm/contracts/today';
 import type { PlanReader } from '@abnehm/contracts/ports';
 import { WirContributionsState, type WirContribution } from '@abnehm/contracts/wir';
 
-import { dailyGoalCompletionEntity } from '../../../mobile/src/daily-goals/index.ts';
+import { createDailyGoalPersistence, createDailyGoalRegistry, dailyGoalCommands, dailyGoalCompletionEntity } from '../../../mobile/src/daily-goals/index.ts';
 import { insertDailyGoalForTest } from '../../../mobile/src/daily-goals/testing/persisted.ts';
+import { createTestFactsStore, testBausteinEvaluators, testCheckInEvaluators } from '../../../mobile/src/daily-goals/testing/test-evaluators.ts';
 import { energyBookingEntity } from '../../../mobile/src/energy/index.ts';
 import { challengeLocalCommands, challengeSyncEntities } from '../../../mobile/src/island/challenges.ts';
 import { islandEventCommands } from '../../../mobile/src/island/island-events.ts';
@@ -21,7 +22,7 @@ import { islandObjectCommands } from '../../../mobile/src/island/object-commands
 import { createGameService, type GameService } from '../../../mobile/src/island/game-service.ts';
 import { islandSyncEntities } from '../../../mobile/src/island/island-entities.ts';
 import type { IslandStage } from '../../../mobile/src/island/role-choice.ts';
-import type { ChallengeStage } from '../../../mobile/src/island/challenges.ts';
+import type { ChallengeResult, ChallengeStage } from '../../../mobile/src/island/challenges.ts';
 import { sharedActionCommands } from '../../../mobile/src/island/shared-action-commands.ts';
 import { quietGameDependencies } from '../../../mobile/src/island/testing/quiet-game.ts';
 import { createLocalDatabases } from '../../../mobile/src/local-db/local-databases.ts';
@@ -96,9 +97,21 @@ export async function gamePhone(backend: TestBackend, accountId: string, device:
     }),
     clock,
     installationId: newId(),
-    commands: createLocalCommandRegistry({ database, writer, commands: [...foundationLocalCommands, ...sharedActionCommands, ...challengeLocalCommands, ...islandObjectCommands, ...communityProjectCommands, ...islandEventCommands, ...momoWardrobeCommands] }),
+    commands: createLocalCommandRegistry({
+      database,
+      writer,
+      commands: [...foundationLocalCommands, ...dailyGoalCommands, ...sharedActionCommands, ...challengeLocalCommands, ...islandObjectCommands, ...communityProjectCommands, ...islandEventCommands, ...momoWardrobeCommands],
+    }),
   });
   const game: GameService = createGameService({ database, writer, clock, newId, ...quietGameDependencies, planReader });
+  // Persistenzdienst (#105) mit den Test-Evaluatoren aus #104: Eine Eingabe auf dem Gerät erfüllt ein Tagesziel lokal (#211).
+  const facts = createTestFactsStore();
+  const persistence = createDailyGoalPersistence({
+    registry: createDailyGoalRegistry({ bausteine: Object.values(testBausteinEvaluators(facts.read)), checkIns: Object.values(testCheckInEvaluators(facts.read)) }),
+    clock,
+    writer,
+    dispatcher: { deliver: async () => {} },
+  });
   const latest = <T,>(subscribe: (listener: (value: T) => void) => () => void) => {
     let value: T | undefined;
     cleanups.push(subscribe((next) => (value = next)));
@@ -110,6 +123,7 @@ export async function gamePhone(backend: TestBackend, accountId: string, device:
     clock,
     stage: latest<IslandStage>((listener) => game.observeStage(listener)),
     challenges: latest<ChallengeStage>((listener) => game.observeChallenges(listener)),
+    history: latest<readonly ChallengeResult[]>((listener) => game.observeChallengeHistory(listener)),
     character: latest<TodayState<'momo.character'>>((listener) => game.momoCharacter.subscribe((state) => listener(MomoCharacterState.parse(state)))),
     wir: latest<ContributionState<WirContribution[]>>((listener) => game.wirContributions.subscribe((state) => listener(WirContributionsState.parse(state)))),
     offline: () => (online = false),
@@ -121,6 +135,14 @@ export async function gamePhone(backend: TestBackend, accountId: string, device:
     materialize(goals: readonly ServerDailyGoal[]) {
       const dayEnd = (localDate: string) => new Date(Date.parse(`${localDate}T00:00:00.000Z`) + 22 * 3_600_000);
       database.transaction((tx) => goals.forEach((goal) => insertDailyGoalForTest(tx, goal.id, snapshotOf(goal, dayEnd(goal.localDate)))));
+    },
+    /**
+     * Die Person trinkt an einem Tag genug: Das Gerät wertet den Tag aus und erfüllt ein materialisiertes
+     * Wasserziel lokal, samt Gutschrift in der Outbox, wie nach einer Eingabe auf „Heute“.
+     */
+    drink(personId: string, localDate: string) {
+      facts.set(EntityId.parse(personId), LocalDate.parse(localDate), { countedMl: 5_000 });
+      database.transaction((tx) => persistence.reevaluateDailyGoals(tx, EntityId.parse(personId), [LocalDate.parse(localDate)], 'eingabe'));
     },
     /** Der nächste Push erreicht den Server, seine Antwort aber nicht das Gerät. */
     dropNextPushResponse: () => (dropNextPushResponse = true),

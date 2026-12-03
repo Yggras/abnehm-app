@@ -18,12 +18,15 @@ import type { TodaySource, TodayState } from '../shell/today-registry';
 import type { SyncWriter } from '../sync';
 import { buildObject, type BuildOutcome } from './build-object';
 import {
+  activeChallengeContributionOf,
   challengeCommands,
   challengeContributionOf,
   confirmedOpenProposal,
   ownChallengeShare,
+  readChallengeHistory,
   readChallengeStage,
   type ChallengeOutcome,
+  type ChallengeResult,
   type ChallengeStage,
 } from './challenges';
 import { contributeToProject, type ContributeOutcome } from './community-project';
@@ -125,6 +128,13 @@ export type GameService = Readonly<{
   declineChallenge(challengeId: EntityId): ChallengeOutcome;
   /** Zieht den eigenen, vom Server bestätigten Challenge-Vorschlag neutral zurück. */
   withdrawChallenge(challengeId: EntityId): ChallengeOutcome;
+  /** Beendet die laufende Challenge neutral; offline nur vorgemerkt, beendet ist sie mit dem nächsten Sync (#211). */
+  endChallenge(challengeId: EntityId): ChallengeOutcome;
+  /**
+   * Meldet die beendeten Challenges der aktiven Kopplung mit Ergebnis und Stufe, die jüngste zuerst, und jede
+   * Änderung nach einem Commit (#211); liefert die Abmeldung.
+   */
+  observeChallengeHistory(listener: (history: readonly ChallengeResult[]) => void): () => void;
   /** Beitrag `momo.character` für „Heute“. */
   momoCharacter: TodaySource<'momo.character'>;
   /** Beiträge von Spezifikation 4 für „Wir“. */
@@ -172,6 +182,12 @@ export function createGameService({ database, writer, clock, newId, haptics, ref
       ({ island, challenge }) => {
         const run = ++latest;
         const islandState = wirContributionsOf(island);
+        // Die laufende Challenge mit eigenem Stand und gemeinsamer Stufe (#211).
+        const running = challenge.type === 'aktiv' ? activeChallengeContributionOf(challenge) : null;
+        if (islandState.type === 'ready' && running !== null) {
+          emit({ type: 'ready', data: [running, ...islandState.data] });
+          return;
+        }
         const proposal = challenge.type === 'vorschlag' ? confirmedOpenProposal(challenge.proposal) : null;
         if (islandState.type !== 'ready' || challenge.type !== 'vorschlag' || proposal === null) {
           emit(islandState);
@@ -247,6 +263,8 @@ export function createGameService({ database, writer, clock, newId, haptics, ref
     acceptChallenge: (challengeId) => database.transaction((tx) => challenges.accept(tx, clock.read(), challengeId)),
     declineChallenge: (challengeId) => database.transaction((tx) => challenges.decline(tx, clock.read(), challengeId)),
     withdrawChallenge: (challengeId) => database.transaction((tx) => challenges.withdraw(tx, clock.read(), challengeId)),
+    endChallenge: (challengeId) => database.transaction((tx) => challenges.end(tx, clock.read(), challengeId)),
+    observeChallengeHistory: (listener) => database.observe((tx) => readChallengeHistory(tx), distinct(listener)),
     momoCharacter: { subscribe: (listener) => mood.observe(database, 'heute', (stage) => listener(momoCharacterOf(stage))) },
     wirContributions: { subscribe: observeWir },
   };
