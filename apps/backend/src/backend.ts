@@ -35,6 +35,7 @@ import { createPushDelivery } from './notifications/push-delivery.ts';
 import { notificationSettingEntity } from './notifications/notification-setting-entity.ts';
 import { createPushInstallations } from './notifications/push-installations.ts';
 import { ownFoodEntity } from './nutrition/own-food-entity.ts';
+import { nutritionPartnerSummaryProjector } from './nutrition/partner-summary.ts';
 import { createPhotoDrafts } from './nutrition/photo-drafts.ts';
 import { createPhotoStorage } from './nutrition/photo-storage.ts';
 import { partnerProjectionEntities } from './partner-projections/entities.ts';
@@ -45,6 +46,7 @@ import { sharingSyncEntities } from './partner-projections/sharing-entities.ts';
 import { personTimeZoneCommand } from './person/time-zone.ts';
 import { acceptBudgetSuggestionCommand } from './plan/accept-budget-suggestion.ts';
 import { budgetSuggestionEntity } from './plan/budget-suggestion-entity.ts';
+import { dailyGoalEntity, materializeDailyGoalsCommand } from './plan/daily-goals.ts';
 import { createGoalVersionCommand, goalVersionEntity } from './plan/goal-versions.ts';
 import { postgresPlanReader } from './plan/plan-reader.ts';
 import { createWeeklyPlanVersionCommand, weeklyPlanVersionEntity } from './plan/weekly-plan-versions.ts';
@@ -76,7 +78,7 @@ export function createBackend({
   mealVisionAnalyzer,
   expoPush,
   planReader = postgresPlanReader,
-  partnerSummaryProjectors = Object.values(trackerPartnerSummaryProjectors({ planReader })),
+  partnerSummaryProjectors = [nutritionPartnerSummaryProjector(), ...Object.values(trackerPartnerSummaryProjectors({ planReader }))],
 }: {
   database: Database;
   authSettings: AuthSettings;
@@ -152,11 +154,16 @@ export function createBackend({
   sync.registerCommand(createGoalVersionCommand);
   sync.registerCommand(createWeeklyPlanVersionCommand);
   sync.registerCommand(acceptBudgetSuggestionCommand);
+  // Tagesziele (#133): nur über `materializeDailyGoals`, je Person und Tag genau drei, unveränderlich.
+  sync.registerEntity(dailyGoalEntity);
+  sync.registerCommand(materializeDailyGoalsCommand);
   sync.registerEntity(dailyGoalCompletionEntity);
   sync.registerEntity(energyBookingEntity);
   for (const command of dailyGoalCommands) sync.registerCommand(command);
   // Ernährung (Spezifikation 2): Einträge, eigene Lebensmittel, Lebensmittelfavoriten, Fotoentwürfe und Mahlzeitenfotos samt Fotoablage.
-  const nutritionEntries = nutritionEntryEntity({ clock });
+  // Jede Annahme eines Eintrags invalidiert die Zusammenfassung `ernaehrung` (#167), auch über `confirmPhotoDraft`,
+  // das seine Einträge über diese Entität schreibt.
+  const nutritionEntries = invalidatingPartnerSummaries('ernaehrung', nutritionEntryEntity({ clock }));
   sync.registerEntity(nutritionEntries);
   sync.registerEntity(ownFoodEntity);
   sync.registerEntity(foodFavoriteEntity);
@@ -171,8 +178,8 @@ export function createBackend({
   sync.registerEntity(invalidatingPartnerSummaries('wasser', waterEntryEntity));
   sync.registerEntity(invalidatingPartnerSummaries('gewicht', weightEntryEntity));
   sync.registerEntity(invalidatingPartnerSummaries('sport', sportEntryEntity));
-  // Partner-Projektionen: Die Bereiche melden ihre Projectors an `partnerProjections` an, Spezifikation 3
-  // die für Wasser, Sport und Gewicht (#181).
+  // Partner-Projektionen: Die Bereiche melden ihre Projectors an `partnerProjections` an, Spezifikation 2
+  // den für Ernährung (#167), Spezifikation 3 die für Wasser, Sport und Gewicht (#181).
   const partnerProjections = createPartnerProjections({ clock });
   for (const projector of partnerSummaryProjectors) partnerProjections.registerProjector(projector);
   for (const entity of [...partnerProjectionEntities, ...sharingSyncEntities({ clock, securityLog })]) sync.registerEntity(entity);

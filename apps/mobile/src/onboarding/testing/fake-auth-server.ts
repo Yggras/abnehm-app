@@ -20,6 +20,11 @@ export type FakeAuthServer = {
   person(accountId: string): BootstrapPersonResult | null;
   /** `false`: Der Bootstrap antwortet mit `503`, etwa bei einem Serverausfall direkt nach der Kontoanlage. */
   setBootstrapAvailable(available: boolean): void;
+  /**
+   * Widerruft alle Sitzungen des Kontos, wie eine Passwortänderung auf einem anderen Gerät oder der
+   * Admin-Reset. Der nächste Aufruf mit einer davon erhält `401`.
+   */
+  revokeSessions(accountId: string): void;
   /** Die empfangenen Aufrufe als `METHODE /pfad`. */
   calls(): string[];
 };
@@ -109,6 +114,9 @@ export function createFakeAuthServer(): FakeAuthServer {
     person: (accountId) => persons.get(accountId) ?? null,
     setBootstrapAvailable(available) {
       bootstrapAvailable = available;
+    },
+    revokeSessions(accountId) {
+      for (const [token, owner] of sessions) if (owner === accountId) sessions.delete(token);
     },
     calls: () => [...received],
   };

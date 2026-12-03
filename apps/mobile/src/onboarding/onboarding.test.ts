@@ -101,12 +101,106 @@ describe('Anmelden', () => {
     expect(device.outbox()).toHaveLength(1);
   });
 
+  it('außerhalb des Onboardings ohne Bestätigung: Eine Person ohne Bestätigung bleibt ohne', async () => {
+    await device.addAccount(anna);
+
+    expect(await device.onboarding.signIn({ email: anna.email, password: anna.password })).toEqual({ type: 'signed_in', accountId: expect.any(String) });
+    expect(await device.onboarding.setUpAccount()).toEqual({ type: 'eingerichtet' });
+
+    expect(device.ownPerson()?.disclaimerAcceptedAt).toBeNull();
+    expect(device.onboarding.progress()).toEqual({ type: 'bereit', disclaimerAccepted: false });
+    expect(device.outbox()).toEqual([]);
+  });
+
   it('meldet eine falsche Anmeldung, ohne die Datenbank eines Kontos zu öffnen', async () => {
     await device.addAccount(anna);
 
     expect(await device.onboarding.signIn({ email: anna.email, password: 'falsch-falsch-falsch', disclaimerAcceptedAt: acceptedAt })).toEqual({
       type: 'invalid_credentials',
     });
+    expect(device.ownPerson()).toBeUndefined();
+  });
+});
+
+describe('Ob auf dem Gerät schon ein Konto angemeldet war', () => {
+  it('ein frisches Gerät kennt kein Konto, auch nicht nach einer gescheiterten Anmeldung', async () => {
+    await device.addAccount(anna);
+    expect(device.onboarding.knowsAccount()).toBe(false);
+
+    await device.onboarding.signIn({ email: anna.email, password: 'falsch-falsch-falsch' });
+
+    expect(device.onboarding.knowsAccount()).toBe(false);
+  });
+
+  it('nach dem Registrieren kennt das Gerät ein Konto, auch nach dem Abmelden', async () => {
+    await device.onboarding.register({ ...anna, disclaimerAcceptedAt: acceptedAt });
+    expect(device.onboarding.knowsAccount()).toBe(true);
+
+    await device.session.revocations.forgetSession();
+
+    expect(device.gate.get()).toBe('ohne_sitzung');
+    expect(device.onboarding.knowsAccount()).toBe(true);
+  });
+
+  it('jede Anmeldung zählt, auch eine ohne das Onboarding', async () => {
+    await device.addAccount(anna);
+
+    await device.session.auth.signIn(anna);
+
+    expect(device.onboarding.knowsAccount()).toBe(true);
+  });
+});
+
+describe('Erneute Anmeldung nach `401`', () => {
+  it('dasselbe Konto öffnet seine erhaltene Kontodatenbank wieder, samt Entwurf und ungesicherter Outbox', async () => {
+    await device.addAccount(anna);
+    await device.onboarding.signIn({ ...anna, disclaimerAcceptedAt: acceptedAt });
+    await device.onboarding.setUpAccount();
+    device.onboarding.updateDraft({ heightCm: 170 });
+    const accountId = device.ownPerson()?.accountId;
+
+    await device.revokeSession();
+    expect(device.gate.get()).toBe('gesperrt');
+    expect(device.ownPerson()).toBeUndefined();
+
+    expect(await device.onboarding.signIn({ email: anna.email, password: anna.password })).toEqual({ type: 'signed_in', accountId });
+
+    expect(device.gate.get()).toBe('onboarding');
+    expect(device.onboarding.readDraft()).toEqual(expect.objectContaining({ heightCm: 170 }));
+    expect(device.outbox()).toEqual([expect.objectContaining({ entityType: 'person', payload: expect.objectContaining({ disclaimerAcceptedAt: acceptedAt }) })]);
+  });
+
+  it('ein anderes Konto bekommt eine eigene Kontodatenbank ohne die Daten des vorigen', async () => {
+    const bernd = { email: 'bernd@example.test', password: 'bernd-insel-testpasswort', displayName: DisplayName.parse('Bernd') };
+    await device.addAccount(anna);
+    await device.addAccount(bernd);
+    await device.onboarding.signIn({ ...anna, disclaimerAcceptedAt: acceptedAt });
+    await device.onboarding.setUpAccount();
+    device.onboarding.updateDraft({ heightCm: 170 });
+    await device.revokeSession();
+
+    await device.onboarding.signIn({ email: bernd.email, password: bernd.password });
+    expect(device.gate.get()).toBe('bootstrap_ausstehend');
+    expect(device.ownPerson()).toBeUndefined();
+    expect(device.outbox()).toEqual([]);
+    expect(await device.onboarding.setUpAccount()).toEqual({ type: 'eingerichtet' });
+
+    expect(device.ownPerson()).toEqual(expect.objectContaining({ displayName: 'Bernd', disclaimerAcceptedAt: null }));
+    expect(device.onboarding.readDraft()).toEqual({});
+  });
+
+  it('ein anderes Konto übernimmt nie den Anzeigenamen aus einer offenen Registrierung des vorigen', async () => {
+    const bernd = { email: 'bernd@example.test', password: 'bernd-insel-testpasswort' };
+    device.server.addAccount(bernd);
+    device.server.setBootstrapAvailable(false);
+    expect(await device.onboarding.register({ ...anna, disclaimerAcceptedAt: acceptedAt })).toEqual({ type: 'person_pending', accountId: expect.any(String) });
+    device.server.setBootstrapAvailable(true);
+    await device.revokeSession();
+
+    await device.onboarding.signIn(bernd);
+
+    // Bernd hat noch keine Person: Die Einrichtung fragt nach dem Namen, statt Annas zu nehmen.
+    expect(await device.onboarding.setUpAccount()).toEqual({ type: 'name_fehlt' });
     expect(device.ownPerson()).toBeUndefined();
   });
 });

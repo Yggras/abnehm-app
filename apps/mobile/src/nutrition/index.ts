@@ -1,6 +1,6 @@
 // App-Modul „Ernährung“ (Spezifikation 2, Abschnitt 1): die lokale Lebensmittelsuche (#154), die
 // Befehle „Eintrag hinzufügen“ und „Rückgängig“ sowie die Abfragen Tagesprotokoll und Vorbelegung
-// (#155), die Fotomahlzeit (#162), die eigenen Lebensmittel samt Suchindex (#157), Lebensmittelfavoriten
+// (#155), die Fotomahlzeit (#162) samt KI-Fotoanalyse (#163), die eigenen Lebensmittel samt Suchindex (#157), Lebensmittelfavoriten
 // und „Zuletzt verwendet“ (#158), die Barcode-Auflösung samt OFF-Cache (#160) sowie die Beiträge
 // zu Tagesziel-Registry und Tages-Check-in und der Lese-Port `IntakeReader` (#166). Bildschirme sprechen
 // nur mit dieser Schnittstelle, nie direkt mit Drizzle, SQLite oder Netzwerk. Kein anderer Bereich liest
@@ -21,6 +21,7 @@ export { nutritionEntryEntity } from './entry-entity';
 export type { FoodSearch, FoodSearchHit, FoodSearchResult, SearchMark } from './food-search';
 export { mealPhotoEntity, confirmPhotoDraftCommand, type MealPhotoDetail, type PhotoDraftConfirmation, type PhotoMealComponent } from './meal-photos';
 export { createHttpMealPhotoImages, type MealPhotoImage, type MealPhotoImages } from './photo-images';
+export { createHttpPhotoAnalysis, type CapturedPhoto, type MealPhotoAnalysis, type PhotoAnalysisOutcome, type PhotoFiles } from './photo-analysis';
 export { ownFoodEntity } from './own-food-entity';
 export { rebuildOwnFoodIndex, type OwnFoodChoice } from './own-food-repository';
 export type { OwnFoodBase } from './own-foods';

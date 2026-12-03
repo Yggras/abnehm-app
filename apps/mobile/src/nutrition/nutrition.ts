@@ -28,6 +28,7 @@ import { favoriteFoods, isFoodFavorite, markFoodFavorite, refreshFoodFavorites, 
 import type { FoodProductSource } from './food-product-source';
 import { createFoodSearch, type FoodSearch } from './food-search';
 import { confirmPhotoDraft, deletePhoto, readMealPhotoDetail, setPhotoSharing, type MealPhotoDetail, type PhotoDraftConfirmation } from './meal-photos';
+import type { CapturedPhoto, MealPhotoAnalysis, PhotoAnalysisOutcome } from './photo-analysis';
 import type { MealPhotoImage, MealPhotoImages } from './photo-images';
 import { overlaidOrigins, searchOwnFoods, type OwnFoodChoice } from './own-food-repository';
 import { searchCachedProducts } from './off-cache-repository';
@@ -56,6 +57,11 @@ export type NutritionDependencies = Readonly<{
    * Development-Artefakten umschaltbar auf den Fake.
    */
   foodProducts: FoodProductSource;
+  /**
+   * Naht der KI-Fotoanalyse (Spezifikation 2, Abschnitt 8; #163): verkleinern, hochladen, lokal löschen und
+   * „Verwerfen“ über den Server (`createHttpPhotoAnalysis`); Bildschirmtests geben einen Fake.
+   */
+  photoAnalysis: MealPhotoAnalysis;
 }>;
 
 
@@ -74,6 +80,14 @@ export type Nutrition = Readonly<{
    * inkonsistenten Mahlzeit, ohne etwas zu schreiben.
    */
   confirmPhotoDraft(input: PhotoDraftConfirmation): NutritionEntryAddedValues;
+  /**
+   * „Foto aufnehmen“ (Spezifikation 2, Abschnitt 8): verkleinert das Kamerafoto auf eine lange Kante von 1.280 px
+   * (JPEG, `compress` 0,8), lädt es zur Analyse hoch und löscht danach beide lokalen Dateien. Ein flüchtiger
+   * Online-Ablauf mit 60 s Zeitüberschreitung; nichts davon landet in SQLite.
+   */
+  analyzePhoto(photo: CapturedPhoto): Promise<PhotoAnalysisOutcome>;
+  /** „Verwerfen“ im Fotoentwurf: Der Server löscht den Entwurf samt Bild (Best Effort); es bleibt kein Eintrag. */
+  discardPhotoDraft(draftId: EntityId): Promise<void>;
   /**
    * Ändert Menge, Einheit und Mahlzeit eines Eintrags in einer eigenen lokalen Transaktion; die Summen
    * entstehen aus demselben Snapshot neu, der Tag bleibt. Das Ergebnis enthält Meldung und Undo-Token.
@@ -207,6 +221,8 @@ export function createNutrition(dependencies: NutritionDependencies): Nutrition 
     updateEntry: (entryId, change) => outcome(database.transaction((tx) => updateEntry(tx, dependencies, entryId, change))),
     deleteEntry: (entryId) => outcome(database.transaction((tx) => deleteEntry(tx, dependencies, entryId))),
     confirmPhotoDraft: (input) => database.transaction((tx) => confirmPhotoDraft(tx, dependencies, input)),
+    analyzePhoto: (photo) => dependencies.photoAnalysis.analyze(photo),
+    discardPhotoDraft: (draftId) => dependencies.photoAnalysis.discard(draftId),
     undo: (undoToken) => tokens.undo(undoToken),
     expire: (undoToken) => tokens.expire(undoToken),
     observeDayLog: (localDate, listener) => database.observe((tx) => readDayLog(tx, localDate), listener),

@@ -1,18 +1,16 @@
 import { randomUUID } from 'node:crypto';
 
-import { and, eq, isNull } from 'drizzle-orm';
-
 import { EntityId, LocalDate, type MealKey } from '@abnehm/contracts/base';
 import { EffectivePlan, type PlanReader } from '@abnehm/contracts/ports';
 
 import type { DbExecutor } from '../../src/database.ts';
 import { nutritionEntry, sportEntry, waterEntry, weightEntry } from '../../src/db/schema/index.ts';
-import type { PartnerSummaryProjector, ReaderPort } from '../../src/partner-projections/projector.ts';
+import type { ReaderPort } from '../../src/partner-projections/projector.ts';
 import type { ConformanceRecorders } from './partner-projector-conformance.ts';
 
-// Testgerüst für den Projektionsmechanismus (#106) und das Konformitäts-Testkit: der `PlanReader`-Fake,
-// Schreiber für die Bereichsdaten und ein Test-Projector für Ernährung, bis Spezifikation 2 den echten
-// liefert. Wasser, Sport und Gewicht haben seit #181 ihre echten Projectors.
+// Testgerüst für den Projektionsmechanismus (#106) und das Konformitäts-Testkit: der `PlanReader`-Fake und
+// Schreiber für die Bereichsdaten. Alle vier Bereiche haben ihre echten Projectors, Wasser, Sport und
+// Gewicht seit #181, Ernährung seit #167.
 
 const now = new Date('2026-10-14T12:00:00.000Z');
 const stamps = { createdAt: now, updatedAt: now, serverVersion: 1n };
@@ -55,19 +53,6 @@ export function testPlans() {
       versions.set(personId, [...(versions.get(personId) ?? []).filter((version) => version.validFrom !== plan.validFrom), plan]);
     },
     planReader: (() => reader) satisfies ReaderPort<PlanReader>,
-  };
-}
-
-export function testNutritionProjector(): PartnerSummaryProjector<'ernaehrung'> {
-  return {
-    area: 'ernaehrung',
-    async project(tx, { ownerPersonId, period }) {
-      const rows = await tx
-        .selectDistinct({ meal: nutritionEntry.meal })
-        .from(nutritionEntry)
-        .where(and(eq(nutritionEntry.personId, ownerPersonId), eq(nutritionEntry.localDate, period.localDate), isNull(nutritionEntry.deletedAt)));
-      return { recordedMealCategories: rows.length };
-    },
   };
 }
 

@@ -1,7 +1,7 @@
 /// <reference types="expo-router/build/ts-declarations/expect" />
 import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, sep } from 'node:path';
 
 import { act, screen, userEvent, waitFor, within } from '@testing-library/react-native';
 import { router } from 'expo-router';
@@ -334,6 +334,15 @@ describe('„Fotos von heute“ nur im Arbeitsspeicher', () => {
     const manifest = JSON.parse(readFileSync(join(__dirname, '../../package.json'), 'utf8')) as Record<string, Record<string, string> | undefined>;
     const dependencies = Object.keys({ ...manifest.dependencies, ...manifest.devDependencies });
 
-    expect(dependencies.filter((name) => /persist|async-storage|expo-image$|fast-image|expo-file-system/.test(name))).toEqual([]);
+    expect(dependencies.filter((name) => /persist|async-storage|expo-image$|fast-image/.test(name))).toEqual([]);
+  });
+
+  it('Dateien schreibt nur die KI-Fotoerfassung: das eigene Kamerafoto verkleinern und löschen (#163), nie ein Partnerfoto', () => {
+    // Seit #163 ist expo-file-system eine Abhängigkeit; die Lint-Regel `abnehm/bibliotheksgrenzen` erlaubt es nur dort.
+    const sources = (readdirSync(join(__dirname, '..'), { recursive: true }) as string[])
+      .filter((file) => /\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file))
+      .filter((file) => /from 'expo-file-system/.test(readFileSync(join(__dirname, '..', file), 'utf8')));
+
+    expect(sources.map((file) => file.split(sep).join('/')).toSorted()).toEqual(['nutrition/device-photo-files.ts', 'test-capabilities/test-photo.ts']);
   });
 });

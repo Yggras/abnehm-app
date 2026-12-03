@@ -1,17 +1,19 @@
-import { and, asc, eq, gte, inArray, isNotNull, lte } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, isNotNull, lte, ne, or } from 'drizzle-orm';
 
-import { Instant, LocalDate, type EntityId } from '@abnehm/contracts/base';
-import type { MaterializeDailyGoals } from '@abnehm/contracts/plan';
+import { EntityId, Instant, LocalDate, type ServerVersion } from '@abnehm/contracts/base';
+import type { DailyGoalRecord, MaterializeDailyGoals } from '@abnehm/contracts/plan';
 
+import { removeUnconfirmedDayCredits } from '../daily-goals';
 import type { ReadContext, TransactionContext } from '../local-db';
 import { dailyGoal } from '../local-db/schema';
 import { sqliteOf } from '../local-db/sqlite';
 
-// Repository der materialisierten Tagesziele (Spezifikation 1, Abschnitt 5): Das Plan-Modul legt sie an
-// und entfernt sie nur, wenn der Server ihre Materialisierung nie bestätigt hat. Ausgewertet werden sie
-// vom Persistenzdienst des Fundaments, der die Tabelle selbst liest.
+// Repository der materialisierten Tagesziele (Spezifikation 1, Abschnitt 5): Das Plan-Modul legt sie an,
+// übernimmt die kanonische Fassung des Servers (#133) und entfernt sie nur, wenn der Server ihre
+// Materialisierung nie bestätigt hat. Ausgewertet werden sie vom Persistenzdienst des Fundaments, der die
+// Tabelle selbst liest.
 
-/** Sync-Typ der Tagesziele in `affectedRefs`; den Sync-Adapter für kanonische Tagesziele liefert #133. */
+/** Sync-Typ der Tagesziele, in `affectedRefs` und für den Sync-Adapter `dailyGoalEntity`. */
 export const dailyGoalEntityType = 'daily_goal';
 
 /** Ein materialisierter Tag einer Person: lokaler Tag und festgeschriebenes Tagesende. */
@@ -73,6 +75,59 @@ export function insertDailyGoals(
       createdAt: stamps.createdAt,
     })))
     .run();
+}
+
+/**
+ * Übernimmt ein kanonisches Tagesziel des Servers (#133), etwa die zuerst angenommene Fassung eines
+ * anderen Geräts oder die vom Server korrigierte eigene. Die ID ist auf allen Geräten dieselbe, also
+ * ersetzt der Datensatz die lokale Zeile samt Snapshot und Tagesende; Erfüllungen desselben Bausteins
+ * bleiben gültig. Ein Tagesziel ist unveränderlich, eine erneute Übernahme ändert also nichts.
+ *
+ * Hatte das Gerät den Tag mit anderen Fassungen angelegt, kann ein Platz einen anderen Baustein tragen.
+ * Dann weichen die lokalen Zeilen, die dem kanonischen Tagesziel im Weg stehen (derselbe Platz oder
+ * derselbe Baustein), zusammen mit den nie bestätigten Erfüllungen, Gutschriften und dem Tagesbonus des
+ * Tags. Die übrigen kanonischen Tagesziele kommen in derselben Antwort; die Auswertung danach legt die
+ * Erfüllungen für die kanonische Fassung neu an.
+ */
+export function applyCanonicalDailyGoal(tx: TransactionContext, entityId: EntityId, record: DailyGoalRecord, serverVersion: ServerVersion): void {
+  if (record.id !== entityId) throw new Error('Tagesziel mit abweichender ID');
+  const { snapshot } = record;
+  const db = sqliteOf(tx);
+  const inTheWay = db
+    .select({ id: dailyGoal.id })
+    .from(dailyGoal)
+    .where(and(
+      eq(dailyGoal.personId, record.personId),
+      eq(dailyGoal.localDate, snapshot.localDate),
+      or(
+        and(eq(dailyGoal.id, entityId), ne(dailyGoal.baustein, snapshot.type)),
+        and(ne(dailyGoal.id, entityId), or(eq(dailyGoal.slot, snapshot.slot), eq(dailyGoal.baustein, snapshot.type))),
+      ),
+    ))
+    .all();
+  if (inTheWay.length > 0) {
+    removeUnconfirmedDayCredits(tx, record.personId, snapshot.localDate);
+    db.delete(dailyGoal).where(inArray(dailyGoal.id, inTheWay.map(({ id }) => id))).run();
+  }
+  const row = {
+    personId: record.personId,
+    localDate: snapshot.localDate,
+    timeZone: snapshot.timeZone,
+    utcOffsetMinutes: record.utcOffsetMinutes,
+    slot: snapshot.slot,
+    baustein: snapshot.type,
+    snapshot,
+    dayEndsAt: snapshot.dayEndsAt,
+    createdAt: record.createdAt,
+    serverVersion,
+  };
+  db.insert(dailyGoal).values({ ...row, id: entityId }).onConflictDoUpdate({ target: dailyGoal.id, set: row }).run();
+}
+
+/** Person und Tag eines lokalen Tagesziels; `undefined`, wenn es lokal fehlt. */
+export function dailyGoalDay(tx: ReadContext, id: EntityId): Readonly<{ personId: EntityId; localDate: LocalDate }> | undefined {
+  const row = sqliteOf(tx).select({ personId: dailyGoal.personId, localDate: dailyGoal.localDate }).from(dailyGoal).where(eq(dailyGoal.id, id)).get();
+  return row === undefined ? undefined : { personId: EntityId.parse(row.personId), localDate: LocalDate.parse(row.localDate) };
 }
 
 /**
