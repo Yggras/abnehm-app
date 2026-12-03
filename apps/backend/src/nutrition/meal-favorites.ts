@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray } from 'drizzle-orm';
 
-import { EntityId } from '@abnehm/contracts/base';
+import type { EntityId } from '@abnehm/contracts/base';
 import { MealFavoriteRecord, SaveMealFavorite, saveMealFavoriteKey, type MealFavoriteItem } from '@abnehm/contracts/nutrition';
 import type { CanonicalChange } from '@abnehm/contracts/sync';
 

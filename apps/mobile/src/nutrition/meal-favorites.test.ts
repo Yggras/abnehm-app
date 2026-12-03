@@ -291,7 +291,7 @@ describe('Mahlzeitenfavorit übernehmen', () => {
     const before = operations().length;
     reported.length = 0;
 
-    const outcome = nutrition.useMealFavorite(catalog, {
+    const outcome = nutrition.applyMealFavorite(catalog, {
       mealFavoriteId: id,
       localDate: yesterday,
       meal: 'abendessen',
@@ -311,7 +311,7 @@ describe('Mahlzeitenfavorit übernehmen', () => {
     const { nutrition, add, catalog, entries } = await setup();
     const id = saveNew(nutrition, [add(oats, 60), add(apple, 150)]);
 
-    const outcome = nutrition.useMealFavorite(catalog, {
+    const outcome = nutrition.applyMealFavorite(catalog, {
       mealFavoriteId: id, localDate: today, meal: 'fruehstueck',
       components: [{ position: 1, displayUnit: 'g', displayAmountMilli: 150_000 }, { position: 0, displayUnit: 'g', displayAmountMilli: 60_000 }],
     });
@@ -327,7 +327,7 @@ describe('Mahlzeitenfavorit übernehmen', () => {
     const id = saveNew(nutrition, [add(oats, 60)]);
     const before = operations().length;
     const use = (components: { position: number; displayUnit: 'g' | 'stueck'; displayAmountMilli: number }[], localDate = today) =>
-      () => nutrition.useMealFavorite(catalog, { mealFavoriteId: id, localDate, meal: 'fruehstueck', components });
+      () => nutrition.applyMealFavorite(catalog, { mealFavoriteId: id, localDate, meal: 'fruehstueck', components });
 
     expect(use([])).toThrow(InvalidNutritionInputError);
     expect(use([{ position: 1, displayUnit: 'g', displayAmountMilli: 60_000 }])).toThrow(InvalidNutritionInputError);
@@ -335,7 +335,7 @@ describe('Mahlzeitenfavorit übernehmen', () => {
     expect(use([{ position: 0, displayUnit: 'stueck', displayAmountMilli: 1_000 }])).toThrow(InvalidNutritionInputError);
     expect(use([{ position: 0, displayUnit: 'g', displayAmountMilli: 6_000_000 }])).toThrow(InvalidNutritionInputError);
     expect(use([{ position: 0, displayUnit: 'g', displayAmountMilli: 60_000 }], LocalDate.parse('2026-10-15'))).toThrow(InvalidNutritionInputError);
-    expect(() => nutrition.useMealFavorite(catalog, { mealFavoriteId: philipp, localDate: today, meal: 'fruehstueck', components: [{ position: 0, displayUnit: 'g', displayAmountMilli: 1_000 }] })).toThrow(InvalidNutritionInputError);
+    expect(() => nutrition.applyMealFavorite(catalog, { mealFavoriteId: philipp, localDate: today, meal: 'fruehstueck', components: [{ position: 0, displayUnit: 'g', displayAmountMilli: 1_000 }] })).toThrow(InvalidNutritionInputError);
 
     expect(operations()).toHaveLength(before);
   });
@@ -352,7 +352,7 @@ describe('Folgen und Rückfall je Bestandteil', () => {
     expect(favorite(id)).toMatchObject({ kcal: 400, components: [{ available: true, displayUnit: 'portion', displayAmountMilli: 1_000 }] });
     const before = operations().length;
 
-    nutrition.useMealFavorite(catalog, { mealFavoriteId: id, localDate: today, meal: 'snacks', components: [{ position: 0, displayUnit: 'portion', displayAmountMilli: 500 }] });
+    nutrition.applyMealFavorite(catalog, { mealFavoriteId: id, localDate: today, meal: 'snacks', components: [{ position: 0, displayUnit: 'portion', displayAmountMilli: 500 }] });
 
     const created = entries().find((entry) => entry.captureMethod === 'mahlzeitenfavorit');
     expect(created).toMatchObject({ snapshotMilliKcal: 160_000, displayUnit: 'portion', displayAmountMilli: 500, totalMilliKcal: 200_000 });
@@ -374,7 +374,7 @@ describe('Folgen und Rückfall je Bestandteil', () => {
     expect(favorite(id)?.kcal).toBe(584);
     const before = operations().length;
 
-    nutrition.useMealFavorite(catalog, {
+    nutrition.applyMealFavorite(catalog, {
       mealFavoriteId: id, localDate: today, meal: 'fruehstueck',
       components: [{ position: 0, displayUnit: 'portion', displayAmountMilli: 1_000 }, { position: 1, displayUnit: 'g', displayAmountMilli: 60_000 }],
     });
@@ -392,7 +392,7 @@ describe('Folgen und Rückfall je Bestandteil', () => {
     const corrected = nutrition.saveOwnFood(apple.ref, { ...muesli, name: 'Apfel roh', portions: [{ unit: 'stueck', label: null, baseAmount: 180_000 }] });
 
     expect(components(id)).toEqual(['Apfel roh · 150 g']);
-    nutrition.useMealFavorite(catalog, { mealFavoriteId: id, localDate: today, meal: 'snacks', components: [{ position: 0, displayUnit: 'stueck', displayAmountMilli: 1_000 }] });
+    nutrition.applyMealFavorite(catalog, { mealFavoriteId: id, localDate: today, meal: 'snacks', components: [{ position: 0, displayUnit: 'stueck', displayAmountMilli: 1_000 }] });
 
     expect(entries().find((entry) => entry.captureMethod === 'mahlzeitenfavorit')).toMatchObject({ foodRefType: 'eigen', foodRefKey: corrected.ref.key, baseAmount: 180_000 });
   });

@@ -54,8 +54,8 @@ export function useMealFavorites(nutrition: Nutrition): readonly MealFavoriteVie
 }
 
 /** Übernehmen eines Mahlzeitenfavoriten; die Bestandteile lösen sich über denselben Katalog auf wie in der Prüfliste. */
-export function useUseMealFavorite(nutrition: Nutrition): (input: MealFavoriteUse) => NutritionEntryAddedOutcome {
+export function useApplyMealFavorite(nutrition: Nutrition): (input: MealFavoriteUse) => NutritionEntryAddedOutcome {
   const catalog = useCatalogDatabase();
-  return useCallback((input: MealFavoriteUse) => nutrition.useMealFavorite(catalog, input), [nutrition, catalog]);
+  return useCallback((input: MealFavoriteUse) => nutrition.applyMealFavorite(catalog, input), [nutrition, catalog]);
 }
 

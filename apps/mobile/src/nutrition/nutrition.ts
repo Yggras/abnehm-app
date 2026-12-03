@@ -34,7 +34,7 @@ import {
   renameMealFavorite,
   restoreMealFavorite,
   saveMealFavorite,
-  useMealFavorite,
+  applyMealFavorite,
   type MealFavoriteChoice,
   type MealFavoriteSave,
   type MealFavoriteUse,
@@ -238,7 +238,7 @@ export type Nutrition = Readonly<{
    * verfügbarer Referenzen, nie Mengen oder Abwahl. Liefert Meldung, Werte und Undo-Token; „Rückgängig“ entfernt
    * alle entstandenen Einträge. Wirft `InvalidNutritionInputError`, ohne etwas zu schreiben.
    */
-  useMealFavorite(catalog: CatalogDatabase, input: MealFavoriteUse): NutritionEntryAddedOutcome;
+  applyMealFavorite(catalog: CatalogDatabase, input: MealFavoriteUse): NutritionEntryAddedOutcome;
 }>;
 
 /** Ergebnis von „Löschen“ eines Mahlzeitenfavoriten: „Mahlzeitenfavorit gelöscht · Rückgängig“. */
@@ -318,7 +318,7 @@ export function createNutrition(dependencies: NutritionDependencies): Nutrition 
         undoToken: tokens.issue(database, (tx) => restoreMealFavorite(tx, dependencies, content)),
       };
     },
-    useMealFavorite: (catalog, input) => outcome(database.transaction((tx) => useMealFavorite(tx, dependencies, currentFoodsOf(catalog), input))),
+    applyMealFavorite: (catalog, input) => outcome(database.transaction((tx) => applyMealFavorite(tx, dependencies, currentFoodsOf(catalog), input))),
   };
 
   /** Auflösung der Referenzen über diesem Katalog; je Katalog einmal gebaut. */

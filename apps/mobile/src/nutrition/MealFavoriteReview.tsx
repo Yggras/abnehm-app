@@ -27,7 +27,7 @@ export function MealFavoriteReview({
   meal,
   localDate,
   target,
-  onUse,
+  onApplyFavorite,
   onBack,
   onAdded,
   onDeleted,
@@ -39,8 +39,8 @@ export function MealFavoriteReview({
   localDate: LocalDate;
   /** Mahlzeit und Tag, wie sie der Hinzufügen-Bildschirm nennt; das Sheet eines Bestandteils wiederholt sie. */
   target: string;
-  /** Übernehmen über den Katalog des Hinzufügen-Bildschirms (`useUseMealFavorite`). */
-  onUse: (input: Parameters<Nutrition['useMealFavorite']>[1]) => NutritionEntryAddedOutcome;
+  /** Übernehmen über den Katalog des Hinzufügen-Bildschirms (`useApplyMealFavorite`). */
+  onApplyFavorite: (input: Parameters<Nutrition['applyMealFavorite']>[1]) => NutritionEntryAddedOutcome;
   onBack: () => void;
   onAdded: (outcome: NutritionEntryAddedOutcome) => void;
   onDeleted: (outcome: MealFavoriteDeletedOutcome) => void;
@@ -62,7 +62,7 @@ export function MealFavoriteReview({
   const add = () => {
     try {
       onAdded(
-        onUse({
+        onApplyFavorite({
           mealFavoriteId: favorite.id,
           localDate,
           meal,

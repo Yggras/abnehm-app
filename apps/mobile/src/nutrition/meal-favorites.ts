@@ -40,7 +40,7 @@ import { searchNames } from './search-text';
 
 /** Ein Bestandteil, wie ihn die Prüfliste zeigt: aufgelöst und mit der üblichen Menge vorbelegt. */
 export type MealFavoriteComponent = Readonly<{
-  /** Stelle im Favoriten; damit nennt `useMealFavorite` die übernommenen Bestandteile. */
+  /** Stelle im Favoriten; damit nennt `applyMealFavorite` die übernommenen Bestandteile. */
   position: number;
   /** Das Lebensmittel heute: ein überdeckendes eigenes Lebensmittel, sonst die gespeicherte Referenz. */
   ref: FoodRef;
@@ -80,7 +80,7 @@ export type MealFavoriteUse = Readonly<{
   components: readonly Readonly<{ position: number; displayUnit: DisplayUnit; displayAmountMilli: number }>[];
 }>;
 
-export type MealFavoriteUsed = Readonly<{ messageKey: 'ernaehrung.eintrag_hinzugefuegt'; values: NutritionEntryAddedValues; undo: EntryUndo }>;
+export type MealFavoriteApplied = Readonly<{ messageKey: 'ernaehrung.eintrag_hinzugefuegt'; values: NutritionEntryAddedValues; undo: EntryUndo }>;
 
 type FavoriteDependencies = Pick<EntryDependencies, 'clock' | 'writer' | 'newId'>;
 
@@ -239,7 +239,7 @@ function byName<T extends Readonly<{ id: EntityId; content: MealFavoriteContent 
  * `InvalidNutritionInputError`, ohne zu schreiben, für einen unbekannten Favoriten, eine unbekannte oder doppelte
  * Stelle, eine leere Auswahl, eine ungültige Menge und einen künftigen Tag.
  */
-export function useMealFavorite(tx: TransactionContext, dependencies: EntryDependencies, foods: CurrentFoods, input: MealFavoriteUse): MealFavoriteUsed {
+export function applyMealFavorite(tx: TransactionContext, dependencies: EntryDependencies, foods: CurrentFoods, input: MealFavoriteUse): MealFavoriteApplied {
   const stored = requireOwnLiving(tx, input.mealFavoriteId);
   if (input.components.length === 0) throw new InvalidNutritionInputError('Kein Bestandteil ausgewählt');
   if (new Set(input.components.map((component) => component.position)).size !== input.components.length) {

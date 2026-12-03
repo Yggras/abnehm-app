@@ -109,7 +109,7 @@ async function phone(backend: TestBackend, accountId: string, device: Device) {
       nutrition.observeMealFavorites(catalog.database, (current) => (value = current))();
       return value ?? [];
     },
-    use: (input: Parameters<typeof nutrition.useMealFavorite>[1]) => nutrition.useMealFavorite(catalog.database, input),
+    use: (input: Parameters<typeof nutrition.applyMealFavorite>[1]) => nutrition.applyMealFavorite(catalog.database, input),
     favoriteRows: () => database.read((tx) => sqliteOf(tx).select().from(localMealFavorite).all()),
     entries: () => database.read((tx) => sqliteOf(tx).select().from(localNutritionEntry).all()),
   };

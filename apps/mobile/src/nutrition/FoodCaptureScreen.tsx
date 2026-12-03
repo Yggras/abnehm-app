@@ -13,7 +13,7 @@ import { useUndoableMessage } from '../shell/use-undoable-message';
 import { testCapabilities } from '../build-capabilities';
 import { useNutrition } from './app-nutrition';
 import { AmountReview, type Selection } from './AmountReview';
-import { BlsCatalogProvider, useFoodSearch, useMealFavorites, useQuickFoods, useRecordFavoriteUse, useUseMealFavorite } from './BlsCatalogProvider';
+import { BlsCatalogProvider, useApplyMealFavorite, useFoodSearch, useMealFavorites, useQuickFoods, useRecordFavoriteUse } from './BlsCatalogProvider';
 import type { Nutrition } from './nutrition';
 import { BarcodeLookup, type BarcodeOutcome, type CreateReason } from './BarcodeLookup';
 import { BarcodeScanner } from './BarcodeScanner';
@@ -111,7 +111,7 @@ function AddSlots({
   const quick = useQuickFoods(nutrition, meal);
   const recordFavoriteUse = useRecordFavoriteUse(nutrition);
   const mealFavorites = useMealFavorites(nutrition);
-  const useMealFavorite = useUseMealFavorite(nutrition);
+  const applyMealFavorite = useApplyMealFavorite(nutrition);
   // Die Prüfliste eines Mahlzeitenfavoriten (#159); ist er inzwischen gelöscht, zeigt der Bildschirm wieder die Plätze.
   const [mealFavoriteId, setMealFavoriteId] = useState<EntityId | null>(null);
   const reviewed = mealFavoriteId === null ? undefined : mealFavorites?.find((favorite) => favorite.id === mealFavoriteId);
@@ -241,7 +241,7 @@ function AddSlots({
         meal={meal}
         localDate={localDate}
         target={target}
-        onUse={useMealFavorite}
+        onApplyFavorite={applyMealFavorite}
         onBack={() => setMealFavoriteId(null)}
         onAdded={(outcome) => {
           showUndoable(outcome);
