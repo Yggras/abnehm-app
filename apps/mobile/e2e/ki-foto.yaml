@@ -82,10 +82,16 @@ name: KI-Schätzung prüfen, korrigieren und als Mahlzeit hinzufügen
     visible: "Bestandteil prüfen"
     timeout: 10000
 - takeScreenshot: foto-7-bestandteil
-- tapOn: "180"
-- eraseText: 10
+# Ein Doppeltipp markiert die Zahl; die Eingabe ersetzt sie. Den Ziffernblock schließt unter iOS „Done“.
+- doubleTapOn: "180"
 - inputText: "250"
+- tapOn:
+    text: "Done"
+    optional: true
 - hideKeyboard
+- scrollUntilVisible:
+    element: "Übernehmen"
+    direction: DOWN
 - tapOn: "Übernehmen"
 - extendedWaitUntil:
     visible: ".*250 g.*"
