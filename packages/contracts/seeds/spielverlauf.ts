@@ -3,10 +3,12 @@ import { gameCatalog } from '@abnehm/game-rules/content';
 import { hatching } from '@abnehm/game-rules/hatching';
 import { basePrice } from '@abnehm/game-rules/prices';
 import { islandProgress } from '@abnehm/game-rules/progress';
+import { unlocksAt } from '@abnehm/game-rules/unlocks';
 
 import { addDays } from '../src/calendar.ts';
 import { energyBookingId } from '../src/energy.ts';
-import { LocalDate, weekdayOf, type BausteinKey } from '../src/base.ts';
+import { EntityId, LocalDate, weekdayOf, type BausteinKey } from '../src/base.ts';
+import { islandContentId } from '../src/island-records.ts';
 import type { SeedEntity, SeedPart } from './build.ts';
 import { seedDays, seedIds } from './ids.ts';
 import { seedCompletion, seedDailyBonus, seedDailyGoals, type SeedWeeklyPlan } from './rows.ts';
@@ -171,4 +173,37 @@ export function progressOf(builds: readonly SeedBuild[]) {
   const spent = members.map((personId) => builds.filter((build) => build.personId === personId).reduce((sum, build) => sum + priceOf(build.blueprintKey), 0));
   const { level, levelNeed, halves } = islandProgress([spent[0]!, spent[1]!]);
   return { level, levelNeed, members: members.map((personId, index) => ({ personId, ...halves[index]! })) };
+}
+
+/**
+ * Die Level-Freischaltungen je Rolle eines erreichten Levels, wie `level-up.ts` im Backend sie vor dem Ereignis
+ * „Levelaufstieg“ schreibt (#200): Seit #214 schaltet der Katalog ab Level 2 Baupläne der Rolle Bauen frei.
+ */
+export function levelUnlockEntities(level: number, at: string): SeedEntity[] {
+  return unlocksAt(gameCatalog, level)
+    .blueprints.filter((blueprint) => blueprint.reason === 'level')
+    .map(({ key }) => ({
+      table: 'blueprint_unlock',
+      entityType: 'blueprint_unlock',
+      couplingId,
+      row: {
+        id: islandContentId('blueprint_unlock', EntityId.parse(islandId), key),
+        island_id: islandId,
+        coupling_id: couplingId,
+        catalog_key: key,
+        reason: 'level',
+        unlocked_at: at,
+        created_at: at,
+      },
+    }));
+}
+
+/** Die Level 2 bis zum Level der Bauten, je mit dem Zeitpunkt des Baus, der es erreicht hat. */
+export function reachedLevels(builds: readonly SeedBuild[]): { level: number; at: string }[] {
+  const reached: { level: number; at: string }[] = [];
+  builds.forEach((build, index) => {
+    const level = progressOf(builds.slice(0, index + 1)).level;
+    for (let next = (reached.at(-1)?.level ?? 1) + 1; next <= level; next += 1) reached.push({ level: next, at: build.at });
+  });
+  return reached;
 }

@@ -13,6 +13,7 @@ import { buildSeedState, changedOnServer, type SeedEntity } from './build.ts';
 import { gekoppeltExtensions, gekoppeltPartsBuilt } from './gekoppelt.ts';
 import { seedAccounts, seedClock, seedDays, seedIds, seedInstallations } from './ids.ts';
 import { SeedManifest, type SeedRow, type SeedState, type SeedValue } from './manifest.ts';
+import { levelUnlockEntities } from './spielverlauf.ts';
 import { afterSync, changedOffline, processed, type OfflineChange } from './sync-szenarien.ts';
 
 // Szenario der Gemeinschaftsprojekte (Spezifikation 4, Abschnitt 13; #208), mit denselben IDs, derselben Uhr und
@@ -24,7 +25,7 @@ import { afterSync, changedOffline, processed, type OfflineChange } from './sync
 //   Philipp um 11:00 Uhr 20 in seinen Bau-Anteil eingezahlt. Sein Sync macht beide Anteile voll: Das Gartenhäuschen ist im
 //   selben Befehl fertig, sein Wahrzeichen steht, und Projekt 2 beginnt, im ausgelieferten Katalog der
 //   Gartenhäuschen-Ausbau mit je 30 Bedarf. Mit 20 verbaut je Person steigt die Insel dabei auf Level 2; der Katalog
-//   hat dort keine Freischaltung. Beide bekommen je einen Intent `projektabschluss` und `levelaufstieg`. Nur Philipps
+//   schaltet dort den Gartenzaun frei (#214). Beide bekommen je einen Intent `projektabschluss` und `levelaufstieg`. Nur Philipps
 //   iPhone ist dabei, damit ein einziges Gerät den Abschluss zeigt (Gerätelauf und Impeccable-Kritik).
 //
 // Ohne Bauten, weil ein Abschluss sonst über Schwelle(4) = 36 auf das erste Formlevel samt Gebiet führte; das zeigen
@@ -225,6 +226,7 @@ function projektAbschluss() {
     },
     sharedEvent('projektabschluss', completed, first.templateKey),
     progressAfter(initial, { [anna]: amount, [philipp]: amount }, { projectId: nextProject, templateKey: next.templateKey, sequenceNumber: 2, stage: 'gestartet' }),
+    ...levelUnlockEntities(2, now),
     sharedEvent('levelaufstieg', levelTwo, null),
   ] satisfies SeedEntity[];
   const server = changedOnServer(initial, { createdAt: now, changes: philipps });
@@ -251,7 +253,8 @@ const projektAbschlussStates = projektAbschluss();
 export const projektAbschlussManifest = SeedManifest.parse({
   formatVersion: 1,
   scenario: 'projekt-abschluss',
-  revision: 1,
+  // Revision 2: Level-Freischaltungen der Rolle Bauen beim Aufstieg (#214).
+  revision: 2,
   clock: seedClock,
   localDates: seedDays,
   catalogVersion: null,

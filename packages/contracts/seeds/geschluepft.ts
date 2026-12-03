@@ -4,13 +4,13 @@ import { hatching } from '@abnehm/game-rules/hatching';
 import type { SeedEntity, SeedPart } from './build.ts';
 import { visitEntities, type SeedVisit } from './ereignisse.ts';
 import { seedIds } from './ids.ts';
-import { buildEntities, progressOf, type SeedBuild } from './spielverlauf.ts';
+import { buildEntities, levelUnlockEntities, progressOf, reachedLevels, type SeedBuild } from './spielverlauf.ts';
 
 // Spiel (#184): was das Schlüpfen für die Insel von Philipp und Anna materialisiert hat, mit denselben
 // Regeln wie der Server (`@abnehm/game-rules/hatching`). Anna hat Natur vorgeschlagen, Philipp hat
 // angenommen und Bauen bekommen; Seite a gehört damit Philipp. Dazu die Start-Baupläne, Projekt 1, das
-// Ereignis „Momo ist geschlüpft“, die gebauten Objekte samt `build_debit` (#191) und der Inselfortschritt
-// aus diesen Bauten, zuletzt die Besucher mit Wunsch (#202). Ohne Bauten steht die Insel auf Level 1 ohne
+// Ereignis „Momo ist geschlüpft“, die gebauten Objekte samt `build_debit` (#191), die Level-Freischaltungen der
+// erreichten Level (#214) und der Inselfortschritt aus diesen Bauten, zuletzt die Besucher mit Wunsch (#202). Ohne Bauten steht die Insel auf Level 1 ohne
 // verbaute Energie.
 
 const philipp = seedIds.person.philipp;
@@ -65,6 +65,8 @@ export function geschluepftePart(hatchedAt: string, builds: readonly SeedBuild[]
         deleted_at: null,
       }),
       ...builds.flatMap((build, index) => buildEntities(build, index + 1)),
+      // Was die Bauten an Levels erreicht haben, hat der Server dabei freigeschaltet (#214).
+      ...reachedLevels(builds).flatMap(({ level, at }) => levelUnlockEntities(level, at)),
       // Wie in der App: angelegt und geändert zum Datenstand der Projektion.
       entity('island_progress', {
         id: seedIds.islandProgress.philippAnna,
