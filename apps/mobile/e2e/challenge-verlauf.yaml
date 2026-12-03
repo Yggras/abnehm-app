@@ -62,6 +62,8 @@ name: Challenge-Verlauf
     element: "Bisherige Challenges.*"
     direction: DOWN
     timeout: 10000
+# Erst tippen, wenn die Liste steht; im Android-Release-Build ging ein Tipp während des Nachlaufs verloren.
+- waitForAnimationToEnd
 - tapOn: "Bisherige Challenges.*"
 - extendedWaitUntil:
     visible: "Gemeinsam geschafft"
@@ -100,6 +102,7 @@ name: Challenge-Verlauf
           element: "Bisherige Challenges.*"
           direction: DOWN
           timeout: 10000
+      - waitForAnimationToEnd
       - tapOn: "Bisherige Challenges.*"
 - extendedWaitUntil:
     visible: "Die Challenge-Woche ist vorbei"
