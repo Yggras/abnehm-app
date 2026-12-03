@@ -7,7 +7,9 @@
     "autolinking": {
       "ios": {
         "buildFromSource": [
-          "expo-camera"
+          "expo-camera",
+          "expo-file-system",
+          "expo-image-manipulator"
         ]
       }
     }
