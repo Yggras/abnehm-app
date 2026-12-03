@@ -7,6 +7,7 @@ import { useOnlineRead } from '../online';
 import type { MealPhotoDetail } from './meal-photos';
 import type { Nutrition } from './nutrition';
 import { mealNames, nutritionTexts } from './texts';
+import { useNutritionOnline } from './use-online';
 
 // Eigene Mahlzeitenfotos (Spezifikation 2, Abschnitt 9; #164). Online zeigt jede Mahlzeit im Protokoll die
 // Vorschauen ihrer Fotos; Antippen öffnet die Fotoansicht mit dem vergrößerten Foto, dem Schalter „Mit Partner
@@ -19,13 +20,6 @@ const texts = nutritionTexts.photo;
 const THUMB = 88;
 /** Höhe des Platzhalters, solange das vergrößerte Foto lädt (Designwert, nicht belegt; 4:3 auf dem iPhone SE). */
 const LARGE_PLACEHOLDER = 240;
-
-/** Ob das Gerät Internet hat; `null`, solange der Stand unbekannt ist. */
-function useOnline(nutrition: Nutrition): boolean | null {
-  const [online, setOnline] = useState<boolean | null>(null);
-  useEffect(() => nutrition.observeOnline(setOnline), [nutrition]);
-  return online;
-}
 
 /**
  * Die Vorschauen einer Mahlzeit. Offline, auch nach einem Wechsel mitten in der Sitzung, und ohne Bild
@@ -43,7 +37,7 @@ export function MealPhotoStrip({
   photoIds: readonly EntityId[];
   onOpen: (photoId: EntityId) => void;
 }) {
-  const online = useOnline(nutrition);
+  const online = useNutritionOnline(nutrition);
   if (photoIds.length === 0 || online === false) return null;
   return (
     <View style={styles.strip}>

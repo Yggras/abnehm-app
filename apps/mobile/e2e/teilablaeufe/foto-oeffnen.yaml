@@ -1,0 +1,24 @@
+# Teilablauf: öffnet von „Heute“ oder dem Protokoll aus den Hinzufügen-Bildschirm des Abendessens und tippt
+# „Foto aufnehmen“ (#163). Wie `scanner-oeffnen.yaml`: Ein Tipp kurz nach einem Link kann ins Leere gehen; dann
+# wiederholt der Teilablauf ihn.
+appId: ${APP_ID}
+---
+- retry:
+    maxRetries: 2
+    commands:
+      - tapOn: "Protokoll"
+      - extendedWaitUntil:
+          visible: "Abendessen hinzufügen"
+          timeout: 10000
+- retry:
+    maxRetries: 2
+    commands:
+      - scrollUntilVisible:
+          element: "Abendessen hinzufügen"
+          direction: DOWN
+          centerElement: true
+      - tapOn: "Abendessen hinzufügen"
+      - extendedWaitUntil:
+          visible: "Foto aufnehmen"
+          timeout: 15000
+- tapOn: "Foto aufnehmen"

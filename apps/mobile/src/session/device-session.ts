@@ -31,6 +31,7 @@ import {
   appNutrition,
   confirmPhotoDraftCommand,
   createHttpMealPhotoImages,
+  createHttpPhotoAnalysis,
   createNutrition,
   foodFavoriteEntity,
   intakeReaderOf,
@@ -40,6 +41,7 @@ import {
   ownFoodEntity,
 } from '../nutrition';
 import { deviceFoodProductSource } from '../nutrition/device-food-products';
+import { devicePhotoFiles } from '../nutrition/device-photo-files';
 import { createOnboarding, type Onboarding } from '../onboarding/onboarding';
 import { createNotifications, NotificationsStep, type AppNotifications, type NotificationPort } from '../notifications';
 import { expoNotificationPort } from '../notifications/expo-port';
@@ -186,7 +188,9 @@ function deviceState() {
         observeOnline: adapters?.network(observeDeviceOnline) ?? observeDeviceOnline,
         // Barcodes fragt die App direkt bei Open Food Facts ab, ohne Sitzung (#160); in Test-Artefakten ab dem
         // Link `produkt` über den Fake.
-        foodProducts });
+        foodProducts,
+        // KI-Fotoanalyse mit der Sitzung des Auth-Moduls (#163); das Foto wird vorher verkleinert und danach lokal gelöscht.
+        photoAnalysis: createHttpPhotoAnalysis({ baseUrl, fetch: session.auth.fetch, files: devicePhotoFiles }) });
       // Tracker-Modul (Spezifikation 3): Quick-Command `water.quick_add`, die Beiträge `trackers.water`,
       // `trackers.sport` und `trackers.weight`, die Bildschirme des Bereichs (`appTrackers`) und die Lesemodelle
       // des Gewicht- und des Sport-Detailbildschirms (`appWeightDetail`, `appSportWeeks`).

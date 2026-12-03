@@ -1,6 +1,6 @@
 // Zentrale Registry der Testfähigkeiten (Spezifikation 0, Abschnitt 12; #112, #114). Sie führt jede
 // Fähigkeit, die es nur in Test- und Development-Artefakten geben darf: Seed, Testuhr, Serveruhr,
-// Fehler-Adapter, Transport-Fehlermodus, On-Device-Suite, Health-Attrappe, Fake der Produktquelle und ihr gemeinsames Gerüst. Test-Artefakte der App sind der
+// Fehler-Adapter, Transport-Fehlermodus, On-Device-Suite, Health-Attrappe, Fake der Produktquelle, Testfoto und ihr gemeinsames Gerüst. Test-Artefakte der App sind der
 // Development Build und der E2E-Build (`APP_VARIANT=e2e`, ein Release-Binary für Maestro).
 // `test/release-sperren.test.ts` prüft für jede registrierte Fähigkeit, dass weder das
 // Produktions-Image des Backends noch das Produktions-Bundle der App sie enthält (Gegenprobe: die
@@ -163,6 +163,16 @@ export const testCapabilities: readonly TestCapability[] = [
     modules: ['apps/mobile/src/nutrition/testing/fake-food-product-source.ts', 'apps/mobile/src/test-capabilities/food-products.ts'],
     entries: { deepLinks: ['produkt'] },
     markers: ['fake_produktquelle'],
+  },
+  {
+    // #163: Testfoto der KI-Fotoerfassung. Der Link `foto?aufnahme=testbild` hinterlegt ein synthetisches JPEG,
+    // das die nächste Kamera wie eine Aufnahme übernimmt: Der iOS-Simulator hat keine Kamera. Im Produktionsbuild
+    // nimmt die App nur mit `takePictureAsync` auf.
+    key: 'testfoto',
+    description: 'Testfoto für die nächste Kamera der KI-Fotoerfassung, hinterlegt per Link `foto?aufnahme=testbild`',
+    modules: ['apps/mobile/src/test-capabilities/test-photo.ts', 'apps/mobile/src/test-capabilities/test-photo-jpeg.ts'],
+    entries: { deepLinks: ['foto'] },
+    markers: ['testfoto_aufnahme'],
   },
   {
     // #125: speicherbasierter Fake des Mitteilungs-Ports (Spezifikation 5, Abschnitt 8). In Test-Artefakten
