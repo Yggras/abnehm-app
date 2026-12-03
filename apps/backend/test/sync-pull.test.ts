@@ -9,7 +9,7 @@ import { waterEntry } from '../src/db/schema/index.ts';
 import { nextServerVersion, recordChange } from '../src/sync/change-log.ts';
 import { createTestBackend } from './support/app.ts';
 import { personWithSession } from './support/authorization.ts';
-import { deleteOp, installationB, pullAll, pullPage, pullRaw, push, testWaterEntity, upsertOp, water } from './support/sync.ts';
+import { deleteOp, installationB, personUpsert, pullAll, pullPage, pullRaw, push, testWaterEntity, upsertOp, water } from './support/sync.ts';
 
 // Pull über die echte Hono-App mit Postgres (Spezifikation 0, Abschnitt 10; #99): vollständiger Pull,
 // Cursor, Seiten mit fester Obergrenze bei gleichzeitigem Schreiben, Löschmarkierungen, Sichtbarkeit,
@@ -182,22 +182,3 @@ describe('Pull', () => {
     expect((await pullRaw(backend, anna.device)).status).toBe(503);
   });
 });
-
-/** Vollständige Upsert-Nutzlast einer Person direkt nach dem Bootstrap, mit anderem Anzeigenamen. */
-function personUpsert(id: string, displayName: string) {
-  return {
-    id,
-    displayName,
-    calculationSex: null,
-    birthDate: null,
-    heightCm: null,
-    activityLevel: null,
-    pregnantOrBreastfeeding: null,
-    knownEatingDisorder: null,
-    disclaimerAcceptedAt: null,
-    onboardingStatus: 'begonnen',
-    onboardingCompletedAt: null,
-    goalWeightReachedG: null,
-    goalWeightReachedAt: null,
-  };
-}

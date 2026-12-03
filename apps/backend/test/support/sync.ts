@@ -53,6 +53,25 @@ export const testWaterEntity = ownedEntity({
   }),
 });
 
+/** Vollständige Upsert-Nutzlast einer Person direkt nach dem Bootstrap, mit dem genannten Anzeigenamen. */
+export function personUpsert(id: string, displayName: string) {
+  return {
+    id,
+    displayName,
+    calculationSex: null,
+    birthDate: null,
+    heightCm: null,
+    activityLevel: null,
+    pregnantOrBreastfeeding: null,
+    knownEatingDisorder: null,
+    disclaimerAcceptedAt: null,
+    onboardingStatus: 'begonnen',
+    onboardingCompletedAt: null,
+    goalWeightReachedG: null,
+    goalWeightReachedAt: null,
+  };
+}
+
 /** Ausschließlich im Test-Artefakt injizierter Fachbefehl: eine natürliche Tageskennung. */
 const TestGoalCommand = TestWaterUpsert.extend({ localId: EntityId });
 export const testWaterCommand: ServerCommand = {

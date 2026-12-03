@@ -17,6 +17,7 @@ import {
   type OutboxOperation,
   type PullResponse,
   type PushResponse,
+  type SyncEntityType,
 } from '@abnehm/contracts/sync';
 
 import {
@@ -59,7 +60,7 @@ export type Sync = {
   registerCommand(command: ServerCommand): void;
   registerPrePullStep(name: string, step: PrePullStep): void;
   /** Entitätstypen in der Reihenfolge des Pulls: Ziele von Fremdschlüsseln vor den Typen, die auf sie verweisen. */
-  pullOrder(): readonly string[];
+  pullOrder(): readonly SyncEntityType[];
   routes: ReturnType<typeof syncRoutes>;
 };
 
@@ -95,7 +96,7 @@ export function createSync({ database, clock, authorization, pullPageSize = 500 
   /** Erst beim nächsten Pull berechnet, weil Bereiche ihre Entitäten nach `createSync` anmelden. */
   let order: PullOrder | null = null;
 
-  function pullOrder(): PullOrder {
+  function currentPullOrder(): PullOrder {
     order ??= pullOrderOf([...entities.values()].map((entity) => {
       const { table } = resourceEntities[entity.resource];
       if (table === null) throw new Error(`Sync-Entität ${entity.entityType}: Ressource ${entity.resource} hat keine Tabelle`);
@@ -315,7 +316,7 @@ export function createSync({ database, clock, authorization, pullPageSize = 500 
     return database.db.transaction(
       async (tx) => {
         const latest = await currentServerVersion(tx);
-        const ordered = pullOrder();
+        const ordered = currentPullOrder();
         const page = request.pageToken === null ? firstPage(request.cursor, latest) : continuedPage(actor, request.pageToken, latest, ordered);
         if ('code' in page) return page;
         const archiveStatusTypes = [...entities.values()].filter((entity) => entity.archiveStatus === true).map((entity) => entity.entityType);
@@ -394,7 +395,7 @@ export function createSync({ database, clock, authorization, pullPageSize = 500 
       if (prePullSteps.has(name)) throw new Error(`Vor-Pull-Schritt ${name} ist schon angemeldet`);
       prePullSteps.set(name, step);
     },
-    pullOrder: () => pullOrder().entityTypes,
+    pullOrder: () => currentPullOrder().entityTypes,
     routes: syncRoutes({ push, pull }),
   };
 }

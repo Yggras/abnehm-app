@@ -56,6 +56,12 @@ describe('Pull-Reihenfolge', () => {
     expect([order.rankOf('self'), order.rankOf('child'), order.rankOf('unbekannt')]).toEqual([1, 3, 0]);
   });
 
+  it('meldet ein pullBefore auf einen nicht angemeldeten Typ als Integrationsfehler', () => {
+    const notice = pgTable('notice', { id: text('id').primaryKey() });
+
+    expect(() => pullOrderOf([{ entityType: 'notice', table: notice, pullBefore: ['cahce'] }])).toThrow('nicht angemeldeten Typ cahce');
+  });
+
   it('meldet Fremdschlüssel im Kreis als Integrationsfehler', () => {
     const a = pgTable('a', { id: text('id').primaryKey(), bId: text('b_id').references((): AnyPgColumn => b.id) });
     const b = pgTable('b', { id: text('id').primaryKey(), aId: text('a_id').references((): AnyPgColumn => a.id) });
