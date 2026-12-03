@@ -4,8 +4,7 @@ import type { ChallengeTemplate, Deko } from '../src/catalog.ts';
 // V1-Katalogs und je Vorlage eine Challenge-Deko. Namen und Maße stammen aus #19. Die Erklärungen, die
 // anteilige Regel für nicht tägliche Pläne und die Deko-Motive sind Designwerte aus #210 (nicht belegt);
 // die Motive lehnen sich an die Beispiele in #19 an („Team-Fahne, Picknicktisch, Brunnen oder
-// Wegweiser/Sportplatz-Deko“). Die Grafiken der Deko zeichnet die App mit #211; bis dahin erscheint die
-// Deko als neutraler Block.
+// Wegweiser/Sportplatz-Deko“). Die Grafiken zeichnet die App (`apps/mobile/src/island/art.ts`, #211).
 
 const deko = (key: string, name: string): Deko => ({ key, name, origin: 'challenge', art: key });
 

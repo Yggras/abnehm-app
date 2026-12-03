@@ -66,7 +66,8 @@ test('einen unbekannten Schlüssel zeichnet die Insel als neutralen Block', () =
 });
 
 const flatArt = [
-  ...gameCatalog.deko.filter((deko) => deko.origin === 'besucher' || deko.origin === 'entdeckung').map((deko) => ['Deko', deko.art] as const),
+  // Seit #211 auch die vier Challenge-Deko.
+  ...gameCatalog.deko.filter((deko) => deko.origin === 'besucher' || deko.origin === 'entdeckung' || deko.origin === 'challenge').map((deko) => ['Deko', deko.art] as const),
   ...gameCatalog.visitorTemplates.map((visitor) => ['Besucher', visitor.animal] as const),
 ];
 
