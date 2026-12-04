@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { useClock } from '../clock/clock-context';
-import { Chip, Notice, space, Text } from '../design';
+import { Notice, space, Text } from '../design';
+import { SafetyQuestions } from './body-fields';
 import { useOnboarding } from './OnboardingContext';
 import { OnboardingFrame } from './OnboardingFrame';
 import { safetyCheckOf } from './safety-check';
@@ -15,13 +16,6 @@ export type SafetyCheckStepProps = {
   /** Beide Fragen beantwortet: weiter zu Schritt 5. */
   onNext: () => void;
 };
-
-type Question = 'pregnantOrBreastfeeding' | 'knownEatingDisorder';
-
-const questions: readonly { key: Question; text: { question: string; name: string } }[] = [
-  { key: 'pregnantOrBreastfeeding', text: texts.pregnant },
-  { key: 'knownEatingDisorder', text: texts.eatingDisorder },
-];
 
 /**
  * Schritt 4 „Sicherheits-Check“ (Spezifikation 1, Abschnitte 3 und 9): der BMI aus Schritt 3 und zwei
@@ -56,26 +50,7 @@ export function SafetyCheckStep({ onBack, onNext }: SafetyCheckStepProps) {
         </View>
       )}
 
-      {questions.map(({ key, text }) => (
-        <View key={key} style={styles.group}>
-          <Text variant="label">{text.question}</Text>
-          <View style={styles.chips}>
-            {[true, false].map((value) => {
-              const label = value ? texts.yes : texts.no;
-              return (
-                <Chip
-                  key={label}
-                  label={label}
-                  accessibilityLabel={`${text.name}: ${label}`}
-                  selection="single"
-                  selected={draft[key] === value}
-                  onPress={() => setDraft(onboarding.updateDraft({ [key]: value }))}
-                />
-              );
-            })}
-          </View>
-        </View>
-      ))}
+      <SafetyQuestions answers={draft} onAnswer={(key, value) => setDraft(onboarding.updateDraft({ [key]: value }))} />
 
       {check === null || check.triggers.length === 0 ? null : (
         <Notice tone="hint" icon="info" text={texts.maintenanceForced(check.triggers)} />
@@ -94,5 +69,4 @@ export function SafetyCheckStep({ onBack, onNext }: SafetyCheckStepProps) {
 
 const styles = StyleSheet.create({
   group: { gap: space[1] },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space[2], paddingTop: space[1] },
 });

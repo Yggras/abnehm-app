@@ -11,7 +11,7 @@ import { createTestBackend, type TestBackend } from './support/app.ts';
 import { call, securityLogEntries, signUp, type Device } from './support/auth-client.ts';
 import { personWithSession } from './support/authorization.ts';
 import { worldStart } from './support/coupled-world.ts';
-import { pullAll, push, upsertOp } from './support/sync.ts';
+import { personUpsert, pullAll, push, upsertOp } from './support/sync.ts';
 
 // Einladung, Code prüfen und Annahme über die echte Hono-App mit Postgres (Spezifikation 0, Abschnitt 9;
 // #103).
@@ -249,7 +249,7 @@ describe('Anzeigename', () => {
     await accept(backend, anna.device, await codeOf(backend, philipp.device));
     const before = await pullAll(backend, philipp.device);
 
-    await push(backend, anna.device, [upsertOp(anna.personId, { ...newPerson(anna.personId), displayName: 'Anna B.' }, { entityType: 'person' })]);
+    await push(backend, anna.device, [upsertOp(anna.personId, personUpsert(anna.personId, 'Anna B.'), { entityType: 'person' })]);
 
     const { changes } = await pullAll(backend, philipp.device, before.cursor);
     expect(changes).toEqual([
@@ -257,25 +257,6 @@ describe('Anzeigename', () => {
     ]);
   });
 });
-
-/** Upsert-Nutzlast einer Person direkt nach dem Bootstrap. */
-function newPerson(id: string) {
-  return {
-    id,
-    displayName: 'Anna',
-    calculationSex: null,
-    birthDate: null,
-    heightCm: null,
-    activityLevel: null,
-    pregnantOrBreastfeeding: null,
-    knownEatingDisorder: null,
-    disclaimerAcceptedAt: null,
-    onboardingStatus: 'begonnen',
-    onboardingCompletedAt: null,
-    goalWeightReachedG: null,
-    goalWeightReachedAt: null,
-  };
-}
 
 /**
  * Ausgangszustand einer Reaktivierung, bis Spezifikation 4 und 5 Schlüpfen und Entkoppeln liefern: Rollen

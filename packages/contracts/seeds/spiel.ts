@@ -15,7 +15,7 @@ import { seedAccounts, seedClock, seedDayEnds, seedDays, seedIds, seedInstallati
 import { SeedExtensions, SeedManifest, type SeedRow, type SeedState } from './manifest.ts';
 import { seedCompletion, seedCreated as created, seedDailyGoals } from './rows.ts';
 import { soloParts } from './solo.ts';
-import { buildEntities, fieldIdOf, gekoppeltBauten, haelfteVollBauten, progressOf, type SeedBuild } from './spielverlauf.ts';
+import { blueprintUnlockEntity, buildEntities, fieldIdOf, gekoppeltBauten, haelfteVollBauten, levelUnlockEntities, progressOf, type SeedBuild } from './spielverlauf.ts';
 import { afterSync, changedOffline, processed, type OfflineChange } from './sync-szenarien.ts';
 
 // Szenarien von Spezifikation 4, Abschnitt 13 (#180), mit denselben IDs, derselben Uhr und derselben
@@ -547,7 +547,7 @@ function areaEntities(level: number): SeedEntity[] {
       entity('island_field', { id: islandContentId('island_field', islandId, field.key), ...owned, field_key: field.key, owner_person_id: field.ownerPersonId, created_at: now }),
     ),
     ...discovery.blueprints.map((key) =>
-      entity('blueprint_unlock', { id: islandContentId('blueprint_unlock', islandId, key), ...owned, catalog_key: key, reason: 'entdeckung', unlocked_at: now, created_at: now }),
+      blueprintUnlockEntity({ id: islandContentId('blueprint_unlock', islandId, key), key, reason: 'entdeckung', at: now }),
     ),
     entity('island_event', {
       id: eventId,
@@ -646,7 +646,7 @@ function levelaufstiegAusstehend() {
     const built = serverBuild(initial, build, n, accepted);
     // Level 4 ist ein Formlevel: Mit dem Aufstieg kommen Schilfwiese und Entdeckung (#204).
     const level = progressOf(accepted).level;
-    return level > progressOf(haelfteVollBauten).level ? [...built, levelEvent(level), ...areaEntities(level)] : built;
+    return level > progressOf(haelfteVollBauten).level ? [...built, ...levelUnlockEntities(level, now), levelEvent(level), ...areaEntities(level)] : built;
   });
   const server = changedOnServer(initial, { createdAt: now, changes });
   const intents = [levelIntent(4, philipp), levelIntent(4, anna), ...membersInOrder.map((personId) => areaIntent(4, personId))];
@@ -672,7 +672,8 @@ const levelaufstiegAusstehendStates = levelaufstiegAusstehend();
 export const levelaufstiegAusstehendManifest = SeedManifest.parse({
   formatVersion: 1,
   scenario: 'levelaufstieg-ausstehend',
-  revision: 1,
+  // Revision 2: Level-Freischaltungen der Rolle Bauen beim Aufstieg (#214).
+  revision: 2,
   clock: seedClock,
   localDates: seedDays,
   catalogVersion: null,
@@ -726,7 +727,8 @@ const formwechselState = (() => {
 export const formwechselManifest = SeedManifest.parse({
   formatVersion: 1,
   scenario: 'formwechsel',
-  revision: 1,
+  // Revision 2: Level-Freischaltungen der Rolle Bauen beim Aufstieg (#214).
+  revision: 2,
   clock: seedClock,
   localDates: seedDays,
   catalogVersion: null,

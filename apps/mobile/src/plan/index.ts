@@ -7,6 +7,7 @@ export {
   createPlan,
   type BudgetSuggestionDecision,
   type GoalChangeResult,
+  type GoalRecalculationResult,
   type PlanSettings,
   type WeeklyPlanChangeResult,
   type InitialPlanDraft,
@@ -18,6 +19,7 @@ export { appGoalSettings, appPlan, useAppPlan, useGoalSettings } from './app-pla
 export type { BudgetSuggestionCheck, BudgetSuggestionReaders, BudgetSuggestionView, NoBudgetSuggestionReason } from './budget-suggestion';
 export { followDailyGoalTriggers } from './daily-goal-triggers';
 export { previewGoals, type GoalDraft } from './goal-draft';
+export type { GoalRecalculation, RecalculationBody, RecalculationComparison, RecalculationInput, RecalculationStart } from './goal-recalculation';
 export type { GoalChangeCheck, GoalChangeIntent, GoalSettings, GoalSettingsState, GoalVersionField, GoalVersionView } from './goal-settings';
 export { budgetSuggestionEntity, dailyGoalEntity, goalVersionEntity, planCommands, weeklyPlanVersionEntity } from './plan-entities';
 export { planReaderOf } from './plan-reader';

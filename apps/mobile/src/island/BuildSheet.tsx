@@ -96,7 +96,9 @@ const styles = StyleSheet.create({
     backgroundColor: color.surfaceCard,
     boxShadow: boxShadow.card,
   },
-  name: { flexGrow: 1, flexShrink: 1 },
+  // Der Name bricht nicht im Wort um (Gerätelauf #214: „Aussichtstur-m“ auf dem iPhone SE); eher bricht
+  // „Noch ‹n› Energie“ an seinen Leerzeichen um oder rückt unter den Namen.
+  name: { flexGrow: 1, flexShrink: 0, maxWidth: '100%' },
   price: { flexDirection: 'row', alignItems: 'center', gap: space[1] },
-  missing: { textAlign: 'right' },
+  missing: { flexGrow: 1, flexShrink: 1, textAlign: 'right' },
 });

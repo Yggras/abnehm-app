@@ -81,7 +81,7 @@ export const couplingSyncEntities: readonly SyncEntityAdapter[] = [
     ownerField: 'couplingId',
     record: CouplingMemberRecord,
     table: couplingMember,
-    // Den Status spiegelt das Mitglied von seiner Kopplung; der Pull liefert sie mit kleinerer Position zuerst.
+    // Den Status spiegelt das Mitglied von seiner Kopplung; der Pull liefert sie als Ziel des Fremdschlüssels zuerst (#352).
     mirrored(data, tx) {
       const parent = sqliteOf(tx).select({ status: coupling.status }).from(coupling).where(eq(coupling.id, data.couplingId)).get();
       if (parent === undefined) throw new Error('Kopplungsmitglied ohne lokale Kopplung');

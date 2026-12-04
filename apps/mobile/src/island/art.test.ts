@@ -3,12 +3,12 @@ import { gameCatalog } from '@abnehm/game-rules/content';
 import { size } from '../design';
 import { artBounds, artOf, landmarkDrawing } from './art';
 
-// Grafiken der Start-Baupläne (#192), der Besucher-Baupläne (#202) und der Entdeckungs-Baupläne (#204) je Stufe
-// 1–3, der Besucher- und Entdeckungs-Deko und der Besucher (#202, #204; Design-System › Insel): Ein Objekt steht mittig auf
-// seinem Feld und ist höchstens zwei Felder hoch; jede Stufe ist etwas größer und hat ein Detail mehr.
-// Gerechnet in dp bei Zoom 1 um die Feldmitte; ein Feld ist `island-tile` breit und halb so hoch.
+// Grafiken der Start-Baupläne (#192), der Besucher-Baupläne (#202), der Entdeckungs-Baupläne (#204) und der
+// Level-Baupläne (#214) je Stufe 1–3, der Besucher- und Entdeckungs-Deko und der Besucher (#202, #204; Design-System
+// › Insel): Ein Objekt steht mittig auf seinem Feld und ist höchstens zwei Felder hoch; jede Stufe ist etwas größer und
+// hat ein Detail mehr. Gerechnet in dp bei Zoom 1 um die Feldmitte; ein Feld ist `island-tile` breit und halb so hoch.
 
-const drawnBlueprints = gameCatalog.blueprints.filter((blueprint) => blueprint.origin === 'start' || blueprint.origin === 'besucher' || blueprint.origin === 'entdeckung');
+const drawnBlueprints = gameCatalog.blueprints;
 const tile = size.islandTile;
 const fieldHeight = tile / 2;
 const stages = drawnBlueprints.flatMap((blueprint) => blueprint.art.map((art, index) => [blueprint.key, index + 1, art] as const));
@@ -47,6 +47,11 @@ test.each(drawnBlueprints.map((blueprint) => [blueprint.key, blueprint.art] as c
     expect(three!.drawing.length).toBeGreaterThan(two!.drawing.length);
   },
 );
+
+test('jeder Bauplan hat ein eigenes Motiv', () => {
+  const firstStages = drawnBlueprints.map((blueprint) => JSON.stringify(artOf(blueprint.art[0]).drawing));
+  expect(new Set(firstStages).size).toBe(drawnBlueprints.length);
+});
 
 test('nur die Laterne leuchtet abends, auf jeder Stufe am Licht ihrer Grafik', () => {
   const lit = stages.filter(([, , art]) => artOf(art).lit).map(([key, stage]) => `${key} ${stage}`);

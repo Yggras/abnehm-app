@@ -3,6 +3,8 @@ import type { ArtKey, Stage } from '@abnehm/game-rules/catalog';
 import { gameCatalog } from '@abnehm/game-rules/content';
 
 import { opacity, size, type ColorToken } from '../design';
+import { ball, box, dot, rect, scaled, shadow, type ArtPoint, type ArtPrimitive, type Motif } from './art-shapes';
+import { bauenLevelMotifs } from './art-levels-bauen';
 
 // Grafiken der Inselobjekte (Spezifikation 4, Abschnitt 7; Design-System › Insel). Der Spielkatalog nennt
 // je Bauplan die Grafik jeder Stufe nur als Schlüssel (`art`), die App zeichnet sie. Jede Grafik ist eine
@@ -11,76 +13,14 @@ import { opacity, size, type ColorToken } from '../design';
 // ab, linke mit `opacity-shade-left`, der Schlagschatten fällt nach rechts unten (`opacity-cast-shadow`).
 // Objekte stehen mittig auf ihrem Feld und sind höchstens zwei Felder hoch; jede Stufe ist etwas größer
 // und hat ein Detail mehr. Als Daten lassen sich diese Regeln prüfen (`art.test.ts`), gezeichnet wird mit
-// Skia (`IslandArt.tsx`). Motive und Maße sind Designwerte aus #192, nicht belegt.
-
-export type ArtPoint = Readonly<{ x: number; y: number }>;
-
-/** Farbe einer Grundform; `laub` ist das Laub der Jahreszeit. */
-export type ArtTone = ColorToken | 'laub';
-
-export type ArtPrimitive =
-  | Readonly<{ type: 'flaeche'; points: readonly ArtPoint[]; tone: ArtTone; opacity?: number }>
-  | Readonly<{ type: 'kreis'; x: number; y: number; r: number; tone: ArtTone; opacity?: number }>
-  /** Rechte Hälfte eines Kreises, die Schattenseite bei Licht von links oben. */
-  | Readonly<{ type: 'halbkreis'; x: number; y: number; r: number; tone: ArtTone; opacity?: number }>
-  | Readonly<{ type: 'oval'; x: number; y: number; width: number; height: number; tone: ArtTone; opacity?: number }>;
+// Skia (`IslandArt.tsx`). Motive und Maße sind Designwerte aus #192, nicht belegt. Die Grundformen und
+// Bausteine stehen in `art-shapes.ts`, die Motive der Level-Baupläne je Rolle in eigenen Dateien
+// (`art-levels-bauen.ts`, #214).
 
 /** Wie die Inselansicht eine Grafik zeichnet; `light` ist, wo sie abends in `island-lamp` leuchtet. */
 export type ArtSpec = Readonly<{ stage: Stage; lit: boolean; light: ArtPoint | null; drawing: readonly ArtPrimitive[] }>;
 
 const tile = size.islandTile;
-
-// --- Bausteine ---------------------------------------------------------------------------------------
-
-/** Schlagschatten nach rechts unten um die Feldmitte; auch Momo steht darauf (`IslandArt.tsx`). */
-export function shadow(width: number): ArtPrimitive {
-  return { type: 'oval', x: -width / 2 + 4, y: -2, width, height: width / 2.4, tone: 'ink', opacity: opacity.castShadow };
-}
-
-/** Quader auf dem Boden: Grundriss eine Raute mit halber Breite `a` um `at`, Höhe `h`. */
-function box(at: ArtPoint, a: number, h: number, top: ColorToken, side: ColorToken): ArtPrimitive[] {
-  const b = a / 2;
-  const { x, y } = at;
-  const left = [{ x: x - a, y: y - h }, { x, y: y - h + b }, { x, y: y + b }, { x: x - a, y }];
-  const right = [{ x, y: y - h + b }, { x: x + a, y: y - h }, { x: x + a, y }, { x, y: y + b }];
-  return [
-    { type: 'flaeche', points: left, tone: side },
-    { type: 'flaeche', points: left, tone: 'ink', opacity: opacity.shadeLeft },
-    { type: 'flaeche', points: right, tone: side },
-    { type: 'flaeche', points: right, tone: 'ink', opacity: opacity.shadeRight },
-    { type: 'flaeche', points: [{ x, y: y - h - b }, { x: x + a, y: y - h }, { x, y: y - h + b }, { x: x - a, y: y - h }], tone: top },
-  ];
-}
-
-/** Kugel mit Schattenseite rechts, etwa Laub oder ein Busch. */
-function ball(x: number, y: number, r: number, tone: ArtTone): ArtPrimitive[] {
-  return [
-    { type: 'kreis', x, y, r, tone },
-    { type: 'halbkreis', x, y, r, tone: 'ink', opacity: opacity.shadeRight },
-  ];
-}
-
-function dot(x: number, y: number, r: number, tone: ArtTone): ArtPrimitive {
-  return { type: 'kreis', x, y, r, tone };
-}
-
-function rect(x: number, y: number, width: number, height: number, tone: ArtTone): ArtPrimitive {
-  return { type: 'flaeche', points: [{ x, y }, { x: x + width, y }, { x: x + width, y: y + height }, { x, y: y + height }], tone };
-}
-
-function scaled(drawing: readonly ArtPrimitive[], k: number): ArtPrimitive[] {
-  return drawing.map((shape) => {
-    switch (shape.type) {
-      case 'flaeche':
-        return { ...shape, points: shape.points.map(({ x, y }) => ({ x: x * k, y: y * k })) };
-      case 'kreis':
-      case 'halbkreis':
-        return { ...shape, x: shape.x * k, y: shape.y * k, r: shape.r * k };
-      case 'oval':
-        return { ...shape, x: shape.x * k, y: shape.y * k, width: shape.width * k, height: shape.height * k };
-    }
-  });
-}
 
 // --- Motive ------------------------------------------------------------------------------------------
 
@@ -630,8 +570,6 @@ const block: ArtSpec = {
 /** Jede Stufe ist etwas größer (Design-System › Insel: „jede Stufe etwas größer mit einem Detail“). */
 const stageScale: Readonly<Record<Stage, number>> = { 1: 1, 2: 1.1, 3: 1.2 };
 
-type Motif = Readonly<{ draw: (stage: Stage) => ArtPrimitive[]; light: ArtPoint | null }>;
-
 /** Motiv je Bauplan des Katalogs. */
 const motifs: Readonly<Record<string, Motif>> = {
   holzweg: { draw: holzweg, light: null },
@@ -650,6 +588,7 @@ const motifs: Readonly<Record<string, Motif>> = {
   briefkasten: { draw: briefkasten, light: null },
   seerosenteich: { draw: seerosenteich, light: null },
   schilfgras: { draw: schilfgras, light: null },
+  ...bauenLevelMotifs,
 };
 
 /** Deko und Tiere haben keine Stufen; sie stehen als Stufe 1 ohne Licht. */

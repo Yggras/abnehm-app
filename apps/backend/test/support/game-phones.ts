@@ -170,9 +170,9 @@ export function proposalOn(phone: GamePhone) {
  * Philipp und Anna mit je einem Gerät, noch ungekoppelt und auf dem Stand des Servers. Tests der
  * Challenge-Anteile (#210) geben dem Server einen `PlanReader`-Fake und den Geräten eigene Wochenpläne.
  */
-export async function gamePhones({ planReader, phonePlanReader }: { planReader?: ReaderPort<PlanReader>; phonePlanReader?: PlanReader } = {}) {
+export async function gamePhones({ planReader, phonePlanReader, syncPullPageSize }: { planReader?: ReaderPort<PlanReader>; phonePlanReader?: PlanReader; syncPullPageSize?: number } = {}) {
   const clock = createTestClock(worldStart);
-  const backend = await createTestBackend({ clock, ...(planReader !== undefined && { planReader }) });
+  const backend = await createTestBackend({ clock, ...(planReader !== undefined && { planReader }), ...(syncPullPageSize !== undefined && { syncPullPageSize }) });
   const philipp = await personWithSession(backend, 'philipp@example.test', 'Philipp');
   const anna = await personWithSession(backend, 'anna@example.test', 'Anna');
   const philippsPhone = await gamePhone(backend, philipp.accountId, philipp.device, { planReader: phonePlanReader });
@@ -183,8 +183,8 @@ export async function gamePhones({ planReader, phonePlanReader }: { planReader?:
 }
 
 /** Anna hat Natur vorgeschlagen, Philipp hat angenommen: Momo ist geschlüpft, beide Geräte sind auf dem Stand. */
-export async function hatchedPhones() {
-  const world = await gamePhones();
+export async function hatchedPhones(options: Parameters<typeof gamePhones>[0] = {}) {
+  const world = await gamePhones(options);
   await coupleByInvitation(world.backend, world.philipp.device, world.anna.device);
   await world.annasPhone.sync();
   world.annasPhone.game.proposeRoles('natur');

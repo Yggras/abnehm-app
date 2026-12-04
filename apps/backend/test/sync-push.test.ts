@@ -8,7 +8,7 @@ import { payloadHash } from '../src/sync/sync.ts';
 import { createTestBackend } from './support/app.ts';
 import { newDevice, signIn, defaultPassword } from './support/auth-client.ts';
 import { personWithSession } from './support/authorization.ts';
-import { deleteOp, faultyWaterEntity, installationB, push, pushRaw, testWaterEntity, upsertOp, water } from './support/sync.ts';
+import { deleteOp, faultyWaterEntity, installationB, personUpsert, push, pushRaw, testWaterEntity, upsertOp, water } from './support/sync.ts';
 
 // Push über die echte Hono-App mit Postgres (Spezifikation 0, Abschnitt 10; #99): terminale Ergebnisse,
 // Retry nach verlorener Antwort, gemischter Batch, transienter Rollback, Löschmarkierungen,
@@ -207,21 +207,7 @@ describe('Push', () => {
   it('ändert die Person über den Upsert, aber nie ihre Zeitzone oder den Konto-Verweis; Löschen gibt es nicht', async () => {
     const { backend, anna } = await setup();
     const [before] = await backend.database.db.select().from(person).where(eq(person.id, anna.personId));
-    const upsert = {
-      id: anna.personId,
-      displayName: 'Anna B.',
-      calculationSex: null,
-      birthDate: null,
-      heightCm: null,
-      activityLevel: null,
-      pregnantOrBreastfeeding: null,
-      knownEatingDisorder: null,
-      disclaimerAcceptedAt: null,
-      onboardingStatus: 'begonnen',
-      onboardingCompletedAt: null,
-      goalWeightReachedG: null,
-      goalWeightReachedAt: null,
-    };
+    const upsert = personUpsert(anna.personId, 'Anna B.');
 
     const results = await push(backend, anna.device, [
       upsertOp(anna.personId, upsert, { entityType: 'person' }),
