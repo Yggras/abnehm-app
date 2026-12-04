@@ -9,6 +9,8 @@ import type {
   SportRecordedOutcome,
   SportUpdatedOutcome,
   WaterAddedOutcome,
+  WaterDeletedOutcome,
+  WaterUpdatedOutcome,
   WeightDeletedOutcome,
   WeightRecordedOutcome,
   WeightUpdatedOutcome,
@@ -27,7 +29,8 @@ import { sportWeekSource, type SportWeekState } from './sport-week';
 import { sportTodaySource } from './sport-today';
 import type { Source } from '../shell/followed-source';
 import type { Refresh } from './observed-source';
-import { addWaterEntry, undoWater, type WaterUndo } from './water';
+import { addWaterEntry, deleteWaterEntry, undoWater, updateWaterEntry, type WaterBooking, type WaterChanged, type WaterInput, type WaterUndo } from './water';
+import { waterDaySource, type WaterDayState } from './water-day';
 import { waterTodaySource } from './water-today';
 import {
   deleteWeightEntry,
@@ -58,11 +61,25 @@ export type TrackerDependencies = Readonly<{
 
 export type Trackers = Readonly<{
   /**
-   * Bucht Wasser jetzt, in einer eigenen lokalen Transaktion. Das Ergebnis enthält Meldung, Werte und
+   * Bucht Wasser jetzt oder, mit `localDate`, an einem früheren Tag zur Uhrzeit von jetzt (Nachtragen im
+   * Detailbildschirm, #172), in einer eigenen lokalen Transaktion. Das Ergebnis enthält Meldung, Werte und
    * einen flüchtigen Undo-Token für „Rückgängig“. Wirft `InvalidTrackerInputError` außerhalb von
-   * 1–3000 ml, ohne etwas zu schreiben.
+   * 1–3000 ml und für einen Tag nach heute, ohne etwas zu schreiben.
    */
-  addWater(input: Readonly<{ ml: number }>): WaterAddedOutcome;
+  addWater(input: WaterBooking): WaterAddedOutcome;
+  /**
+   * Ändert Menge, Uhrzeit und Tag eines Wassereintrags, in einer eigenen lokalen Transaktion, und meldet
+   * den alten und den neuen Tag. Zone und Offset bleiben die der Anlage. „Rückgängig“ schreibt die
+   * vorherigen Werte zurück. Wirft `InvalidTrackerInputError` außerhalb von 1–3000 ml, für einen Zeitpunkt
+   * in der Zukunft und für einen unbekannten oder gelöschten Eintrag, ohne etwas zu schreiben.
+   */
+  updateWater(entryId: EntityId, input: WaterInput): WaterUpdatedOutcome;
+  /**
+   * Löscht einen Wassereintrag ohne Bestätigungsdialog, in einer eigenen lokalen Transaktion. „Rückgängig“
+   * legt einen neuen Eintrag mit neuer ID und denselben fachlichen Werten an. Wirft
+   * `InvalidTrackerInputError` für einen unbekannten oder schon gelöschten Eintrag.
+   */
+  deleteWater(entryId: EntityId): WaterDeletedOutcome;
   /**
    * Trägt ein manuell gemessenes Gewicht ein, in einer eigenen lokalen Transaktion. Lokaler Tag, Zone
    * und Offset gehören zum Messzeitpunkt in der Zone der Uhr. Wirft `InvalidTrackerInputError` außerhalb
@@ -129,7 +146,7 @@ export type Trackers = Readonly<{
   lastWeights(except?: EntityId): LastWeights | null;
   /**
    * Macht die Buchung zum Token höchstens einmal rückgängig, in einer eigenen Transaktion. Es kennt nur
-   * Tokens aus `addWater`, `recordWeight`, `updateWeight`, `deleteWeight`, `recordSport`, `updateSport`,
+   * Tokens aus `addWater`, `updateWater`, `deleteWater`, `recordWeight`, `updateWeight`, `deleteWeight`, `recordSport`, `updateSport`,
    * `deleteSport`, `hideImported` und `overrideActivityType`; Buchungen über
    * `water.quick_add` nimmt die Quick-Command-Registry mit ihren eigenen Tokens zurück.
    */
@@ -167,6 +184,12 @@ export type Trackers = Readonly<{
    */
   waterToday(planReader: PlanReader, refresh: Refresh): TodaySource<'trackers.water'>;
   /**
+   * Lesemodell des Wasser-Detailbildschirms für einen lokalen Tag: gezählte ml, Wasserziel der an ihm gültigen
+   * Zielversion aus dem `PlanReader` und die Einträge des Tags. `localDate` ist ein Tag bis heute, `null`
+   * heute nach der Uhr. `refresh` stößt das erneute Lesen ohne Datenbankänderung an, etwa am Tageswechsel.
+   */
+  waterDay(planReader: PlanReader, refresh: Refresh, localDate: LocalDate | null): Source<WaterDayState>;
+  /**
    * Beitrag `trackers.weight` für „Heute“: letztes Tagesgewicht und Stand des Wiegetags samt nächstem
    * Wiegetag aus dem `PlanReader`. `refresh` stößt das erneute Lesen ohne Datenbankänderung an.
    */
@@ -203,14 +226,19 @@ export function createTrackers(dependencies: TrackerDependencies): Trackers {
     values,
     undoToken: tokens.issue(database, (tx) => undoSport(tx, dependencies, undo)),
   });
+  /** Ergebnis eines Wasserbefehls nach seiner Transaktion: Meldung und Werte samt Undo-Token. */
+  const waterOutcome = <K extends string>({ messageKey, values, undo }: WaterChanged<K>) => ({
+    messageKey,
+    values,
+    undoToken: tokens.issue(database, (tx) => undoWater(tx, dependencies, undo)),
+  });
   /** Undo-Token eines Befehls für importierte Einträge. */
   const importedUndoToken = (undo: ImportedUndo) => tokens.issue(database, (tx) => undoImported(tx, dependencies, undo));
 
   return {
-    addWater({ ml }) {
-      const { messageKey, values, undo } = database.transaction((tx) => addWaterEntry(tx, dependencies, ml));
-      return { messageKey, values, undoToken: tokens.issue(database, (tx) => undoWater(tx, dependencies, undo)) };
-    },
+    addWater: (input) => waterOutcome(database.transaction((tx) => addWaterEntry(tx, dependencies, input))),
+    updateWater: (entryId, input) => waterOutcome(database.transaction((tx) => updateWaterEntry(tx, dependencies, entryId, input))),
+    deleteWater: (entryId) => waterOutcome(database.transaction((tx) => deleteWaterEntry(tx, dependencies, entryId))),
     recordWeight: (input) => weightOutcome(database.transaction((tx) => recordWeightEntry(tx, dependencies, dependencies.newId(), input))),
     updateWeight: (entryId, input) => weightOutcome(database.transaction((tx) => updateWeightEntry(tx, dependencies, entryId, input))),
     deleteWeight: (entryId) => weightOutcome(database.transaction((tx) => deleteWeightEntry(tx, dependencies, entryId))),
@@ -237,7 +265,7 @@ export function createTrackers(dependencies: TrackerDependencies): Trackers {
     quickCommands: {
       'water.quick_add': quickCommandHandler<'water.quick_add', WaterUndo>({
         execute(tx, { ml }) {
-          const { messageKey, values, undo } = addWaterEntry(tx, dependencies, ml);
+          const { messageKey, values, undo } = addWaterEntry(tx, dependencies, { ml });
           return { messageKey, values, undoData: undo };
         },
         undo: (tx, undo) => undoWater(tx, dependencies, undo),
@@ -247,6 +275,7 @@ export function createTrackers(dependencies: TrackerDependencies): Trackers {
     weightTrendReader: createWeightTrendReader(database),
     weightDetail: (planReader, refresh) => weightDetailSource(dependencies, planReader, refresh),
     waterToday: (planReader, refresh) => waterTodaySource(dependencies, planReader, refresh),
+    waterDay: (planReader, refresh, localDate) => waterDaySource(dependencies, planReader, refresh, localDate),
     weightToday: (planReader, refresh) => weightTodaySource(dependencies, planReader, refresh),
     sportToday: (planReader, refresh) => sportTodaySource(dependencies, planReader, refresh),
     sportWeek: (planReader, refresh, week) => sportWeekSource(dependencies, planReader, refresh, week),

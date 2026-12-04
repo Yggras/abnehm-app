@@ -3,10 +3,11 @@ import { StyleSheet, View } from 'react-native';
 
 import { localDateAfter, type LocalDate } from '@abnehm/contracts/base';
 
-import { Button, Card, Icon, IconButton, ListGroup, ListRow, ProgressBar, Sheet, space, Text } from '../design';
+import { Button, Card, ListGroup, ListRow, Sheet, space, Text } from '../design';
 import { openTarget } from '../navigation';
 import { activityNames } from '../shell/texts';
 import { activityIcons } from './activity-icons';
+import { PeriodSwitch, ProgressSummary } from './DetailSummary';
 import { originNames } from './entry-texts';
 import { ImportedEntrySheet, type ImportedSheetTrackers } from './ImportedEntrySheet';
 import { SportEntryForm, type EditedSport, type SportFormTrackers } from './SportEntryForm';
@@ -65,52 +66,34 @@ export function SportWeekContent({ week, trackers, onWeek }: SportWeekContentPro
  */
 function WeekSummary({ week }: { week: SportWeek }) {
   const target = week.weeklyTargetMinutes;
-  const reached = target !== null && target > 0 && week.weekMinutes >= target;
   return (
-    <Card>
-      <View style={styles.summary}>
-        <View style={styles.total}>
-          <Text variant="numberXl">{sportTexts.minutes(week.weekMinutes)}</Text>
-          <Text tone="inkMuted">{target === null ? sportTexts.thisWeek : sportTexts.ofTarget(target)}</Text>
-          {reached ? (
-            <View style={styles.reached}>
-              <Icon name="check" size="sm" tone="success" />
-              <Text variant="label" tone="success">
-                {sportTexts.reached}
-              </Text>
-            </View>
-          ) : null}
+    <ProgressSummary
+      total={sportTexts.minutes(week.weekMinutes)}
+      of={target === null ? sportTexts.thisWeek : sportTexts.ofTarget(target)}
+      progress={target === null ? null : { label: sportTexts.barLabel, value: week.weekMinutes, target, valueText: sportTexts.progress(week.weekMinutes, target) }}
+    >
+      {week.isCurrent ? (
+        <View style={styles.add}>
+          <Button compact variant="secondary" label={sportTexts.add} onPress={() => openTarget(addTarget)} />
         </View>
-        {target !== null ? (
-          <ProgressBar label={sportTexts.barLabel} value={week.weekMinutes} target={target} valueText={sportTexts.progress(week.weekMinutes, target)} legend={false} />
-        ) : null}
-        {week.isCurrent ? (
-          <View style={styles.add}>
-            <Button compact variant="secondary" label={sportTexts.add} onPress={() => openTarget(addTarget)} />
-          </View>
-        ) : null}
-      </View>
-    </Card>
+      ) : null}
+    </ProgressSummary>
   );
 }
 
 /** Vorige und nächste Woche; über die laufende Woche hinaus geht es nicht. */
 function WeekSwitch({ week, onWeek }: Pick<SportWeekContentProps, 'week' | 'onWeek'>) {
-  const previousSunday = localDateAfter(week.monday, -1);
   const nextMonday = localDateAfter(week.sunday, 1);
   return (
-    <View style={styles.switch}>
-      <IconButton icon="back" accessibilityLabel={sportTexts.previousWeek} onPress={() => onWeek(previousSunday)} />
-      <Text variant="headline" accessibilityRole="header" accessibilityLabel={`${sportTexts.weekTitle(week)}, ${sportTexts.weekSpoken(week)}`} style={styles.title}>
-        {sportTexts.weekTitle(week)}
-      </Text>
-      <IconButton
-        icon="chevron"
-        accessibilityLabel={sportTexts.nextWeek}
-        disabled={week.isCurrent}
-        onPress={() => onWeek(nextMonday >= week.today ? null : nextMonday)}
-      />
-    </View>
+    <PeriodSwitch
+      title={sportTexts.weekTitle(week)}
+      spokenTitle={`${sportTexts.weekTitle(week)}, ${sportTexts.weekSpoken(week)}`}
+      previousLabel={sportTexts.previousWeek}
+      nextLabel={sportTexts.nextWeek}
+      isLatest={week.isCurrent}
+      onPrevious={() => onWeek(localDateAfter(week.monday, -1))}
+      onNext={() => onWeek(nextMonday >= week.today ? null : nextMonday)}
+    />
   );
 }
 
@@ -151,11 +134,6 @@ function editedOf({ id, activityType, durationMinutes, startedAt, activeMilliKca
 }
 
 const styles = StyleSheet.create({
-  switch: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
-  title: { flex: 1, textAlign: 'center' },
   day: { gap: space[2] },
-  summary: { gap: space[3] },
-  total: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: space[2] },
-  reached: { flexDirection: 'row', alignItems: 'center', gap: space[1] },
   add: { alignItems: 'flex-end' },
 });

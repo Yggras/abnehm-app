@@ -23,7 +23,7 @@ import { countedWaterMl, dayWeights, isWeighDay, showsTrend, trackerStatus, week
 
 // Nachweis für #112, #116 und #117: Format der Seed-Manifeste, Baukasten der Bereichsbeiträge und die
 // Partner-Szenarien `gekoppelt` und `nach_entkopplung`; für #171 die Wassereinträge von solo und seine
-// Varianten je Status des Wasser-Mini-Trackers; für #173 die Sportwoche von solo und seine Varianten. Dass Server und Geräte die Manifeste tatsächlich so
+// Varianten je Status des Wasser-Mini-Trackers; für #173 die Sportwoche von solo und seine Varianten; für #172 das Wasser früherer Tage. Dass Server und Geräte die Manifeste tatsächlich so
 // herstellen und erreichen, prüft `apps/backend/test/seed-partner-app.test.ts`.
 
 const solo = seedManifests.solo;
@@ -95,6 +95,8 @@ describe('Seed-Manifest', () => {
         expect.objectContaining({ entity_type: 'sport_entry', entity_id: id, owner_person_id: philipp, operation: 'upsert' })),
       expect.objectContaining({ entity_type: 'own_food', entity_id: skyrCorrection, owner_person_id: philipp, operation: 'upsert' }),
       expect.objectContaining({ entity_type: 'meal_favorite', entity_id: seedIds.mealFavorite.philippBircherMitApfel, owner_person_id: philipp, operation: 'upsert' }),
+      ...[...seedIds.waterEntry.philippFruehereTage, seedIds.waterEntry.philippVerschoben].map((id) =>
+        expect.objectContaining({ entity_type: 'water_entry', entity_id: id, owner_person_id: philipp, operation: 'upsert' })),
     ]);
   });
 
@@ -311,6 +313,28 @@ describe('Seed-Manifest', () => {
         ['2026-10-08', 'krafttraining'],
         ['2026-10-08', 'yoga_dehnen'],
       ]);
+    }
+  });
+
+  it('solo und seine Varianten: Wasser an früheren Tagen unter dem Ziel und ein auf gestern verschobener Eintrag (#172)', () => {
+    for (const scenario of ['solo', 'solo-wasser-leer', 'solo-sport-erreicht'] as const) {
+      const rows = seedManifests[scenario].initial.server.water_entry ?? [];
+      const entries = rows.map((row) => ({ amountMl: Number(row.amount_ml), localDate: String(row.local_date), deletedAt: null }));
+      const target = Number(seedManifests[scenario].initial.server.goal_version?.[0]?.water_target_ml);
+
+      expect(countedWaterMl(entries, seedDays.vorgestern)).toBe(750);
+      expect(countedWaterMl(entries, seedDays.gestern)).toBe(1250);
+      // Unter dem Wasserziel: Die beim Öffnen nachgeholten Tagesziele bleiben offen, es entsteht keine Energie.
+      expect(Math.max(750, 1250)).toBeLessThan(target);
+      const moved = rows.find((row) => row.id === seedIds.waterEntry.philippVerschoben);
+      // Heute um 08:10 gebucht, um 08:12 auf gestern 21:30 in Berlin verschoben.
+      expect(moved).toMatchObject({
+        logged_at: '2026-10-13T19:30:00.000Z',
+        local_date: seedDays.gestern,
+        created_at: '2026-10-14T06:10:00.000Z',
+        updated_at: '2026-10-14T06:12:00.000Z',
+        deleted_at: null,
+      });
     }
   });
 

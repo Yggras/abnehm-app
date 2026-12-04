@@ -16,10 +16,12 @@ import {
   SportRecordedOutcome,
   SportUpdatedOutcome,
   WaterAddedOutcome,
-  WaterAddedValues,
+  WaterDeletedOutcome,
   WaterEntryRecord,
   WaterEntryUpsert,
+  WaterMessageValues,
   WaterMl,
+  WaterUpdatedOutcome,
   WeightEntryRecord,
   WeightEntryUpsert,
   WeightDeletedOutcome,
@@ -96,7 +98,7 @@ export const trackerFixtures = {
       'mit Serverversion': { ...water, personId: philipp, createdAt: now, updatedAt: now, serverVersion: '1842' },
     },
   }),
-  WaterAddedValues: fixtures(WaterAddedValues, {
+  WaterMessageValues: fixtures(WaterMessageValues, {
     valid: { '+250 ml': { ml: 250 }, 'Flasche': { ml: 500 } },
     invalid: { 'ohne Menge': {}, 'mit Tagessumme': { ml: 250, countedMl: 1500 } },
   }),
@@ -107,6 +109,21 @@ export const trackerFixtures = {
       'fremde Meldung': { messageKey: 'shell.nicht_geklappt', values: { ml: 250 }, undoToken: 'undo-7f3a' },
       'fertiger Text': { messageKey: 'wasser.hinzugefuegt', values: { ml: 250, text: '+250 ml Wasser' }, undoToken: 'undo-7f3a' },
       'synchronisiertes Feld': { messageKey: 'wasser.hinzugefuegt', values: { ml: 250 }, undoToken: 'undo-7f3a', entryId: philipp },
+    },
+  }),
+  WaterUpdatedOutcome: fixtures(WaterUpdatedOutcome, {
+    valid: { 'Eintrag gespeichert': { messageKey: 'wasser.geaendert', values: { ml: 500 }, undoToken: 'undo-7f3d' } },
+    invalid: {
+      'ohne Rückgängig': { messageKey: 'wasser.geaendert', values: { ml: 500 } },
+      'Meldung des Buchens': { messageKey: 'wasser.hinzugefuegt', values: { ml: 500 }, undoToken: 'undo-7f3d' },
+      'mit Zeitpunkt': { messageKey: 'wasser.geaendert', values: { ml: 500, loggedAt: now }, undoToken: 'undo-7f3d' },
+    },
+  }),
+  WaterDeletedOutcome: fixtures(WaterDeletedOutcome, {
+    valid: { 'Eintrag gelöscht': { messageKey: 'wasser.geloescht', values: { ml: 250 }, undoToken: 'undo-7f3d' } },
+    invalid: {
+      'ohne Rückgängig': { messageKey: 'wasser.geloescht', values: { ml: 250 } },
+      'über 3000 ml': { messageKey: 'wasser.geloescht', values: { ml: 3001 }, undoToken: 'undo-7f3d' },
     },
   }),
   ActivityType: fixtures(ActivityType, {

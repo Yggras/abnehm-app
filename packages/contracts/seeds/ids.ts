@@ -86,6 +86,9 @@ export const seedIds = {
     philippUngesichert: id('0020', 12),
     /** In `tage_ohne_app_oeffnung` (#131): am 07.10. außerhalb, am 10.10. innerhalb des Nachholfensters. */
     philippOhneAppOeffnung: [id('0020', 13), id('0020', 14)],
+    /** Frühere Tage in `solo` und seinen Varianten (#172): vorgestern eines, gestern zwei und ein von heute dorthin verschobenes. */
+    philippFruehereTage: [id('0020', 16), id('0020', 17), id('0020', 18)],
+    philippVerschoben: id('0020', 19),
   },
   // 0021/4–6: Philipps weitere Messungen in den Gewichts-Varianten von `solo` (#176).
   // 0021/7–15: Philipps frühere Messungen der letzten 30 Tage in den Partner-Szenarien (#181), 0021/16: sein Waagenimport.

@@ -1,7 +1,7 @@
 import { and, asc, eq } from 'drizzle-orm';
 
-import { EntityId, LocalDate, type Instant, type ServerVersion } from '@abnehm/contracts/base';
-import { countedWaterMl, type WaterEntryFacts } from '@abnehm/contracts/tracker-rules';
+import { EntityId, Instant, LocalDate, TimeZone, type ServerVersion } from '@abnehm/contracts/base';
+import { countedWaterMl } from '@abnehm/contracts/tracker-rules';
 import type { WaterEntryUpsert } from '@abnehm/contracts/trackers';
 
 import type { ReadContext, TransactionContext } from '../local-db';
@@ -14,7 +14,12 @@ import { sqliteOf } from '../local-db/sqlite';
 /** Was Befehle und Sync von einem gespeicherten Eintrag wissen müssen. */
 export type StoredWaterEntry = Readonly<{
   personId: EntityId;
+  amountMl: number;
+  loggedAt: Instant;
   localDate: LocalDate;
+  /** Zone und Offset der Anlage; Bearbeiten ändert sie nie (Spezifikation 3, Abschnitt 4). */
+  timeZone: TimeZone;
+  utcOffsetMinutes: number;
   deletedAt: Instant | null;
   serverVersion: ServerVersion | null;
 }>;
@@ -35,14 +40,14 @@ export function tombstoneWaterEntry(tx: TransactionContext, entityId: EntityId, 
 }
 
 export function readWaterEntry(tx: ReadContext, entityId: EntityId): StoredWaterEntry | undefined {
-  const row = sqliteOf(tx)
-    .select({ personId: waterEntry.personId, localDate: waterEntry.localDate, deletedAt: waterEntry.deletedAt, serverVersion: waterEntry.serverVersion })
-    .from(waterEntry)
-    .where(eq(waterEntry.id, entityId))
-    .get();
+  const row = sqliteOf(tx).select().from(waterEntry).where(eq(waterEntry.id, entityId)).get();
   return row && {
     personId: EntityId.parse(row.personId),
+    amountMl: row.amountMl,
+    loggedAt: Instant.parse(row.loggedAt),
     localDate: LocalDate.parse(row.localDate),
+    timeZone: TimeZone.parse(row.timeZone),
+    utcOffsetMinutes: row.utcOffsetMinutes,
     deletedAt: row.deletedAt as Instant | null,
     serverVersion: row.serverVersion as ServerVersion | null,
   };
@@ -53,12 +58,30 @@ export function countedWaterMlOfDay(tx: ReadContext, personId: EntityId, localDa
   return countedWaterMl(waterEntriesOfDay(tx, personId, localDate), localDate);
 }
 
-/** Alle Einträge einer Person an einem lokalen Tag, auch gelöschte; die Zählregel filtert selbst. */
-export function waterEntriesOfDay(tx: ReadContext, personId: EntityId, localDate: LocalDate): WaterEntryFacts[] {
+/** Ein gespeicherter Eintrag eines Tags, wie ihn Zählregel und Liste des Detailbildschirms brauchen. */
+export type WaterRow = Readonly<{ id: EntityId; amountMl: number; loggedAt: Instant; localDate: LocalDate; timeZone: TimeZone; deletedAt: Instant | null }>;
+
+/** Alle Einträge einer Person an einem lokalen Tag, auch gelöschte, der früheste zuerst; die Zählregel filtert selbst. */
+export function waterEntriesOfDay(tx: ReadContext, personId: EntityId, localDate: LocalDate): WaterRow[] {
   return sqliteOf(tx)
-    .select({ amountMl: waterEntry.amountMl, localDate: waterEntry.localDate, deletedAt: waterEntry.deletedAt })
+    .select({
+      id: waterEntry.id,
+      amountMl: waterEntry.amountMl,
+      loggedAt: waterEntry.loggedAt,
+      localDate: waterEntry.localDate,
+      timeZone: waterEntry.timeZone,
+      deletedAt: waterEntry.deletedAt,
+    })
     .from(waterEntry)
     .where(and(eq(waterEntry.personId, personId), eq(waterEntry.localDate, localDate)))
     .orderBy(asc(waterEntry.loggedAt), asc(waterEntry.id))
-    .all();
+    .all()
+    .map((row) => ({
+      id: EntityId.parse(row.id),
+      amountMl: row.amountMl,
+      loggedAt: Instant.parse(row.loggedAt),
+      localDate: LocalDate.parse(row.localDate),
+      timeZone: TimeZone.parse(row.timeZone),
+      deletedAt: row.deletedAt === null ? null : Instant.parse(row.deletedAt),
+    }));
 }

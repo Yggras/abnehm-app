@@ -283,6 +283,29 @@ const weighings = {
     ...weighingsSolo,
   ],
 } as const satisfies Partial<Record<SeedScenarioKey, readonly SeedWeighing[]>>;
+/**
+ * Philipps Wasser an früheren Tagen in `solo` und seinen Varianten, für den Tageswechsel des
+ * Wasser-Detailbildschirms (#172): vorgestern 750 ml, gestern 500 und 250 ml und dazu ein Eintrag mit 500 ml,
+ * den Philipp heute um 08:10 gebucht und um 08:12 auf gestern 21:30 verschoben hat. Beide Tage bleiben unter
+ * dem Wasserziel von 2500 ml, damit die nachgeholten Tagesziele offen bleiben und keine Energie entsteht.
+ * Heute und damit Mini-Tracker und Tagesziele bleiben unberührt.
+ */
+const wasserFruehereTage: SeedPart = {
+  area: 'tracker',
+  entities: [
+    seedWaterEntry({ id: seedIds.waterEntry.philippFruehereTage[0], personId: philipp, amountMl: 750, loggedAt: '2026-10-12T12:00:00.000Z', localDate: seedDays.vorgestern }),
+    seedWaterEntry({ id: seedIds.waterEntry.philippFruehereTage[1], personId: philipp, amountMl: 500, loggedAt: '2026-10-13T06:00:00.000Z', localDate: seedDays.gestern }),
+    seedWaterEntry({ id: seedIds.waterEntry.philippFruehereTage[2], personId: philipp, amountMl: 250, loggedAt: '2026-10-13T13:00:00.000Z', localDate: seedDays.gestern }),
+    seedWaterEntry({
+      id: seedIds.waterEntry.philippVerschoben,
+      personId: philipp,
+      amountMl: 500,
+      loggedAt: '2026-10-13T19:30:00.000Z',
+      localDate: seedDays.gestern,
+      edited: { createdAt: '2026-10-14T06:10:00.000Z', updatedAt: '2026-10-14T06:12:00.000Z' },
+    }),
+  ],
+};
 
 /**
  * Was `solo` und seine Varianten unterscheidet: Wasser von heute, Sportwoche, Wochenplan, Messungen und Tempo;
@@ -571,7 +594,15 @@ export const soloParts = soloPartsWith(soloVariants.solo);
 function soloScenario(scenario: SoloScenario): SeedManifest {
   const state = withLocalRows(
     buildSeedState({
-      parts: [...soloPartsWith(soloVariants[scenario]), soloEigeneLebensmittel, soloLebensmittelfavoriten, sportVorwoche, soloBarcodeKorrektur, soloMahlzeitenfavorit],
+      parts: [
+        ...soloPartsWith(soloVariants[scenario]),
+        soloEigeneLebensmittel,
+        soloLebensmittelfavoriten,
+        sportVorwoche,
+        soloBarcodeKorrektur,
+        soloMahlzeitenfavorit,
+        wasserFruehereTage,
+      ],
       createdAt: seedClock.instant,
       devices: { [seedInstallations.philippIphone.key]: { personId: philipp, cursor: 'latest' } },
     }),
@@ -582,6 +613,7 @@ function soloScenario(scenario: SoloScenario): SeedManifest {
   return SeedManifest.parse({
     formatVersion: 1,
     scenario,
+    // Revision 13: Wassereinträge an früheren Tagen samt einem auf gestern verschobenen seit #172.
     // Revision 12: ein Mahlzeitenfavorit seit #159.
     // Revision 11: gescannte Produkte seit #160 (eine Barcode-Korrektur, drei Einträge im lokalen OFF-Cache).
     // Revision 10: ein Lebensmittelfavorit und Frühstücke am Rand des 30-Tage-Fensters seit #158.
@@ -592,7 +624,7 @@ function soloScenario(scenario: SoloScenario): SeedManifest {
     // Revision 5: Sporteinträge seit #173 im Änderungsprotokoll, eine Einheit mehr am Montag.
     // Revision 4: Gewichtseinträge seit #175 im Änderungsprotokoll, heute ist Wiegetag. Revision 3:
     // Philipps Frühstück aus der Suche seit #155; Revision 2: Wassereinträge seit #171 im Änderungsprotokoll.
-    revision: 12,
+    revision: 13,
     clock: seedClock,
     localDates: seedDays,
     catalogVersion: null,

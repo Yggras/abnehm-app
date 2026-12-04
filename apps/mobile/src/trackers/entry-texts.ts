@@ -3,7 +3,8 @@ import { localDateAfter, weekdayOf, type Instant, type LocalDate, type TimeZone 
 import type { ImportOrigin } from '@abnehm/contracts/tracker-rules';
 
 // Gemeinsame Texte der Eintragslisten des Tracker-Bereichs (Spezifikation 3, Abschnitt 5): Tag, Uhrzeit und
-// Herkunft eines Eintrags, etwa in der Messliste des Gewichts und der Wochenübersicht des Sports.
+// Herkunft eines Eintrags, etwa in der Messliste des Gewichts, der Wochenübersicht des Sports und der
+// Tagesliste des Wassers.
 
 const weekdaysShort = { montag: 'Mo', dienstag: 'Di', mittwoch: 'Mi', donnerstag: 'Do', freitag: 'Fr', samstag: 'Sa', sonntag: 'So' } as const;
 
@@ -13,6 +14,12 @@ export function dayText(localDate: LocalDate, today: LocalDate): string {
   if (localDateAfter(localDate, 1) === today) return 'gestern';
   const [, month, day] = localDate.split('-');
   return `${weekdaysShort[weekdayOf(localDate)]}, ${day}.${month}.`;
+}
+
+/** Als Überschrift: „Heute“, „Gestern“ oder Wochentag und Datum, etwa „Mo, 12.10.“. */
+export function dayTitle(localDate: LocalDate, today: LocalDate): string {
+  const text = dayText(localDate, today);
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 /** Datum ohne Wochentag, etwa „12.10.“. */

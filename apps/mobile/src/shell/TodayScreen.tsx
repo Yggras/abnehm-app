@@ -243,7 +243,11 @@ function Tracker({ label, value, of, status, detail, quick, quickLabel, progress
   return <View style={styles.tracker}>
     <Pressable accessibilityRole="button" accessibilityLabel={`${label}: ${valueText}${status ? `, ${status}` : ''}. Details öffnen`}
       style={styles.trackerDetail} onPress={() => action(detail)}>
-      <Text variant="headline">{label}</Text>
+      {/* Der Pfeil zeigt, dass die Fläche die Details öffnet (Impeccable-Kritik von #171, entschieden in #172). */}
+      <View style={styles.trackerLabel}>
+        <Text variant="headline" style={styles.flex}>{label}</Text>
+        <Icon name="chevron" size="sm" tone="inkMuted" />
+      </View>
       <Text variant="numberM">{value}</Text>
       {of ? <Text variant="caption" tone="inkMuted">{of}</Text> : null}
     </Pressable>
@@ -360,4 +364,7 @@ const styles = StyleSheet.create({
   levelHalf: { flex: 1 }, ownFill: { height: '100%', backgroundColor: color.self }, partnerFill: { height: '100%', alignSelf: 'flex-end', backgroundColor: color.partner },
   tracker: { gap: space[2], padding: space[3], borderRadius: radius.md, backgroundColor: color.surfaceCard, boxShadow: boxShadow.card },
   trackerDetail: { minHeight: size.touchMin, minWidth: size.touchMin, gap: space[1] },
+  // Der Pfeil ragt in den Innenabstand: Auf dem iPhone SE (85 pt Innenbreite) bräche „Gewicht“ sonst mitten im
+  // Wort um (Impeccable-Kritik von #172).
+  trackerLabel: { flexDirection: 'row', alignItems: 'center', marginRight: -space[2] },
 });

@@ -48,9 +48,12 @@ export const WaterEntryRecord = z.strictObject({
 });
 export type WaterEntryRecord = z.infer<typeof WaterEntryRecord>;
 
-/** Werte der Meldung nach einer Wasserbuchung, etwa „+250 ml Wasser · Rückgängig“. */
-export const WaterAddedValues = z.strictObject({ ml: WaterMl });
-export type WaterAddedValues = z.infer<typeof WaterAddedValues>;
+/**
+ * Werte der Meldungen nach Buchen, Bearbeiten und Löschen eines Wassereintrags, etwa
+ * „+250 ml Wasser · Rückgängig“: die Menge des Eintrags.
+ */
+export const WaterMessageValues = z.strictObject({ ml: WaterMl });
+export type WaterMessageValues = z.infer<typeof WaterMessageValues>;
 
 /**
  * Ergebnis von `addWater` und damit auch von `water.quick_add`: Meldung samt typisierten Werten und
@@ -58,9 +61,26 @@ export type WaterAddedValues = z.infer<typeof WaterAddedValues>;
  */
 export const WaterAddedOutcome = QuickCommandOutcome.extend({
   messageKey: z.literal('wasser.hinzugefuegt'),
-  values: WaterAddedValues,
+  values: WaterMessageValues,
 });
 export type WaterAddedOutcome = z.infer<typeof WaterAddedOutcome>;
+
+/**
+ * Ergebnis von `updateWater` (Menge, Uhrzeit oder Tag eines Eintrags geändert), etwa
+ * „500 ml Wasser gespeichert · Rückgängig“; die Menge ist die neue.
+ */
+export const WaterUpdatedOutcome = QuickCommandOutcome.extend({
+  messageKey: z.literal('wasser.geaendert'),
+  values: WaterMessageValues,
+});
+export type WaterUpdatedOutcome = z.infer<typeof WaterUpdatedOutcome>;
+
+/** Ergebnis von `deleteWater` ohne Bestätigungsdialog, etwa „250 ml Wasser gelöscht · Rückgängig“. */
+export const WaterDeletedOutcome = QuickCommandOutcome.extend({
+  messageKey: z.literal('wasser.geloescht'),
+  values: WaterMessageValues,
+});
+export type WaterDeletedOutcome = z.infer<typeof WaterDeletedOutcome>;
 
 /** Aktivitätsart eines Sporteintrags; es gibt keine Intensität (Spezifikation 3, Abschnitt 3). */
 export const ActivityType = z.enum(activityTypes);

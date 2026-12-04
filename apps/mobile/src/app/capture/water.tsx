@@ -1,3 +1,4 @@
-import { placeholderRoute } from '../../shell/Placeholder';
+import { routeScreen } from '../../navigation';
+import { WaterCaptureScreen } from '../../trackers/WaterCaptureScreen';
 
-export default placeholderRoute('capture.water');
+export default routeScreen('capture.water', WaterCaptureScreen);
