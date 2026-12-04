@@ -17,17 +17,19 @@ import { dressMomoScenario } from './support/momo-wish.ts';
 import { dailyGoalCommandScenarios } from './support/daily-goals.ts';
 import { sendEncouragementScenario } from './support/encouragement.ts';
 import type { Device } from './support/auth-client.ts';
+import { saveMealFavoriteScenario } from './support/meal-favorites.ts';
 import { confirmPhotoDraftScenario } from './support/meal-photos.ts';
 import { personTimeZoneScenario } from './support/person-time-zone.ts';
 import { planCommandScenarios } from './support/plan.ts';
 import { sharedActionCommandScenarios } from './support/shared-actions.ts';
 import { challengeCommandScenarios } from './support/challenges.ts';
 import { push, pushRaw, testWaterEntity, upsertOp, water } from './support/sync.ts';
+import { testCommandType } from '@abnehm/contracts/fixtures';
 import { EntityId, ServerVersion } from '@abnehm/contracts/base';
 import { currentSyncSchemaVersion, type OutboxOperation } from '@abnehm/contracts/sync';
 
 const command = (id: string, key: string, amountMl = 250): Extract<OutboxOperation, { businessKey: string }> => ({
-  type: 'saveMealFavorite', operationId: EntityId.parse(id), businessKey: key, payload: { amountMl, localId: id },
+  type: testCommandType, operationId: EntityId.parse(id), businessKey: key, payload: { amountMl, localId: id },
   knownServerVersion: null, schemaVersion: currentSyncSchemaVersion, createdAt: '2026-10-14T12:00:00.000Z' as never,
 });
 
@@ -36,7 +38,7 @@ async function setup() {
   const anna = await personWithSession(backend, 'anna@example.test', 'Anna');
   backend.sync.registerEntity(testWaterEntity);
   const payloadSchema = z.strictObject({ amountMl: z.int().positive(), localId: EntityId });
-  backend.sync.registerCommand({ type: 'saveMealFavorite', identity: 'mapped', policy: policies.resource('water_entry', 'befehl'),
+  backend.sync.registerCommand({ type: testCommandType, identity: 'mapped', policy: policies.resource('water_entry', 'befehl'),
     payload: payloadSchema,
     target: (operation) => ({ id: operation.payload.localId as string }),
     duplicate: (operation, original) => {
@@ -108,10 +110,10 @@ describe('Fachbefehl über Push', () => {
     const { backend } = await setup();
     // Die Welten der echten Fachbefehle sind andere; deren Fälle laufen in ihren eigenen Tests.
     const real = { ...dailyGoalCommandScenarios, ...planCommandScenarios, ...sharedActionCommandScenarios, updatePersonTimeZone: personTimeZoneScenario,
-      confirmPhotoDraft: confirmPhotoDraftScenario, buildObject: buildObjectCommandScenario, sendEncouragement: sendEncouragementScenario,
+      confirmPhotoDraft: confirmPhotoDraftScenario, saveMealFavorite: saveMealFavoriteScenario, buildObject: buildObjectCommandScenario, sendEncouragement: sendEncouragementScenario,
       upgradeObject: upgradeObjectCommandScenario, placeObject: placeObjectCommandScenario, contributeToProject: contributeToProjectCommandScenario,
       markEventsSeen: markEventsSeenScenario, claimEventReward: claimEventRewardScenario, dressMomo: dressMomoScenario, ...challengeCommandScenarios } as unknown as Parameters<typeof registeredCommandCases>[1];
-    expect(() => registeredCommandCases(backend, real)).toThrow('saveMealFavorite');
+    expect(() => registeredCommandCases(backend, real)).toThrow(testCommandType);
     const scenario = {
       policy: policies.resource('water_entry', 'befehl'),
       arrange: async () => {
@@ -136,9 +138,9 @@ describe('Fachbefehl über Push', () => {
     } satisfies AuthorizationScenario<{ backend: TestBackend; actor: Device; ownId: string },
       'ohne_sitzung' | 'fremde_person' | 'manipulierte_id'>;
     // Vollständig erst mit den Szenarien der echten Fachbefehle; deren Fälle laufen in ihren eigenen Tests (#105, #110, #128).
-    expect(() => registeredCommandCases(backend, { ...real, saveMealFavorite: scenario })).not.toThrow();
-    const cases = authorizationCases({ ...scenario, command: 'saveMealFavorite' });
-    const wrong = authorizationCases({ ...scenario, policy: policies.resource('weight_entry', 'befehl'), command: 'saveMealFavorite' });
+    expect(() => registeredCommandCases(backend, { ...real, [testCommandType]: scenario })).not.toThrow();
+    const cases = authorizationCases({ ...scenario, command: testCommandType });
+    const wrong = authorizationCases({ ...scenario, policy: policies.resource('weight_entry', 'befehl'), command: testCommandType });
     await expect(wrong.find((testCase) => testCase.name.startsWith('Fachbefehl'))!.run()).rejects.toThrow();
     for (const testCase of cases) {
       try { await testCase.run(); } catch (error) { throw new Error(`${testCase.name}: ${String(error)}`); }

@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 
 import { EntityId, Instant, ServerVersion, type SyncCursor } from '@abnehm/contracts/base';
-import { TestWaterUpsert, type TestWaterRecord } from '@abnehm/contracts/fixtures';
+import { testCommandType, TestWaterUpsert, type TestWaterRecord } from '@abnehm/contracts/fixtures';
 import {
   currentSyncSchemaVersion,
   PullResponse,
@@ -75,7 +75,7 @@ export function personUpsert(id: string, displayName: string) {
 /** Ausschließlich im Test-Artefakt injizierter Fachbefehl: eine natürliche Tageskennung. */
 const TestGoalCommand = TestWaterUpsert.extend({ localId: EntityId });
 export const testWaterCommand: ServerCommand = {
-  type: 'saveMealFavorite',
+  type: testCommandType,
   identity: 'mapped',
   policy: policies.resource('water_entry', 'befehl'),
   payload: TestGoalCommand,

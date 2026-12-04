@@ -678,6 +678,68 @@ export function confirmPhotoDraftKey(draftId: EntityId): string {
   return `fotoentwurf:${draftId}`;
 }
 
+// Mahlzeitenfavorit (Spezifikation 2, Abschnitte 7 und 11) -------------------------------------------
+
+/** Höchstlänge des Namens eines Mahlzeitenfavoriten in Zeichen (Designwert, nicht belegt). */
+export const mealFavoriteNameMaxLength = 60;
+
+/** Höchstzahl der Bestandteile: so viele Einträge, wie eine Fotomahlzeit haben kann (Designwert, nicht belegt). */
+export const mealFavoriteMaxItems = photoMealMaxEntries;
+
+/**
+ * Bestandteil eines Mahlzeitenfavoriten: Lebensmittelreferenz, übliche Menge samt Anzeigeeinheit und die
+ * letzte vollständige Fassung (Spezifikation 2, Abschnitt 7). Jeder Bestandteil hat eine Referenz, wie das
+ * Schema aus Spezifikation 0 verlangt; eine KI-Schätzung wird beim Speichern zuerst ein eigenes Lebensmittel.
+ * Die Menge passt zur Fassung wie beim Eintrag; Summen speichert der Favorit nicht.
+ */
+export const MealFavoriteItem = z
+  .strictObject({ foodRef: FoodRef, amount: EntryAmount, snapshot: NutritionSnapshot })
+  .refine((item) => item.foodRef.type === item.snapshot.source, {
+    message: 'Die Fassung passt nicht zur Lebensmittelreferenz',
+    path: ['snapshot', 'source'],
+  })
+  .refine(
+    (item) => withinSafeIntegers(() => {
+      const amount = entryAmount(item.snapshot, item.amount.displayUnit, item.amount.displayAmountMilli);
+      return amount.type === 'menge' && amount.amount.baseAmount === item.amount.baseAmount;
+    }),
+    { message: 'Die Menge passt nicht zu Fassung und Anzeige', path: ['amount'] },
+  );
+export type MealFavoriteItem = z.infer<typeof MealFavoriteItem>;
+
+const mealFavoriteFields = {
+  name: trimmedText(mealFavoriteNameMaxLength),
+  /** Geordnet; dasselbe Lebensmittel darf mehrfach vorkommen. */
+  items: z.array(MealFavoriteItem).min(1).max(mealFavoriteMaxItems),
+};
+
+/**
+ * Nutzlast des Fachbefehls `saveMealFavorite` (Spezifikation 2, Abschnitt 11): Anlegen, „Favorit
+ * aktualisieren“ und Umbenennen schreiben Name und alle Bestandteile als **eine** Operation, weil der
+ * Favorit zusammengesetzt ist. Jedes Speichern hat seine eigene `saveId`; gelöscht wird generisch
+ * (Tombstone). Es gilt Last-Write-Wins für den ganzen Favoriten.
+ */
+export const SaveMealFavorite = z.strictObject({
+  /** Je Speichern neu: fachlicher Schlüssel des Befehls (`saveMealFavoriteKey`). */
+  saveId: EntityId,
+  mealFavoriteId: EntityId,
+  ...mealFavoriteFields,
+});
+export type SaveMealFavorite = z.infer<typeof SaveMealFavorite>;
+
+/**
+ * Fachlicher Idempotenzschlüssel von `saveMealFavorite`: das einzelne Speichern. Ein Retry mit neuer
+ * Operations-ID ist `already_applied`, derselbe Schlüssel mit anderem Inhalt ein `operation_conflict`. Ein
+ * fester Schlüssel je Favorit ließe jedes spätere Aktualisieren als Konflikt enden.
+ */
+export function saveMealFavoriteKey(saveId: EntityId): string {
+  return `mahlzeitenfavorit:${saveId}`;
+}
+
+/** Kanonischer Mahlzeitenfavorit des Servers: Name und geordnete Bestandteile samt Eigentümer und Zeitpunkten. */
+export const MealFavoriteRecord = z.strictObject({ ...mealFavoriteFields, personId: EntityId, createdAt: Instant, updatedAt: Instant });
+export type MealFavoriteRecord = z.infer<typeof MealFavoriteRecord>;
+
 /** Bildschlüssel eines Fotos in der Fotoablage: 32 Zufallsbytes in base64url, nicht erratbar. */
 export const PhotoImageKey = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 export type PhotoImageKey = z.infer<typeof PhotoImageKey>;

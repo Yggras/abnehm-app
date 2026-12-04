@@ -10,6 +10,8 @@ import {
   EntryTotals,
   FoodRef,
   FoodRefType,
+  MealFavoriteItem,
+  MealFavoriteRecord,
   MealPhotoAnalysis,
   MealPhotoAnalysisComponent,
   PhotoImageKey,
@@ -36,6 +38,7 @@ import {
   PhotoDraftComponent,
   PhotoMediaType,
   PortionConversion,
+  SaveMealFavorite,
   SnapshotSource,
 } from '../src/nutrition.ts';
 import { fixtures, without } from './define.ts';
@@ -177,6 +180,17 @@ const confirmation = {
     { id: '5c7e9a1b-3d5f-4a7c-9e1b-5d7f9a1c3e05', entry: replacedEntry },
   ],
 } as const;
+
+/** Bestandteil eines Mahlzeitenfavoriten: 60 g Hafer Flocken, wie zuletzt erfasst. */
+const oatsItem = { foodRef: { type: 'bls', key: 'C133000' }, amount: searchEntry.amount, snapshot: blsSnapshot } as const;
+
+/** Bestandteil eines Mahlzeitenfavoriten: ein halber Apfel aus dem Garten (Stück aus der Umrechnung). */
+const appleItem = { foodRef: { type: 'eigen', key: ownFood }, amount: halfApple.amount, snapshot: ownSnapshot } as const;
+
+const mealFavorite = '5c7e9a1b-3d5f-4a7c-9e1b-5d7f9a1c3e06';
+const mealFavoriteSave = '5c7e9a1b-3d5f-4a7c-9e1b-5d7f9a1c3e07';
+
+const savedMealFavorite = { saveId: mealFavoriteSave, mealFavoriteId: mealFavorite, name: 'Mein Frühstück', items: [oatsItem, appleItem] } as const;
 
 export const nutritionFixtures = {
   BaseUnit: fixtures(BaseUnit, {
@@ -490,6 +504,38 @@ export const nutritionFixtures = {
       'zwei Mahlzeiten': { ...confirmation, entries: [confirmation.entries[0], { ...confirmation.entries[1], entry: { ...replacedEntry, meal: 'snacks' } }] },
       'zwei Tage': { ...confirmation, entries: [confirmation.entries[0], { ...confirmation.entries[1], entry: { ...replacedEntry, localDate: '2026-10-13' } }] },
       'mit Eigentümer': { ...confirmation, personId: philipp },
+    },
+  }),
+  MealFavoriteItem: fixtures(MealFavoriteItem, {
+    valid: { 'BLS in Gramm': oatsItem, 'eigenes Lebensmittel in Stück': appleItem },
+    invalid: {
+      'KI-Schätzung ohne Referenz': { foodRef: null, amount: photoEntry.amount, snapshot: aiSnapshot },
+      'Fassung aus einer anderen Quelle': { ...oatsItem, foodRef: { type: 'eigen', key: ownFood } },
+      'Menge passt nicht zur Anzeige': { ...oatsItem, amount: { ...oatsItem.amount, baseAmount: 61_000 } },
+      'Stück ohne Umrechnung': { ...oatsItem, amount: { baseAmount: 60_000, displayUnit: 'stueck', displayAmountMilli: 1_000 } },
+      'mit Summen': { ...oatsItem, totals: searchEntry.totals },
+    },
+  }),
+  SaveMealFavorite: fixtures(SaveMealFavorite, {
+    valid: {
+      'zwei Bestandteile': savedMealFavorite,
+      'derselbe Bestandteil zweimal': { ...savedMealFavorite, items: [oatsItem, oatsItem] },
+    },
+    invalid: {
+      'ohne Bestandteile': { ...savedMealFavorite, items: [] },
+      '31 Bestandteile': { ...savedMealFavorite, items: Array.from({ length: 31 }, () => oatsItem) },
+      'ohne Namen': { ...savedMealFavorite, name: '' },
+      'Name mit Leerraum am Rand': { ...savedMealFavorite, name: ' Mein Frühstück' },
+      'Name mit 61 Zeichen': { ...savedMealFavorite, name: 'a'.repeat(61) },
+      'ohne Speicher-ID': without(savedMealFavorite, 'saveId'),
+      'mit Eigentümer': { ...savedMealFavorite, personId: philipp },
+    },
+  }),
+  MealFavoriteRecord: fixtures(MealFavoriteRecord, {
+    valid: { 'kanonisch': { name: 'Mein Frühstück', items: [oatsItem, appleItem], personId: philipp, createdAt: now, updatedAt: now } },
+    invalid: {
+      'ohne Eigentümer': { name: 'Mein Frühstück', items: [oatsItem], createdAt: now, updatedAt: now },
+      'mit Speicher-ID': { saveId: mealFavoriteSave, name: 'Mein Frühstück', items: [oatsItem], personId: philipp, createdAt: now, updatedAt: now },
     },
   }),
   PhotoImageKey: fixtures(PhotoImageKey, {

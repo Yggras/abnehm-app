@@ -19,7 +19,7 @@ import { createBetterSqliteFiles } from '../local-db/testing/better-sqlite';
 import { createSyncRegistry, createSyncWriter } from '../sync';
 import { pendingOperations } from '../sync/outbox';
 import { seedLocalDatabase } from '../test-capabilities/seed/local-seed';
-import { appNutrition, createNutrition, foodFavoriteEntity, nutritionEntryEntity, ownFoodEntity } from '.';
+import { appNutrition, createNutrition, foodFavoriteEntity, mealFavoriteEntity, nutritionEntryEntity, ownFoodEntity } from '.';
 import type * as TestCatalogModule from './testing/test-catalog';
 import { withoutNetwork } from './testing/without-network';
 
@@ -68,7 +68,7 @@ async function openAccount({ seeded = true }: { seeded?: boolean } = {}) {
   const newId = () => EntityId.parse(`10000000-0000-4000-8000-${String(++ids).padStart(12, '0')}`);
   const nutrition = createNutrition({ ...withoutNetwork,
     database, clock, newId,
-    writer: createSyncWriter({ registry: createSyncRegistry([nutritionEntryEntity, ownFoodEntity, foodFavoriteEntity]), clock, newId }),
+    writer: createSyncWriter({ registry: createSyncRegistry([nutritionEntryEntity, ownFoodEntity, foodFavoriteEntity, mealFavoriteEntity]), clock, newId }),
     persistence: { reevaluateDailyGoals() {} },
   });
   const release = appNutrition.opened(nutrition);
@@ -106,6 +106,7 @@ describe('Protokoll', () => {
     expect(within(breakfast).getByLabelText('Frühstück: Apfel roh, 150 g, 87 kcal')).toBeOnTheScreen();
     // Einträge öffnen ihre Mengenansicht (#156).
     expect(within(breakfast).getAllByRole('button').map((button) => button.props.accessibilityLabel)).toEqual([
+      'Frühstück als Mahlzeitenfavorit speichern',
       'Frühstück hinzufügen',
       'Frühstück: Hafer Flocken, 60 g, 209 kcal',
       'Frühstück: Apfel roh, 150 g, 87 kcal',

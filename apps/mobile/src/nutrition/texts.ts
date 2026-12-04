@@ -255,7 +255,6 @@ export const nutritionTexts = {
     lebensmittelfavoriten: 'Lebensmittelfavoriten',
     eigenes_lebensmittel: 'Eigenes Lebensmittel anlegen',
   },
-  slotInWork: 'Kommt noch',
   /** „Zuletzt verwendet“ und Lebensmittelfavoriten auf dem Hinzufügen-Bildschirm (#158). */
   quick: {
     /** Unterzeile einer Zeile: vorbelegte Menge und ihre kcal. */
@@ -266,6 +265,43 @@ export const nutritionTexts = {
     showFewer: 'Weniger anzeigen',
     noRecent: (meal: MealKey) => `Was du in den letzten ${recentDays} Tagen ${mealPhrases[meal]} eingetragen hast, steht hier.`,
     noFavorites: 'Markiere ein Lebensmittel mit dem Stern, dann steht es hier.',
+  },
+  /** Mahlzeitenfavoriten: Platz auf dem Hinzufügen-Bildschirm, Prüfliste und „Als Mahlzeitenfavorit speichern“ (#159). */
+  mealFavorites: {
+    none: 'Speichere im Protokoll eine Mahlzeit als Favorit, dann übernimmst du sie hier mit einem Griff.',
+    /** Unterzeile einer Zeile auf dem Hinzufügen-Bildschirm. */
+    row: (count: number, kcal: number) => `${count === 1 ? '1 Bestandteil' : `${count} Bestandteile`} · ${kcalText(kcal)}`,
+    rowLabel: (name: string, count: number, kcal: number) => `${name}, ${count === 1 ? '1 Bestandteil' : `${count} Bestandteile`}, ${kcalText(kcal)}`,
+    back: 'Zurück zum Hinzufügen',
+    total: 'Zusammen',
+    totalLabel: (kcal: number, macros: string) => `Zusammen ${kcalText(kcal)}, ${macros}`,
+    components: 'Bestandteile',
+    /** Hinweis über der Liste: was Abweichungen bewirken. */
+    hint: 'Mengen und Auswahl gelten nur für diesmal; der Favorit bleibt, wie er ist.',
+    /** Ohne verfügbare Referenz: die letzte gespeicherte Fassung. */
+    lastVersion: 'Gespeicherte Werte',
+    include: (name: string) => `${name} übernehmen`,
+    excluded: 'Nicht dabei',
+    add: (count: number) => (count === 1 ? '1 Eintrag hinzufügen' : `${count} Einträge hinzufügen`),
+    noneSelected: 'Wähle mindestens einen Bestandteil aus.',
+    amountTitle: 'Menge für diesmal',
+    apply: 'Übernehmen',
+    rename: 'Umbenennen',
+    renameTitle: 'Mahlzeitenfavorit umbenennen',
+    delete: 'Mahlzeitenfavorit löschen',
+    name: 'Name',
+    nameEmpty: 'Gib dem Favoriten einen Namen.',
+    nameTooLong: (max: number) => `Höchstens ${max} Zeichen.`,
+    save: 'Speichern',
+    /** „Als Mahlzeitenfavorit speichern“ im Protokoll. */
+    saveAction: (meal: MealKey) => `${mealNames[meal]} als Mahlzeitenfavorit speichern`,
+    saveTitle: 'Als Mahlzeitenfavorit speichern',
+    saveEntries: 'Einträge',
+    saveHint: 'Wähle die Einträge, die zum Favoriten gehören. KI-Schätzungen werden dabei zu eigenen Lebensmitteln.',
+    saveNew: 'Als neuen Favoriten speichern',
+    updateTitle: 'Oder einen Favoriten aktualisieren',
+    updateHint: 'Ersetzt Bestandteile und Mengen; der Name bleibt.',
+    update: (name: string) => `„${name}“ aktualisieren`,
   },
   /** Schalter in Mengenprüfung und Eintragsdetails (#158). */
   favorite: 'Lebensmittelfavorit',

@@ -1,0 +1,85 @@
+# Gerätelauf Mahlzeitenfavoriten (Spezifikation 2, Abschnitt 7; #159): Seed „solo“ öffnet das Protokoll. Das Frühstück
+# hat heute Hafer Flocken und Apfel roh; Mahlzeitenfavorit ist „Bircher mit Apfel“ aus einem Glas selbst gemachtem
+# Bircher-Müsli und einem mittelgroßen Apfel, zusammen 479 kcal (`packages/contracts/seeds/solo.ts`). Hauptaufgabe der
+# Impeccable-Kritik: ein gewohntes Frühstück als Favorit übernehmen und eine Menge anpassen. Danach speichert die
+# Person die erfasste Mahlzeit als Mahlzeitenfavorit. Die Bildschirmfotos sind die Vorlage der Impeccable-Kritik.
+# Einzeln mit `scripts/e2e-run --ablauf mahlzeitenfavoriten`.
+appId: ${APP_ID}
+name: Gewohntes Frühstück als Mahlzeitenfavorit übernehmen
+---
+- launchApp:
+    clearState: true
+    clearKeychain: true
+- runFlow:
+    file: teilablaeufe/link.yaml
+    env:
+      LINK: seed?szenario=solo&ziel=/log
+
+# Mahlzeitenfavorit auf dem Hinzufügen-Bildschirm ----------------------------------------------------------
+- extendedWaitUntil:
+    visible: "Frühstück hinzufügen"
+    timeout: 30000
+- tapOn: "Frühstück hinzufügen"
+- extendedWaitUntil:
+    visible: "Mahlzeitenfavoriten"
+    timeout: 10000
+- scrollUntilVisible:
+    element: "Bircher mit Apfel, 2 Bestandteile, 479 kcal"
+    direction: DOWN
+- takeScreenshot: mahlzeitenfavoriten-1-hinzufuegen
+
+# Prüfliste: eine Menge anpassen ---------------------------------------------------------------------------
+- tapOn: "Bircher mit Apfel, 2 Bestandteile, 479 kcal"
+- extendedWaitUntil:
+    visible: "Zusammen 479 kcal.*"
+    timeout: 10000
+- takeScreenshot: mahlzeitenfavoriten-2-pruefliste
+- tapOn: "Frühstück: Bircher-Müsli, selbst gemacht, 1 Portion, 375 kcal"
+- extendedWaitUntil:
+    visible: "Menge für diesmal"
+    timeout: 10000
+# Der Tipp setzt den Cursor ans Ende; `eraseText` löscht die 1, die neue Menge rechnet sofort 188 kcal.
+# Den Ziffernblock schließt unter iOS „Done“.
+- tapOn: "1"
+- eraseText: 4
+- inputText: "0,5"
+- extendedWaitUntil:
+    visible: "188 kcal"
+    timeout: 5000
+- tapOn:
+    text: "Done"
+    optional: true
+- takeScreenshot: mahlzeitenfavoriten-3-menge
+# Kein `hideKeyboard`: Unter Android wirkt es wie „Zurück“ und schließt das Sheet.
+- scrollUntilVisible:
+    element: "Übernehmen"
+    direction: DOWN
+- tapOn: "Übernehmen"
+# Ein halbes Glas (187,5 kcal) und ein Apfel (104,4 kcal).
+- extendedWaitUntil:
+    visible: "Zusammen 292 kcal.*"
+    timeout: 10000
+- takeScreenshot: mahlzeitenfavoriten-4-angepasst
+- scrollUntilVisible:
+    element: "2 Einträge hinzufügen"
+    direction: DOWN
+- tapOn: "2 Einträge hinzufügen"
+- extendedWaitUntil:
+    visible: "292 kcal zum Frühstück hinzugefügt"
+    timeout: 10000
+- takeScreenshot: mahlzeitenfavoriten-5-protokoll
+
+# Im Protokoll als Mahlzeitenfavorit speichern -------------------------------------------------------------
+- tapOn: "Frühstück als Mahlzeitenfavorit speichern"
+- extendedWaitUntil:
+    visible: "Als neuen Favoriten speichern"
+    timeout: 10000
+- takeScreenshot: mahlzeitenfavoriten-6-speichern
+- scrollUntilVisible:
+    element: "Als neuen Favoriten speichern"
+    direction: DOWN
+- tapOn: "Als neuen Favoriten speichern"
+- extendedWaitUntil:
+    visible: "Mahlzeitenfavorit gespeichert"
+    timeout: 10000
+- takeScreenshot: mahlzeitenfavoriten-7-gespeichert

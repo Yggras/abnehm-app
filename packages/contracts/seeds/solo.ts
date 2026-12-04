@@ -7,6 +7,7 @@ import {
   seedDailyGoals,
   seedDay as day,
   seedFoodFavorite,
+  seedMealFavorite,
   seedGoalVersion,
   seedManualOrigin,
   seedOffCacheRow,
@@ -469,6 +470,39 @@ export const soloLebensmittelfavoriten: SeedPart = {
 };
 
 /**
+ * Mahlzeitenfavorit (Spezifikation 2, Abschnitte 7 und 13; #159), nur in `solo` und seinen Varianten: „Bircher mit
+ * Apfel“ aus einem Glas des selbst gemachten Bircher-Müslis (250 g, 375 kcal) und einem mittelgroßen Apfel aus der
+ * BLS-Korrektur (180 g, 104,4 kcal), zusammen 479 kcal. Beide Bestandteile verweisen auf eigene Lebensmittel von
+ * `soloEigeneLebensmittel`; die Fassungen entsprechen deren Werten.
+ */
+const soloMahlzeitenfavorit: SeedPart = {
+  area: 'ernaehrung',
+  entities: [
+    seedMealFavorite({
+      id: seedIds.mealFavorite.philippBircherMitApfel, personId: philipp, at: '2026-10-12T06:20:00.000Z', name: 'Bircher mit Apfel',
+      items: [
+        {
+          foodRef: { type: 'eigen', key: EntityId.parse(seedIds.ownFood.philippBircher) },
+          amount: { baseAmount: 250_000, displayUnit: 'portion', displayAmountMilli: 1_000 },
+          snapshot: {
+            name: 'Bircher-Müsli, selbst gemacht', baseUnit: 'g', referenceAmount: 100_000, milliKcal: 150_000, proteinMg: 4_500, carbsMg: 21_000, fatMg: 5_200,
+            portions: [{ unit: 'portion', label: '1 Glas', baseAmount: 250_000 }], source: 'eigen', attribution: null,
+          },
+        },
+        {
+          foodRef: { type: 'eigen', key: EntityId.parse(seedIds.ownFood.philippApfel) },
+          amount: { baseAmount: 180_000, displayUnit: 'stueck', displayAmountMilli: 1_000 },
+          snapshot: {
+            name: 'Apfel roh', baseUnit: 'g', referenceAmount: 100_000, milliKcal: 58_000, proteinMg: 424, carbsMg: 11_700, fatMg: 500,
+            portions: [{ unit: 'stueck', label: '1 mittelgroßer', baseAmount: 180_000 }], source: 'eigen', attribution: null,
+          },
+        },
+      ],
+    }),
+  ],
+};
+
+/**
  * Gescannte Produkte (Spezifikation 2, Abschnitte 3, 5 und 13; #160), nur in `solo` und seinen Varianten. Barcodes,
  * Namen und Werte sind erfunden, die GTIN-13-Prüfziffern gültig. Synchronisiert ist nur ein eigenes Lebensmittel mit
  * Barcode-Herkunft: die Korrektur des Skyrs (4000000000051) mit deterministischer ID. Es überdeckt den
@@ -537,7 +571,7 @@ export const soloParts = soloPartsWith(soloVariants.solo);
 function soloScenario(scenario: SoloScenario): SeedManifest {
   const state = withLocalRows(
     buildSeedState({
-      parts: [...soloPartsWith(soloVariants[scenario]), soloEigeneLebensmittel, soloLebensmittelfavoriten, sportVorwoche, soloBarcodeKorrektur],
+      parts: [...soloPartsWith(soloVariants[scenario]), soloEigeneLebensmittel, soloLebensmittelfavoriten, sportVorwoche, soloBarcodeKorrektur, soloMahlzeitenfavorit],
       createdAt: seedClock.instant,
       devices: { [seedInstallations.philippIphone.key]: { personId: philipp, cursor: 'latest' } },
     }),
@@ -548,6 +582,7 @@ function soloScenario(scenario: SoloScenario): SeedManifest {
   return SeedManifest.parse({
     formatVersion: 1,
     scenario,
+    // Revision 12: ein Mahlzeitenfavorit seit #159.
     // Revision 11: gescannte Produkte seit #160 (eine Barcode-Korrektur, drei Einträge im lokalen OFF-Cache).
     // Revision 10: ein Lebensmittelfavorit und Frühstücke am Rand des 30-Tage-Fensters seit #158.
     // Revision 9: Ernährungseinträge am Vortag ohne Abendessen seit #156.
@@ -557,7 +592,7 @@ function soloScenario(scenario: SoloScenario): SeedManifest {
     // Revision 5: Sporteinträge seit #173 im Änderungsprotokoll, eine Einheit mehr am Montag.
     // Revision 4: Gewichtseinträge seit #175 im Änderungsprotokoll, heute ist Wiegetag. Revision 3:
     // Philipps Frühstück aus der Suche seit #155; Revision 2: Wassereinträge seit #171 im Änderungsprotokoll.
-    revision: 11,
+    revision: 12,
     clock: seedClock,
     localDates: seedDays,
     catalogVersion: null,
