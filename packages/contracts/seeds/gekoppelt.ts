@@ -785,6 +785,7 @@ export const gekoppeltState = buildSeedState({
 export const gekoppeltManifest = SeedManifest.parse({
   formatVersion: 1,
   scenario: 'gekoppelt',
+  // Revision 15: Level-Freischaltungen der erreichten Level 2 und 3 (Gartenzaun, Kistenstapel; #214).
   // Revision 14: Philipps Ernährung am Vortag aus `solo`; Zusammenfassung `ernaehrung` aus dem Projector (#167).
   // Revision 13: Philipps einzeln vom Teilen ausgenommenes Foto von heute und sein verwaistes Foto (#164).
   // Revision 12: Tracker-Daten der Partner-Szenarien mit Importen, Ersetzung und Ausblendung; Zusammenfassungen der Projectors (#181).
@@ -798,7 +799,7 @@ export const gekoppeltManifest = SeedManifest.parse({
   // Revision 4: Gewichtseinträge seit #175 im Änderungsprotokoll, heute ist Philipps Wiegetag.
   // Revision 3: Ernährungseinträge seit #155 im Änderungsprotokoll, dazu Philipps Frühstück aus `solo`;
   // Revision 2: Wassereinträge seit #171.
-  revision: 14,
+  revision: 15,
   clock: seedClock,
   localDates: seedDays,
   catalogVersion: null,

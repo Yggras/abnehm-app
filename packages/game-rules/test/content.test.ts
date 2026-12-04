@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { gameCatalog } from '../content/index.ts';
 import { areaUnlockAt, fieldPlacement } from '../src/areas.ts';
 import { indexCatalog } from '../src/catalog.ts';
-import { basePrice } from '../src/prices.ts';
+import { basePrice, upgradePrice } from '../src/prices.ts';
 import { unlocksAt } from '../src/unlocks.ts';
 
 // Nachweis für #179: erster Inhalt des ausgelieferten Katalogs (Abschnitte 4 und 5 von #83).
@@ -106,5 +106,39 @@ describe('Gebiet 1 (#204)', () => {
     };
     expect(unlock.discovery.blueprints.map(roleOf)).toEqual(['bauen', 'bauen', 'natur', 'natur']);
     expect(unlock.discovery.deko).toEqual(['steinfrosch']);
+  });
+});
+
+// Nachweis für #214: Level-Freischaltungen der Rolle Bauen für die Level 2–20 (Abschnitte 4 und 5 von #83).
+describe('Baupläne der Rolle Bauen, Level 2–20 (#214)', () => {
+  const levels = Array.from({ length: 19 }, (_, offset) => offset + 2);
+  const index = indexCatalog(gameCatalog);
+  const levelBlueprintsAt = (level: number) =>
+    unlocksAt(gameCatalog, level).blueprints.flatMap(({ key, reason }) => {
+      const found = index.find('bauplan', key);
+      return reason === 'level' && found.type === 'found' && found.entry.role === 'bauen' ? [found.entry] : [];
+    });
+
+  it.each(levels)('schaltet auf Level %i genau einen Bauplan der Rolle Bauen frei', (level) => {
+    const unlocks = gameCatalog.levelUnlocks.filter((unlock) => unlock.level === level && unlock.role === 'bauen');
+    expect(unlocks).toHaveLength(1);
+    expect(levelBlueprintsAt(level)).toHaveLength(1);
+    const [blueprint] = levelBlueprintsAt(level);
+    expect(blueprint).toMatchObject({ key: unlocks[0]!.blueprint, role: 'bauen', origin: 'level', priceLevel: level });
+    expect(new Set(blueprint!.art).size).toBe(3);
+  });
+
+  it('nutzt jeden Bauplan für genau ein Level', () => {
+    const keys = levels.map((level) => levelBlueprintsAt(level)[0]?.key);
+    expect(new Set(keys).size).toBe(levels.length);
+  });
+
+  // Grundpreis = min(round(3 + 0,6 × P), 24), kaufmännisch gerundet, mit P = Level; von Hand gerechnet.
+  it('folgt mit seinen Preisen der Preisformel der Spielregeln', () => {
+    const expected = [4, 5, 5, 6, 7, 7, 8, 8, 9, 10, 10, 11, 11, 12, 13, 13, 14, 14, 15];
+    expect(levels.map((level) => basePrice(levelBlueprintsAt(level)[0]!))).toEqual(expected);
+    for (const blueprint of levels.map((level) => levelBlueprintsAt(level)[0]!)) {
+      expect([upgradePrice(blueprint, 2), upgradePrice(blueprint, 3)]).toEqual([2 * basePrice(blueprint), 3 * basePrice(blueprint)]);
+    }
   });
 });
