@@ -4,6 +4,7 @@ import type { DailyGoalSlot } from '../src/daily-goals.ts';
 import { defaultNotificationSetting, notificationSettingId } from '../src/notifications.ts';
 import { partnerSummaryBounds, partnerSummaryPeriod, type PartnerDailyGoalStage } from '../src/partner.ts';
 import { buildSeedState, type SeedEntity, type SeedPart } from './build.ts';
+import { completionsOf, runningChallengePart, type SeedChallenge } from './challenge-rows.ts';
 import { seedAccounts, seedClock, seedDayEnds, seedDays, seedIds, seedImageKeys, seedInstallations, seedUtcOffsetMinutes } from './ids.ts';
 import { SeedExtensions, SeedManifest, type SeedRow } from './manifest.ts';
 import {
@@ -53,8 +54,8 @@ import { energieverlaufPart, gekoppeltBauten, type SeedBuild } from './spielverl
 //
 // Zwei Inhalte reserviert das Manifest als versionierte Erweiterungspunkte (`extensions`): die
 // Bilddaten der Fotos (Spezifikation 2, seit #162 Fassung 2) und das offene Deko-Geschenk von Anna an Philipp als
-// antwortbedürftigen Vorgang (Spezifikation 4, #198). Weitere Bereiche ergänzen ihren Beitrag hier,
-// etwa die aktive Challenge (Spezifikation 4). Die Insel steht auf Level 3 mit 23 Energie für Philipp statt
+// antwortbedürftigen Vorgang (Spezifikation 4, #198). Weitere Bereiche ergänzen ihren Beitrag hier, seit #211
+// etwa die aktive Challenge „Gut getrunken“ (`gekoppeltChallenge`). Die Insel steht auf Level 3 mit 23 Energie für Philipp statt
 // auf Level 6 aus dem Design-System: Level 6 passt nicht in die Zeitleiste seit dem Zielstart
 // (Nutzerentscheidung in #191, `spielverlauf.ts`).
 
@@ -732,10 +733,31 @@ const anfeuerungen: SeedPart = {
 };
 
 /**
- * Beiträge des Szenarios `gekoppelt`; Benachrichtigungseinstellung und Anfeuerungen zuletzt, damit die
- * Positionen davor gleich bleiben.
+ * Beiträge von `gekoppelt` ohne die aktive Challenge; Benachrichtigungseinstellung und Anfeuerungen zuletzt,
+ * damit die Positionen davor gleich bleiben. Auf ihnen bauen die Szenarien auf, in denen keine Challenge läuft,
+ * etwa ein offener Vorschlag (#210).
  */
-export const gekoppeltParts: readonly SeedPart[] = [...gekoppeltPartsWith(annasProjectionsNow), benachrichtigungen, anfeuerungen];
+export const gekoppeltOhneChallengeParts: readonly SeedPart[] = [...gekoppeltPartsWith(annasProjectionsNow), benachrichtigungen, anfeuerungen];
+
+/**
+ * Die aktive Challenge „Gut getrunken“ (Spezifikation 4, Abschnitt 13; #211), wie im Design-System, Annahme 2:
+ * Philipp hat sie am Freitagabend vorgeschlagen, Anna am Samstag um 10:00 Uhr angenommen. Beide planen jeden Tag
+ * das Wasserziel, der Anteil ist je 6. Seitdem zählen Philipps Wasserziele von Samstag bis Dienstag (4 von 6) und
+ * Annas von Samstag bis heute (5 von 6): gemeinsam „gut unterwegs“, Ende am Samstag um 10:00 Uhr.
+ */
+export const gekoppeltChallenge: SeedChallenge = {
+  id: seedIds.challenge.gutGetrunken,
+  templateKey: 'gut_getrunken',
+  proposedAt: '2026-10-09T18:00:00.000Z',
+  startedAt: '2026-10-10T08:00:00.000Z',
+  required: { philipp: 6, anna: 6 },
+};
+
+/** Beiträge des Szenarios `gekoppelt`; die aktive Challenge zuletzt, damit die Positionen davor gleich bleiben. */
+export const gekoppeltParts: readonly SeedPart[] = [
+  ...gekoppeltOhneChallengeParts,
+  runningChallengePart(gekoppeltChallenge, completionsOf(gekoppeltOhneChallengeParts), seedClock.instant),
+];
 
 /** Dieselben Beiträge vor dem Schlüpfen; Spezifikation 4 ergänzt darauf die offene Rollenwahl (`rollenwahl-offen`). */
 export const vorDemSchluepfenParts = partnerParts({ hatched: false, annas: annasProjectionsNow });
@@ -785,6 +807,7 @@ export const gekoppeltState = buildSeedState({
 export const gekoppeltManifest = SeedManifest.parse({
   formatVersion: 1,
   scenario: 'gekoppelt',
+  // Revision 16: aktive Challenge „Gut getrunken“, gemeinsam „gut unterwegs“ (#211).
   // Revision 15: Level-Freischaltungen der erreichten Level 2 und 3 (Gartenzaun, Kistenstapel; #214).
   // Revision 14: Philipps Ernährung am Vortag aus `solo`; Zusammenfassung `ernaehrung` aus dem Projector (#167).
   // Revision 13: Philipps einzeln vom Teilen ausgenommenes Foto von heute und sein verwaistes Foto (#164).
@@ -799,7 +822,7 @@ export const gekoppeltManifest = SeedManifest.parse({
   // Revision 4: Gewichtseinträge seit #175 im Änderungsprotokoll, heute ist Philipps Wiegetag.
   // Revision 3: Ernährungseinträge seit #155 im Änderungsprotokoll, dazu Philipps Frühstück aus `solo`;
   // Revision 2: Wassereinträge seit #171.
-  revision: 15,
+  revision: 16,
   clock: seedClock,
   localDates: seedDays,
   catalogVersion: null,

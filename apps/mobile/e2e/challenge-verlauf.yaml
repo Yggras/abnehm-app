@@ -1,0 +1,118 @@
+# Gerätelauf laufende Challenge, Ergebnis und Verlauf (Spezifikation 4, Abschnitt 10; #211). Die Bildschirmfotos
+# sind die Vorlage der Impeccable-Kritik von `challenge.detail` mit der Hauptaufgabe „den eigenen Stand und die
+# gemeinsame Stufe der Challenge sehen“.
+#
+# Teil 1: Seed `challenge-aktiv` als Philipp. „Gut getrunken“ läuft, Philipp steht bei 5 von 6, gemeinsam „fast
+# geschafft“. Er beendet die Challenge ohne Rückfrage; mit dem Sync zeigt die Seite das Ergebnis.
+# Teil 2: Seed `challenge-geschafft` als Anna. „Bisherige Challenges“ auf `challenge.propose` führt zum Ergebnis
+# mit der Deko im Lager.
+# Teil 3: Seed `challenge-abgelaufen` als Philipp: Philipps Pull schreibt den Ablauf fest, die Seite zeigt das
+# Ergebnis mit positiver Zusammenfassung. Nicht im Standardumfang von `scripts/e2e-run`; Aufruf mit `--ablauf challenge-verlauf`.
+appId: ${APP_ID}
+name: Challenge-Verlauf
+---
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - setAirplaneMode: disabled
+
+# Teil 1: laufende Challenge, dann beenden ---------------------------------------------------------------
+- launchApp:
+    clearState: true
+    clearKeychain: true
+- runFlow:
+    file: teilablaeufe/link.yaml
+    env:
+      LINK: seed?szenario=challenge-aktiv&installation=philipp-iphone&ziel=/challenge/propose
+- extendedWaitUntil:
+    visible: "Gerade läuft schon eine Challenge."
+    timeout: 30000
+- tapOn: "Ansehen"
+- extendedWaitUntil:
+    visible: "Du: 5 von 6"
+    timeout: 10000
+- assertVisible: "Gemeinsame Stufe: fast geschafft"
+- assertNotVisible: "Anna"
+- takeScreenshot: challenge-verlauf-1-laufend
+- scrollUntilVisible:
+    element: "Challenge beenden"
+    direction: DOWN
+    timeout: 10000
+- takeScreenshot: challenge-verlauf-2-laufend-unten
+- tapOn: "Challenge beenden"
+- extendedWaitUntil:
+    visible: "Challenge beendet"
+    timeout: 30000
+- assertVisible: "Ihr wart gemeinsam fast am Ziel."
+- takeScreenshot: challenge-verlauf-3-beendet
+
+# Teil 2: Ergebnis „geschafft“ über „Bisherige Challenges“ ------------------------------------------------
+- launchApp:
+    clearState: true
+    clearKeychain: true
+- runFlow:
+    file: teilablaeufe/link.yaml
+    env:
+      LINK: seed?szenario=challenge-geschafft&installation=anna-android&ziel=/challenge/propose
+- extendedWaitUntil:
+    visible: "Gemeinsam dranbleiben"
+    timeout: 30000
+- scrollUntilVisible:
+    element: "Bisherige Challenges.*"
+    direction: DOWN
+    timeout: 10000
+# Erst tippen, wenn die Liste steht; im Android-Release-Build ging ein Tipp während des Nachlaufs verloren.
+- waitForAnimationToEnd
+- tapOn:
+    text: "Bisherige Challenges.*"
+    retryTapIfNoChange: true
+- extendedWaitUntil:
+    visible: "Gemeinsam geschafft"
+    timeout: 10000
+- assertVisible: "„Gut getrunken“ habt ihr gemeinsam geschafft. Trinkbrunnen liegt in deinem Lager."
+- waitForAnimationToEnd
+- takeScreenshot: challenge-verlauf-4-geschafft
+
+# Teil 3: Ergebnis „abgelaufen“ --------------------------------------------------------------------------
+# Bis zum ersten Sync läuft die Challenge lokal noch; dann führt „Ansehen“ zu ihr, und der Pull bringt das Ergebnis.
+- launchApp:
+    clearState: true
+    clearKeychain: true
+- runFlow:
+    file: teilablaeufe/link.yaml
+    env:
+      LINK: seed?szenario=challenge-abgelaufen&installation=philipp-iphone&ziel=/challenge/propose
+- extendedWaitUntil:
+    visible: "Gemeinsam dranbleiben|Gerade läuft schon eine Challenge."
+    timeout: 30000
+- runFlow:
+    when:
+      visible: "Gerade läuft schon eine Challenge."
+    commands:
+      - tapOn: "Ansehen"
+- runFlow:
+    when:
+      visible: "Bisherige Challenges.*"
+    commands:
+      - tapOn:
+          text: "Bisherige Challenges.*"
+          retryTapIfNoChange: true
+- runFlow:
+    when:
+      notVisible: "Bisherige Challenges.*|Die Challenge-Woche ist vorbei|Die Woche ist um.*"
+    commands:
+      - scrollUntilVisible:
+          element: "Bisherige Challenges.*"
+          direction: DOWN
+          timeout: 10000
+      - waitForAnimationToEnd
+      - tapOn:
+          text: "Bisherige Challenges.*"
+          retryTapIfNoChange: true
+- extendedWaitUntil:
+    visible: "Die Challenge-Woche ist vorbei"
+    timeout: 30000
+- assertVisible: "Ihr habt euch gemeinsam auf den Weg gemacht."
+- waitForAnimationToEnd
+- takeScreenshot: challenge-verlauf-5-abgelaufen

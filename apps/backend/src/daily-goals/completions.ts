@@ -129,7 +129,6 @@ export const grantDailyBonusCommand: ServerCommand = {
   },
 };
 
-export const dailyGoalCommands: readonly ServerCommand[] = [completeDailyGoalCommand, grantDailyBonusCommand];
 
 function recordOf(row: typeof dailyGoalCompletion.$inferSelect): DailyGoalCompletionRecord {
   const { id, dailyGoalId, personId, localDate, slot, baustein, completionKey } = row;

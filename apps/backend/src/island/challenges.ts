@@ -6,18 +6,19 @@ import {
   challengeUnfitContext,
   DecideChallengeProposal,
   decideChallengeProposalKey,
+  EndChallenge,
+  endChallengeKey,
   ProposeChallenge,
   proposeChallengeKey,
   WithdrawChallengeProposal,
   withdrawChallengeProposalKey,
 } from '@abnehm/contracts/island';
-import { ChallengeRecord, challengeRequirementId, ChallengeRequirementRecord } from '@abnehm/contracts/island-records';
+import { challengeRequirementId } from '@abnehm/contracts/island-records';
 import { notificationIntentId } from '@abnehm/contracts/notifications';
 import type { PlanReader } from '@abnehm/contracts/ports';
 import type { CanonicalChange } from '@abnehm/contracts/sync';
-import { indexCatalog, type ChallengeTemplate } from '@abnehm/game-rules/catalog';
+import type { ChallengeTemplate } from '@abnehm/game-rules/catalog';
 import { challengeDays, challengeEndsAt, challengeProposalExpiresAt, challengeShare, proposalOpen } from '@abnehm/game-rules/challenges';
-import { gameCatalog } from '@abnehm/game-rules/content';
 
 import { policies } from '../authorization/authorization.ts';
 import { changeWriter, updated } from '../coupling/change-writer.ts';
@@ -27,11 +28,20 @@ import { challenge, challengeRequirement, couplingMember, person } from '../db/s
 import type { ReaderPort } from '../partner-projections/projector.ts';
 import { CommandRejection, type ServerCommand } from '../sync/commands.ts';
 import { insertNotificationIntent } from '../sync/notification-intents.ts';
-import { iso, isoOrNull, serverManaged } from '../sync/registry.ts';
 import { canonicalAfterWrite, type PrePullStep } from '../sync/sync.ts';
+import { challengeEntity, challengeRequirementEntity } from './challenge-entities.ts';
+import {
+  activeCouplingOf,
+  challengeStartedChanges,
+  challengeTemplateOf,
+  endChallengeNow,
+  endOnUncoupling,
+  evaluateChallenge,
+  expireChallengesOf,
+} from './challenge-outcomes.ts';
 
-// Gemeinsame Challenges auf dem Server: Vorschlag, Annahme und Verfall (Spezifikation 4, Abschnitt 10;
-// #210). Nur der Server entscheidet über den Lebenszyklus:
+// Gemeinsame Challenges auf dem Server: Vorschlag, Annahme, Verfall und Ende (Spezifikation 4, Abschnitt 10;
+// #210, #211). Nur der Server entscheidet über den Lebenszyklus:
 //
 // - `proposeChallenge` geht nur ohne offenen Vorschlag und ohne aktive Challenge der Kopplung. Den
 //   Wächter erzwingt der partielle Unique-Index `challenge_open_uq` (Spezifikation 0, Abschnitt 8); ein
@@ -42,59 +52,15 @@ import { canonicalAfterWrite, type PrePullStep } from '../sync/sync.ts';
 //   noch kein Pull ihn festgeschrieben hat.
 // - Die Annahme startet die Challenge sofort mit der Annahmezeit beim Server. Die Anteile beider Personen
 //   entstehen dabei als eigentümerlesbare Teilzeilen, berechnet mit den Spielregeln aus dem Wochenplan,
-//   den der `PlanReader` von Spezifikation 1 liefert.
+//   den der `PlanReader` von Spezifikation 1 liefert. Dazu entsteht das gemeinsame Ereignis „Challenge gestartet“.
+// - Erfolg, Ablauf und `endChallenge` stehen in `challenge-outcomes.ts` (#211): `evaluating` hängt den Auswerter
+//   an `completeDailyGoal`, der Vor-Pull-Schritt schreibt auch den Ablauf fest, und das Entkoppeln beendet eine
+//   laufende Challenge neutral.
 //
 // Passt eine Vorlage für eine Person nicht, weil sie an keinem der sieben Tage geplant ist, lehnt der
 // Server Vorschlag und Annahme mit `conflict` und dem Kontext `challengeUnfitContext` ab („Passt gerade
 // nicht zu euren Wochenplänen“); die App kennt den Plan des Partners nicht und zeigt den Hinweis danach.
 
-const catalog = indexCatalog(gameCatalog);
-
-/** Challenge der Kopplung: beide aktiven Mitglieder lesen sie; nur die Fachbefehle hier ändern sie. */
-export const challengeEntity = serverManaged({
-  entityType: 'challenge',
-  resource: 'challenge',
-  table: challenge,
-  record: (row) =>
-    ChallengeRecord.parse({
-      couplingId: row.couplingId,
-      templateKey: row.templateKey,
-      proposerPersonId: row.proposerPersonId,
-      status: row.status,
-      proposedAt: iso(row.proposedAt),
-      proposalExpiresAt: iso(row.proposalExpiresAt),
-      startedAt: isoOrNull(row.startedAt),
-      endsAt: isoOrNull(row.endsAt),
-      endedAt: isoOrNull(row.endedAt),
-      commonStage: row.commonStage,
-      challengeDecoKey: row.challengeDecoKey,
-      createdAt: iso(row.createdAt),
-      updatedAt: iso(row.updatedAt),
-    }),
-});
-
-/**
- * Festgeschriebener Anteil einer Person: lesbar nur für sie (Regel `personenstand`). Nach dem Ende wird die
- * Zeile eine Löschmarkierung ohne Nutzlast (#211); deren Inhalt liest der Sync nicht.
- */
-export const challengeRequirementEntity = serverManaged({
-  entityType: 'challenge_requirement',
-  resource: 'challenge_requirement',
-  table: challengeRequirement,
-  record: (row) =>
-    row.deletedAt !== null
-      ? {}
-      : ChallengeRequirementRecord.parse({
-          challengeId: row.challengeId,
-          couplingId: row.couplingId,
-          personId: row.personId,
-          requiredCount: row.requiredCount,
-          createdAt: iso(row.createdAt),
-          updatedAt: iso(row.updatedAt),
-        }),
-});
-
-export const challengeSyncEntities = [challengeEntity, challengeRequirementEntity] as const;
 
 export type ChallengeDependencies = Readonly<{
   /** Wochenplan beider Personen in der Transaktion des Befehls; in Tests der Fake aus Spezifikation 1. */
@@ -102,19 +68,19 @@ export type ChallengeDependencies = Readonly<{
 }>;
 
 export type Challenges = Readonly<{
-  /** `proposeChallenge`, `decideChallengeProposal` und `withdrawChallengeProposal` für die Befehls-Registry. */
+  /** `proposeChallenge`, `decideChallengeProposal`, `withdrawChallengeProposal` und `endChallenge` für die Befehls-Registry. */
   commands: readonly ServerCommand[];
-  /** Vor-Pull-Schritt: schreibt verfallene Vorschläge der Kopplung der Person fest. */
+  /** Vor-Pull-Schritt: schreibt verfallene Vorschläge und abgelaufene Challenges der Kopplung der Person fest. */
   expireProposals: PrePullStep;
-  /** Entkopplungs-Beobachter: offene Vorschläge enden neutral als `zurueckgezogen`. */
+  /**
+   * Der Befehl `completeDailyGoal`, der danach die aktive Challenge der Person neu auswertet, in derselben
+   * Transaktion (#211); seine Antwort bringt die Folgen mit.
+   */
+  evaluating(command: ServerCommand): ServerCommand;
+  /** Entkopplungs-Beobachter: offene Vorschläge enden neutral als `zurueckgezogen`, eine laufende Challenge als `beendet`. */
   withdrawOnUncoupling: UncouplingObserver;
 }>;
 
-function templateOf(templateKey: string): ChallengeTemplate {
-  const found = catalog.find('challenge_vorlage', templateKey);
-  if (found.type !== 'found') throw new CommandRejection('unknown_catalog_key');
-  return found.entry;
-}
 
 /** Ein Vorschlag ist offen, solange er `vorgeschlagen` ist und seine Frist nicht erreicht hat (Spielregel). */
 const expired = (row: { proposalExpiresAt: Date }, at: Date) =>
@@ -188,12 +154,13 @@ export function createChallenges({ planReader }: ChallengeDependencies): Challen
     duplicate: () => [],
     async execute(tx, { actor, resource, payload, businessKey, at }) {
       if (businessKey !== proposeChallengeKey(payload.challengeId)) throw new CommandRejection('invalid_payload');
-      const template = templateOf(payload.templateKey);
+      const template = challengeTemplateOf(payload.templateKey);
       const couplingId = EntityId.parse(resource.couplingId);
       const partnerPersonId = EntityId.parse(resource.partnerPersonId);
       await sharesOf(tx, template, [actor.personId, partnerPersonId], at);
-      // Ein verfallener Vorschlag hält den Wächter nicht auf; danach entscheidet der Unique-Index.
+      // Ein verfallener Vorschlag oder eine abgelaufene Challenge hält den Wächter nicht auf; danach entscheidet der Unique-Index.
       await expireProposalsOf(tx, couplingId, at);
+      await expireChallengesOf(tx, couplingId, at);
       const [open] = await tx
         .select({ id: challenge.id })
         .from(challenge)
@@ -250,7 +217,7 @@ export function createChallenges({ planReader }: ChallengeDependencies): Challen
 
       // Annehmen: Die Anteile beider Personen gelten ab der Annahme, also aus den Wochenplänen ab heute.
       const proposer = EntityId.parse(current.proposerPersonId);
-      const shares = await sharesOf(tx, templateOf(current.templateKey), [proposer, actor.personId], at);
+      const shares = await sharesOf(tx, challengeTemplateOf(current.templateKey), [proposer, actor.personId], at);
       const startedAt = Instant.parse(at.toISOString());
       const write = changeWriter(tx, at);
       await write({ entityType: 'challenge', couplingId }, async (stamp) => {
@@ -269,7 +236,24 @@ export function createChallenges({ planReader }: ChallengeDependencies): Challen
       }
       // Die annehmende Person liest nur ihren eigenen Anteil; den der vorschlagenden bringt deren Pull.
       const own = await canonicalAfterWrite(tx, challengeRequirementEntity, challengeRequirementId(payload.challengeId, actor.personId));
-      return { changes: [await canonicalAfterWrite(tx, challengeEntity, payload.challengeId), own], idMappings: [] };
+      // „Challenge gestartet“ für „Neu bei euch“ (#211).
+      const started = await challengeStartedChanges(tx, current, at);
+      return { changes: [await canonicalAfterWrite(tx, challengeEntity, payload.challengeId), own, ...started], idMappings: [] };
+    },
+  };
+
+  const endCommand: ServerCommand<EndChallenge> = {
+    type: 'endChallenge',
+    identity: 'none',
+    // Beenden darf jedes aktive Mitglied der Kopplung.
+    policy: policies.resource('challenge', 'befehl'),
+    payload: EndChallenge,
+    target: (operation) => ({ id: EndChallenge.parse(operation.payload).challengeId }),
+    canonicalRequest: (operation) => EndChallenge.parse(operation.payload),
+    duplicate: () => [],
+    async execute(tx, { actor, payload, businessKey, at }) {
+      if (businessKey !== endChallengeKey(payload.challengeId)) throw new CommandRejection('invalid_payload');
+      return { changes: await endChallengeNow(tx, { challengeId: payload.challengeId, personId: actor.personId, at }), idMappings: [] };
     },
   };
 
@@ -289,14 +273,22 @@ export function createChallenges({ planReader }: ChallengeDependencies): Challen
   };
 
   const expireProposals: PrePullStep = async (tx, { personId, now }) => {
-    const [membership] = await tx
-      .select({ couplingId: couplingMember.couplingId })
-      .from(couplingMember)
-      .where(and(eq(couplingMember.personId, personId), eq(couplingMember.couplingStatus, 'aktiv')));
-    if (membership !== undefined) await expireProposalsOf(tx, EntityId.parse(membership.couplingId), new Date(now));
+    const couplingId = await activeCouplingOf(tx, personId);
+    if (couplingId === null) return;
+    await expireProposalsOf(tx, couplingId, new Date(now));
+    await expireChallengesOf(tx, couplingId, new Date(now));
   };
 
+  const evaluating = (command: ServerCommand): ServerCommand => ({
+    ...command,
+    async execute(tx, input) {
+      const result = await command.execute(tx, input);
+      return { ...result, changes: [...result.changes, ...(await evaluateChallenge(tx, input.actor.personId, input.at))] };
+    },
+  });
+
   const withdrawOnUncoupling: UncouplingObserver = async (tx, { couplingId, at }) => {
+    await endOnUncoupling(tx, couplingId, at);
     await expireProposalsOf(tx, couplingId, at);
     const open = await tx
       .select({ id: challenge.id })
@@ -307,5 +299,5 @@ export function createChallenges({ planReader }: ChallengeDependencies): Challen
     for (const { id } of open) await close(tx, couplingId, EntityId.parse(id), 'zurueckgezogen', at);
   };
 
-  return { commands: [proposeCommand, decideCommand, withdrawCommand], expireProposals, withdrawOnUncoupling };
+  return { commands: [proposeCommand, decideCommand, withdrawCommand, endCommand], expireProposals, evaluating, withdrawOnUncoupling };
 }

@@ -6,13 +6,19 @@ import { EffectivePlan } from '@abnehm/contracts/ports';
 import { indexCatalog, type ChallengeTemplate } from '../src/catalog.ts';
 import { checkCatalog } from '../src/catalog-check.ts';
 import {
+  challengeCount,
   challengeDays,
   challengeEndsAt,
+  challengeOccasionKey,
+  challengeOfOccasion,
+  challengeProgress,
   challengeProposalExpiresAt,
+  challengeRunning,
   challengeShare,
   fullPlanRequired,
   plannedCount,
   proposalOpen,
+  type ChallengeCompletion,
 } from '../src/challenges.ts';
 import { gameCatalog } from '../content/index.ts';
 
@@ -192,5 +198,65 @@ describe('Fristen', () => {
 
   it('eine Challenge endet sieben mal 24 Stunden nach der Annahme, auch über die Zeitumstellung', () => {
     expect(challengeEndsAt(Instant.parse('2026-10-21T18:30:00.000Z'))).toBe('2026-10-28T18:30:00.000Z');
+  });
+
+  it('eine Challenge läuft bis zu ihrem Ende, ausschließlich (#211)', () => {
+    const endsAt = Instant.parse('2026-10-21T07:00:00.000Z');
+    expect(challengeRunning(endsAt, Instant.parse('2026-10-21T06:59:59.999Z'))).toBe(true);
+    expect(challengeRunning(endsAt, endsAt)).toBe(false);
+  });
+});
+
+describe('Zählweise (#211)', () => {
+  const window = { startedAt: Instant.parse('2026-10-14T07:00:00.000Z'), endsAt: Instant.parse('2026-10-21T07:00:00.000Z') };
+  const done = (baustein: BausteinKey, firstCompletedAt: string): ChallengeCompletion => ({ baustein, firstCompletedAt: Instant.parse(firstCompletedAt) });
+
+  it('zählt Erfüllungen des Bausteins der Vorlage im Intervall [Start, Ende), andere Bausteine nicht', () => {
+    const completions = [
+      done('wasserziel', '2026-10-14T06:59:59.999Z'),
+      done('wasserziel', '2026-10-14T07:00:00.000Z'),
+      done('wasserziel', '2026-10-21T06:59:59.999Z'),
+      done('wasserziel', '2026-10-21T07:00:00.000Z'),
+      done('sporteinheit', '2026-10-15T08:00:00.000Z'),
+    ];
+    expect(challengeCount(template('gut_getrunken'), window, completions)).toBe(2);
+    expect(challengeCount(template('aktive_woche'), window, completions)).toBe(1);
+    expect(challengeCount(template('ernaehrung_im_blick'), window, completions)).toBe(0);
+  });
+
+  it('„Gemeinsam dranbleiben“ zählt jedes erfüllte Tagesziel im Zeitraum', () => {
+    const completions = [
+      done('wasserziel', '2026-10-14T08:00:00.000Z'),
+      done('gewogen', '2026-10-15T06:00:00.000Z'),
+      done('im_kalorienbudget', '2026-10-15T22:00:00.000Z'),
+      done('sporteinheit', '2026-10-22T08:00:00.000Z'),
+    ];
+    expect(challengeCount(template('gemeinsam_dranbleiben'), window, completions)).toBe(3);
+  });
+});
+
+describe('challengeProgress: gemeinsame Stufe aus beiden Ständen (#211)', () => {
+  it('ist geschafft genau, wenn beide Anteile erfüllt sind, auch bei Überzahl eines Anteils', () => {
+    expect(challengeProgress([{ count: 6, required: 6 }, { count: 5, required: 5 }])).toEqual({ stage: 'geschafft', achieved: true });
+    expect(challengeProgress([{ count: 9, required: 6 }, { count: 4, required: 5 }])).toEqual({ stage: 'fast_geschafft', achieved: false });
+  });
+
+  it('folgt sonst den Stufengrenzen bei 50 % und 80 % über beide gedeckelten Anteile', () => {
+    expect(challengeProgress([{ count: 0, required: 6 }, { count: 0, required: 6 }]).stage).toBe('gestartet');
+    expect(challengeProgress([{ count: 5, required: 6 }, { count: 0, required: 6 }]).stage).toBe('gestartet');
+    expect(challengeProgress([{ count: 6, required: 6 }, { count: 0, required: 6 }]).stage).toBe('gut_unterwegs');
+    expect(challengeProgress([{ count: 6, required: 6 }, { count: 3, required: 6 }]).stage).toBe('gut_unterwegs');
+    expect(challengeProgress([{ count: 17, required: 17 }, { count: 11, required: 17 }]).stage).toBe('fast_geschafft');
+  });
+});
+
+describe('Anlassschlüssel der Challenge-Ereignisse (#211)', () => {
+  const id = '6a1f0c2e-3b4d-4e5f-8a9b-0c1d2e3f4a09';
+
+  it('baut `challenge:<id>:<übergang>` und liest die Challenge zurück', () => {
+    expect(challengeOccasionKey(id, 'geschafft')).toBe(`challenge:${id}:geschafft`);
+    expect(challengeOfOccasion(challengeOccasionKey(id, 'gestartet'))).toBe(id);
+    expect(challengeOfOccasion('level:insel:3')).toBeNull();
+    expect(challengeOfOccasion('challenge:keine-id:geschafft')).toBeNull();
   });
 });

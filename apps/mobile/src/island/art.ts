@@ -321,6 +321,53 @@ const decorations: Readonly<Record<string, () => ArtPrimitive[]>> = {
     { type: 'flaeche', points: [{ x: -8.8, y: -8.5 }, { x: 8.8, y: -8.5 }, { x: 0, y: 2 }], tone: 'islandStone' },
     { type: 'halbkreis', x: 4, y: -10, r: 5, tone: 'ink', opacity: opacity.shadeRight },
   ],
+  // Challenge-Deko (#211): je Vorlage eine, Motive nach den Beispielen in #19 („Team-Fahne, Picknicktisch, Brunnen
+  // oder Wegweiser/Sportplatz-Deko“). Maße und Farben sind Designwerte (nicht belegt).
+  /** „Gemeinsam dranbleiben“: eine zweifarbige Fahne, die Farben von euch beiden, auf einem Steinsockel. */
+  teamfahne: () => [
+    shadow(16),
+    ...box({ x: 0, y: 0 }, 5, 3, 'islandStone', 'islandStone'),
+    rect(-1, -36, 2, 34, 'islandWood'),
+    { type: 'flaeche', points: [{ x: 1, y: -35 }, { x: 17, y: -33 }, { x: 17, y: -29 }, { x: 1, y: -31 }], tone: 'islandRoofAlt' },
+    { type: 'flaeche', points: [{ x: 1, y: -31 }, { x: 17, y: -29 }, { x: 17, y: -25 }, { x: 1, y: -27 }], tone: 'islandRoof' },
+    { type: 'flaeche', points: [{ x: 10, y: -34 }, { x: 17, y: -33 }, { x: 17, y: -25 }, { x: 10, y: -26 }], tone: 'ink', opacity: opacity.shadeRight },
+    dot(0, -37, 2, 'islandLamp'),
+  ],
+  /** „Ernährung im Blick“: ein Picknicktisch mit Tischdecke und Apfel, davor eine Bank. */
+  picknicktisch: () => [
+    shadow(30),
+    rect(-10, -10, 2, 10, 'islandEarth'),
+    rect(8, -10, 2, 10, 'islandEarth'),
+    ...box({ x: 0, y: -8 }, 13, 2, 'islandWood', 'islandEarth'),
+    { type: 'flaeche', points: [{ x: 0, y: -16.5 }, { x: 7, y: -13 }, { x: 0, y: -9.5 }, { x: -7, y: -13 }], tone: 'surfaceCard' },
+    { type: 'flaeche', points: [{ x: 0, y: -16.5 }, { x: 3.5, y: -14.75 }, { x: 0, y: -13 }, { x: -3.5, y: -14.75 }], tone: 'islandRoof' },
+    { type: 'flaeche', points: [{ x: 0, y: -13 }, { x: 3.5, y: -11.25 }, { x: 0, y: -9.5 }, { x: -3.5, y: -11.25 }], tone: 'islandRoof' },
+    ...ball(-6, -15, 2.2, 'islandRoof'),
+    ...box({ x: 5, y: 6 }, 7, 3, 'islandWood', 'islandEarth'),
+  ],
+  /** „Gut getrunken“: ein Trinkbrunnen aus Stein mit Becken und Wasserstrahl. */
+  trinkbrunnen: () => [
+    shadow(24),
+    ...box({ x: 0, y: 0 }, 6, 14, 'islandStone', 'islandStone'),
+    { type: 'oval', x: -11, y: -21, width: 22, height: 9, tone: 'islandStone' },
+    { type: 'halbkreis', x: 0, y: -16.5, r: 4.5, tone: 'ink', opacity: opacity.shadeRight },
+    { type: 'oval', x: -8, y: -20, width: 16, height: 6, tone: 'islandWater' },
+    rect(-1.5, -30, 3, 11, 'islandStone'),
+    { type: 'flaeche', points: [{ x: 1.5, y: -29 }, { x: 6, y: -31 }, { x: 8.5, y: -25 }, { x: 6.5, y: -19 }, { x: 5, y: -19 }, { x: 6.5, y: -25 }, { x: 5, y: -28 }, { x: 1.5, y: -27 }], tone: 'islandWater' },
+    dot(-3, -17.5, 1.2, 'surfaceCard'),
+  ],
+  /** „Aktive Woche“: ein kleines Tor mit Netz auf dem Rasen, davor ein Ball. */
+  sportplatz: () => [
+    shadow(30),
+    { type: 'oval', x: -15, y: -5, width: 30, height: 11, tone: 'islandGrassSpring' },
+    { type: 'flaeche', points: [{ x: -10, y: -20 }, { x: 10, y: -20 }, { x: 10, y: -3 }, { x: -10, y: -3 }], tone: 'ink', opacity: opacity.shadeLeft },
+    rect(-11, -21, 2, 19, 'surfaceCard'),
+    rect(9, -21, 2, 19, 'surfaceCard'),
+    rect(-11, -22, 22, 2, 'surfaceCard'),
+    { type: 'flaeche', points: [{ x: 9, y: -20 }, { x: 11, y: -20 }, { x: 11, y: -2 }, { x: 9, y: -2 }], tone: 'ink', opacity: opacity.shadeRight },
+    ...ball(5, 1, 3.5, 'surfaceCard'),
+    dot(5, 1, 1.3, 'ink'),
+  ],
   /** Entdeckungs-Deko von Gebiet 1 (#204): ein Frosch aus Stein. */
   steinfrosch: () => [
     shadow(22),

@@ -1,5 +1,13 @@
 import { budgetvorschlagManifests } from './budgetvorschlag.ts';
-import { challengePasstNichtManifest, challengeVerfallenManifest, challengeVorgeschlagenManifest } from './challenges.ts';
+import {
+  challengeAbgelaufenManifest,
+  challengeAktivManifest,
+  challengeBeendetManifest,
+  challengeGeschafftManifest,
+  challengePasstNichtManifest,
+  challengeVerfallenManifest,
+  challengeVorgeschlagenManifest,
+} from './challenges.ts';
 import { einladungNachEntkopplungManifest } from './einladung-nach-entkopplung.ts';
 import { frischesKontoManifest } from './frisches-konto.ts';
 import { gekoppeltManifest } from './gekoppelt.ts';
@@ -74,6 +82,10 @@ export const seedManifests: Readonly<Record<SeedScenarioKey, SeedManifest>> = {
   'challenge-vorgeschlagen': challengeVorgeschlagenManifest,
   'challenge-verfallen': challengeVerfallenManifest,
   'challenge-passt-nicht': challengePasstNichtManifest,
+  'challenge-aktiv': challengeAktivManifest,
+  'challenge-geschafft': challengeGeschafftManifest,
+  'challenge-abgelaufen': challengeAbgelaufenManifest,
+  'challenge-beendet': challengeBeendetManifest,
   'projekt-abschluss': projektAbschlussManifest,
   'momo-schrank': momoSchrankManifest,
   ...randzustandManifests,

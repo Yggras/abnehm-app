@@ -273,6 +273,16 @@ export function challengeRequirementId(challengeId: EntityId, personId: EntityId
   return EntityId.parse(uuidV5(challengeRequirementNamespace, `${challengeId}:${personId}`));
 }
 
+const challengeDecoNamespace = 'b7e2d4a1-9c3f-4b8e-a5d6-2f1e0c9b8a7d';
+
+/**
+ * ID der Challenge-Deko einer Person aus einer geschafften Challenge (#211): je Challenge und Person genau
+ * ein Inselobjekt im Lager, bei einer Wiederholung derselben Vorlage also ein weiteres.
+ */
+export function challengeDecoId(challengeId: EntityId, personId: EntityId): EntityId {
+  return EntityId.parse(uuidV5(challengeDecoNamespace, `${challengeId}:${personId}`));
+}
+
 /** Belohnung eines Besuchers: ein Besucher-Bauplan für die Insel oder Deko ins Lager der Person. */
 export const VisitorReward = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('bauplan'), key: CatalogKey }),

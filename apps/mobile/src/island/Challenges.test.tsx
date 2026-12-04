@@ -5,7 +5,7 @@ import { renderRouter } from 'expo-router/testing-library';
 import { createTestClock } from '@abnehm/clock/testing';
 import { Instant, TimeZone } from '@abnehm/contracts/base';
 import { contractFixtures } from '@abnehm/contracts/fixtures';
-import { DecideChallengeProposal, ProposeChallenge, WithdrawChallengeProposal } from '@abnehm/contracts/island';
+import { DecideChallengeProposal, EndChallenge, ProposeChallenge, WithdrawChallengeProposal } from '@abnehm/contracts/island';
 import { WirContributionsState } from '@abnehm/contracts/wir';
 
 import { ClockProvider } from '../clock/clock-context';
@@ -178,7 +178,7 @@ describe('challenge.detail: offener Vorschlag', () => {
 
     await user.press(screen.getByRole('button', { name: 'Ablehnen' }));
 
-    expect(screen.getByText('Dieser Vorschlag ist nicht mehr offen.')).toBeOnTheScreen();
+    expect(screen.getByText('Diese Challenge gibt es nicht mehr.')).toBeOnTheScreen();
     expect(payloads(opened)).toEqual([{ type: 'decideChallengeProposal', payload: { challengeId, decision: 'ablehnen' } }]);
   });
 
@@ -195,7 +195,7 @@ describe('challenge.detail: offener Vorschlag', () => {
     await user.press(screen.getByRole('button', { name: 'Zurückziehen' }));
 
     expect(payloads(opened)).toEqual([{ type: 'withdrawChallengeProposal', payload: WithdrawChallengeProposal.parse({ challengeId }) }]);
-    expect(screen.getByText('Dieser Vorschlag ist nicht mehr offen.')).toBeOnTheScreen();
+    expect(screen.getByText('Diese Challenge gibt es nicht mehr.')).toBeOnTheScreen();
   });
 
   test('lehnt der Server die Annahme ab, weil der Plan des Partners nicht passt, nennt die Seite den Grund und bietet nur „Ablehnen“', async () => {
@@ -286,6 +286,150 @@ describe('WirContribution.challenge gegen die Vertrags-Fixtures', () => {
     expect(WirContributionsState.parse((await contributionsOf(unfit)).at(-1))).toMatchObject({
       type: 'ready',
       data: [{ challengeId, templateKey: 'ernaehrung_im_blick', proposedBySelf: false, ownRequired: 6 }],
+    });
+  });
+});
+
+// Nachweis für #211: die laufende Challenge auf `challenge.detail` mit eigenem Stand, Stufe, Restlaufzeit und
+// „Challenge beenden“, Ergebnisansicht und Verlauf sowie der Beitrag der laufenden Challenge an „Wir“.
+describe('challenge.detail: laufende Challenge, Ergebnis und Verlauf', () => {
+  test('zeigt den eigenen Stand exakt, die gemeinsame Stufe und die Restlaufzeit, nie den Stand von Anna', async () => {
+    const opened = await world();
+    const challengeId = opened.runningChallengeOnServer({ by: 'anna', templateKey: 'gut_getrunken', required: 6, stage: 'gut_unterwegs' });
+    opened.completeOnDevice('wasserziel', '2026-10-14', '2026-10-14T12:00:00.000Z');
+    opened.completeOnDevice('sporteinheit', '2026-10-13', '2026-10-14T12:00:00.000Z');
+    await open(`/challenge/detail?challengeId=${challengeId}`, opened);
+
+    const laufend = within(screen.getByTestId('challenge-laufend'));
+    expect(laufend.getByRole('header', { name: 'Gut getrunken' })).toBeOnTheScreen();
+    expect(laufend.getByText('Läuft · noch 7 Tage')).toBeOnTheScreen();
+    // Nur das Wasserziel zählt: 1 von 6.
+    expect(laufend.getByText('Du: 1 von 6')).toBeOnTheScreen();
+    expect(laufend.getByRole('progressbar', { name: 'Dein Anteil' })).toHaveAccessibilityValue({ now: 1, max: 6, text: 'Du: 1 von 6' });
+    expect(laufend.getByLabelText('Gemeinsame Stufe: gut unterwegs')).toBeOnTheScreen();
+    // Ende am 21.10. um 12:00 UTC, in Berlin Mittwoch 14:00 Uhr.
+    expect(laufend.getByText('Endet Mittwoch, 14:00 Uhr')).toBeOnTheScreen();
+    expect(screen.queryByText(/Anna/)).toBeNull();
+    expect(tooSmall()).toEqual([]);
+  });
+
+  test('„Challenge beenden“ ohne Bestätigungsdialog: vorgemerkt, beendet mit dem nächsten Sync', async () => {
+    const opened = await world();
+    const challengeId = opened.runningChallengeOnServer({ by: 'philipp', templateKey: 'aktive_woche', required: 6 });
+    await open(`/challenge/detail?challengeId=${challengeId}`, opened);
+
+    await user.press(screen.getByRole('button', { name: 'Challenge beenden' }));
+
+    expect(payloads(opened)).toEqual([{ type: 'endChallenge', payload: EndChallenge.parse({ challengeId }) }]);
+    expect(screen.getByText('Beendet, sobald du online bist.')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Challenge beenden' })).toBeNull();
+  });
+
+  test('ein voller Anteil steht neutral als „Dein Anteil ist voll“', async () => {
+    const opened = await world();
+    const challengeId = opened.runningChallengeOnServer({ by: 'anna', templateKey: 'gut_getrunken', required: 1 });
+    opened.completeOnDevice('wasserziel', '2026-10-14', '2026-10-14T12:00:00.000Z');
+    await open(`/challenge/detail?challengeId=${challengeId}`, opened);
+
+    expect(screen.getByText('Dein Anteil ist voll')).toBeOnTheScreen();
+  });
+
+  test('ohne angekommenen eigenen Anteil ein Hinweis statt einer Zahl', async () => {
+    const opened = await world();
+    const challengeId = opened.runningChallengeOnServer({ by: 'anna', templateKey: 'gut_getrunken', required: null });
+    await open(`/challenge/detail?challengeId=${challengeId}`, opened);
+
+    expect(screen.getByText('Dein Anteil kommt mit dem nächsten Abgleich.')).toBeOnTheScreen();
+  });
+
+  test('Ergebnis „geschafft“: gemeinsam geschafft, die Deko liegt im Lager', async () => {
+    const opened = await world();
+    const challengeId = opened.endedChallengeOnServer({
+      templateKey: 'gut_getrunken', outcome: 'geschafft', stage: 'geschafft', startedAt: '2026-10-07T12:00:00.000Z', endedAt: '2026-10-11T09:00:00.000Z',
+    });
+    await open(`/challenge/detail?challengeId=${challengeId}`, opened);
+
+    const ergebnis = within(screen.getByTestId('challenge-ergebnis-geschafft'));
+    expect(ergebnis.getByText('Gemeinsam geschafft')).toBeOnTheScreen();
+    expect(ergebnis.getByText('„Gut getrunken“ habt ihr gemeinsam geschafft. Trinkbrunnen liegt in deinem Lager.')).toBeOnTheScreen();
+    expect(ergebnis.getByText('7.10. – 11.10.')).toBeOnTheScreen();
+    expect(screen.queryByText('Bisherige Challenges')).toBeNull();
+
+    // Nach dem Ende führt die Seite weiter, solange keine Challenge offen ist.
+    await user.press(screen.getByRole('button', { name: 'Neue Challenge vorschlagen' }));
+    expect(screen).toHavePathname('/challenge/propose');
+  });
+
+  test('Ergebnis „beendet“ auf der Stufe „gestartet“: nur die Zusammenfassung, ohne „Gemeinsam erreicht“', async () => {
+    const opened = await world();
+    const challengeId = opened.endedChallengeOnServer({ templateKey: 'aktive_woche', outcome: 'beendet', stage: 'gestartet', startedAt: '2026-10-07T12:00:00.000Z', endedAt: '2026-10-08T09:00:00.000Z' });
+    await open(`/challenge/detail?challengeId=${challengeId}`, opened);
+
+    expect(screen.getByText('Ihr habt euch gemeinsam auf den Weg gemacht.')).toBeOnTheScreen();
+    expect(screen.queryByText(/Gemeinsam erreicht/)).toBeNull();
+  });
+
+  test('Ergebnis ohne Erfolg: positive Zusammenfassung der erreichten Stufe, darunter der Verlauf', async () => {
+    const opened = await world();
+    opened.endedChallengeOnServer({ templateKey: 'aktive_woche', outcome: 'beendet', stage: 'gestartet', startedAt: '2026-09-20T12:00:00.000Z', endedAt: '2026-09-22T18:00:00.000Z' });
+    opened.endedChallengeOnServer({ templateKey: 'gut_getrunken', outcome: 'geschafft', stage: 'geschafft', startedAt: '2026-09-28T12:00:00.000Z', endedAt: '2026-10-02T09:00:00.000Z' });
+    const challengeId = opened.endedChallengeOnServer({
+      templateKey: 'gemeinsam_dranbleiben', outcome: 'abgelaufen', stage: 'fast_geschafft', startedAt: '2026-10-05T12:00:00.000Z', endedAt: '2026-10-12T12:00:00.000Z',
+    });
+    await open(`/challenge/detail?challengeId=${challengeId}`, opened);
+
+    const ergebnis = within(screen.getByTestId('challenge-ergebnis-abgelaufen'));
+    expect(ergebnis.getByText('Die Challenge-Woche ist vorbei')).toBeOnTheScreen();
+    expect(ergebnis.getByText('Ihr wart gemeinsam fast am Ziel.')).toBeOnTheScreen();
+    expect(ergebnis.getByText('Gemeinsam erreicht: fast geschafft')).toBeOnTheScreen();
+    expect(screen.getByRole('header', { name: 'Bisherige Challenges' })).toBeOnTheScreen();
+    // Die jüngste zuerst, mit Vorlage, Zeitraum, Ergebnis und Stufe.
+    expect(screen.getAllByText(/ · (geschafft|beendet)$/).map((row) => row.props.children)).toEqual(['28.9. – 2.10. · geschafft', '20.9. – 22.9. · beendet']);
+  });
+
+  test('`challenge.propose` führt über „Bisherige Challenges“ zum Ergebnis der letzten Challenge', async () => {
+    const opened = await world();
+    opened.endedChallengeOnServer({ templateKey: 'aktive_woche', outcome: 'beendet', stage: 'gestartet', startedAt: '2026-09-20T12:00:00.000Z', endedAt: '2026-09-22T18:00:00.000Z' });
+    const latest = opened.endedChallengeOnServer({
+      templateKey: 'gut_getrunken', outcome: 'geschafft', stage: 'geschafft', startedAt: '2026-10-07T12:00:00.000Z', endedAt: '2026-10-11T09:00:00.000Z',
+    });
+    await open('/challenge/propose', opened);
+
+    await user.press(screen.getByRole('button', { name: /Bisherige Challenges/ }));
+    await settled();
+
+    expect(screen).toHavePathname('/challenge/detail');
+    expect(screen).toHaveSearchParams({ challengeId: latest });
+    expect(screen.getByTestId('challenge-ergebnis-geschafft')).toBeOnTheScreen();
+    expect(screen.getByText('20.9. – 22.9. · beendet')).toBeOnTheScreen();
+  });
+
+  test('der Beitrag der laufenden Challenge an „Wir“ entspricht dem Vertrag: eigener Stand, Stufe, Ende und Aktion `challenge.detail`', async () => {
+    const opened = await world();
+    const challengeId = opened.runningChallengeOnServer({ by: 'philipp', templateKey: 'gut_getrunken', required: 6, stage: 'fast_geschafft' });
+    opened.completeOnDevice('wasserziel', '2026-10-14', '2026-10-14T12:00:00.000Z');
+    const states: unknown[] = [];
+    cleanups.push(opened.game.wirContributions.subscribe((state) => states.push(state)));
+    await settled();
+
+    expect(WirContributionsState.parse(states.at(-1))).toEqual({
+      type: 'ready',
+      data: [
+        {
+          type: 'challenge',
+          id: challengeId,
+          dataAsOf: '2026-10-14T12:00:00.000Z',
+          action: { actionId: 'wir.open_challenge', target: { type: 'challenge.detail', challengeId } },
+          challengeId,
+          templateKey: 'gut_getrunken',
+          status: 'aktiv',
+          proposedBySelf: true,
+          ownCount: 1,
+          ownRequired: 6,
+          stage: 'fast_geschafft',
+          endsAt: '2026-10-21T12:00:00.000Z',
+        },
+      ],
     });
   });
 });

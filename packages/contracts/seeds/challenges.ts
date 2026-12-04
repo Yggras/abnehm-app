@@ -2,13 +2,26 @@ import { EntityId, LocalDate } from '../src/base.ts';
 import { notificationIntentId } from '../src/notifications.ts';
 import { weeklyPlanVersionId } from '../src/plan.ts';
 import { buildSeedState, changedOnServer, pulledBy, type SeedEntity, type SeedPart } from './build.ts';
-import { gekoppeltExtensions, gekoppeltParts } from './gekoppelt.ts';
+import {
+  achievedAt,
+  challengeEndOf,
+  challengeEntity,
+  challengeEventEntity,
+  completionsOf,
+  decoEntities,
+  requirementEntities,
+  runningChallengePart,
+  seedProgress,
+  type SeedChallenge,
+} from './challenge-rows.ts';
+import { gekoppeltExtensions, gekoppeltOhneChallengeParts as gekoppeltParts, vorDemSchluepfenParts } from './gekoppelt.ts';
 import { seedAccounts, seedClock, seedDays, seedIds, seedInstallations } from './ids.ts';
-import { SeedManifest, type SeedRow, type SeedState } from './manifest.ts';
+import { SeedExtensions, SeedManifest, type SeedRow, type SeedState } from './manifest.ts';
 import { seedCreated, seedWeeklyPlan } from './rows.ts';
 
-// Szenarien der gemeinsamen Challenges (Spezifikation 4, Abschnitt 13; #210), mit denselben IDs, derselben
-// Uhr und derselben Zone wie `gekoppelt`:
+// Szenarien der gemeinsamen Challenges (Spezifikation 4, Abschnitt 13; #210, #211), mit denselben IDs, derselben
+// Uhr und derselben Zone wie `gekoppelt`. Sie bauen auf `gekoppelt` ohne dessen aktive Challenge „Gut getrunken“
+// auf (`gekoppeltOhneChallengeParts`), weil je Kopplung höchstens ein Vorschlag oder eine Challenge offen ist:
 //
 // - `challenge-vorgeschlagen`: `gekoppelt`, dazu hat Philipp heute um 9:00 Uhr „Gut getrunken“
 //   vorgeschlagen. Der Vorschlag gilt bis Freitag, 9:00 Uhr; Anna muss antworten, der Push-Intent an sie
@@ -20,8 +33,18 @@ import { seedCreated, seedWeeklyPlan } from './rows.ts';
 // - `challenge-passt-nicht` („Vorlage passt nicht zum Wochenplan“): `gekoppelt`, dazu hat Anna gestern Abend
 //   einen Wochenplan ab morgen ohne „Ernährung erfasst“ gespeichert. In den sieben Tagen ab heute plant sie
 //   den Baustein damit nie; „Ernährung im Blick“ passt nicht zu ihrem Plan.
+// - `challenge-aktiv` (#211): Philipp hat am Donnerstag „Gut getrunken“ vorgeschlagen, Anna hat am selben Abend
+//   angenommen. Annas Anteil ist voll (6 von 6), Philipp fehlt noch ein Wasserziel (5 von 6): gemeinsam „fast
+//   geschafft“. Erfüllt Philipp heute sein Wasserziel, ist die Challenge mit seinem Push geschafft.
+// - `challenge-geschafft` (#211): „Gut getrunken“ ab Mittwoch der Vorwoche; mit Philipps sechstem Wasserziel gestern
+//   Abend war sie geschafft. Beide Anteile sind Löschmarkierungen, der Trinkbrunnen liegt in beiden Lagern.
+// - `challenge-abgelaufen` (#211): auf `gekoppelt` vor dem Schlüpfen. „Gut getrunken“ lief von Dienstag bis gestern
+//   ohne eine Erfüllung; Philipps Pull schreibt den Ablauf neutral fest, mit der erreichten Stufe „gestartet“.
+// - `challenge-beendet` (#211): „Gut getrunken“ ab Samstag, von Anna am Montagmorgen beendet, mit der erreichten Stufe
+//   „gestartet“. Danach läuft keine Challenge; jede Person kann wieder vorschlagen.
 //
-// Alle Werte sind erfunden.
+// Alle Werte sind erfunden. Stand und Stufe der gestarteten Challenges sind mit den Spielregeln aus den
+// Tageszielerfüllungen ihres Szenarios nachgerechnet (`challenge-rows.ts`).
 
 const philipp = seedIds.person.philipp;
 const anna = seedIds.person.anna;
@@ -172,3 +195,97 @@ export const challengePasstNichtManifest = SeedManifest.parse({
   steps,
   target: passtNichtState,
 });
+
+// --- Gestartete Challenges (#211) --------------------------------------------------------------------------
+
+const completions = completionsOf(gekoppeltParts);
+const required = { philipp: 6, anna: 6 };
+
+/** Ein Szenario ohne Übergang: Ein Sync ändert nichts, beide Geräte sind auf dem Stand. */
+function staticManifest(scenario: 'challenge-aktiv' | 'challenge-geschafft' | 'challenge-beendet', entities: SeedPart) {
+  const state = buildSeedState({ parts: [...gekoppeltParts, entities], createdAt: now, devices: bothDevices });
+  return SeedManifest.parse({ ...common, scenario, initial: state, steps, target: state });
+}
+
+const fastGeschafft: SeedChallenge = {
+  id: seedIds.challenge.fastGeschafft,
+  templateKey: 'gut_getrunken',
+  proposedAt: '2026-10-08T17:00:00.000Z',
+  startedAt: '2026-10-08T21:00:00.000Z',
+  required,
+};
+
+export const challengeAktivManifest = staticManifest('challenge-aktiv', runningChallengePart(fastGeschafft, completions, now));
+
+function geschafftPart(): SeedPart {
+  const challenge: SeedChallenge = { id: seedIds.challenge.geschafft, templateKey: 'gut_getrunken', proposedAt: '2026-10-07T17:00:00.000Z', startedAt: '2026-10-07T21:00:00.000Z', required };
+  const endedAt = achievedAt(challenge, completions);
+  if (endedAt === null) throw new Error('Seed: `challenge-geschafft` wäre nicht geschafft');
+  return {
+    area: 'spiel',
+    entities: [
+      challengeEntity(challenge, { status: 'geschafft', stage: 'geschafft', endedAt, updatedAt: endedAt }),
+      ...requirementEntities(challenge, endedAt),
+      challengeEventEntity(challenge, 'gestartet', challenge.startedAt),
+      challengeEventEntity(challenge, 'geschafft', endedAt),
+      ...decoEntities(challenge, endedAt),
+    ],
+  };
+}
+
+export const challengeGeschafftManifest = staticManifest('challenge-geschafft', geschafftPart());
+
+/**
+ * `challenge-abgelaufen`: auf `gekoppelt` vor dem Schlüpfen, also ohne den Energieverlauf, der jedes geplante
+ * Tagesziel erfüllt. „Gut getrunken“ lief von Dienstag bis gestern; in der Woche gibt es keine Erfüllung, beide
+ * stehen bei 0 von 6. Philipps Pull schreibt den Ablauf fest, Annas Pull bringt ihn auf ihr Gerät.
+ */
+function abgelaufen() {
+  const challenge: SeedChallenge = { id: seedIds.challenge.abgelaufen, templateKey: 'gut_getrunken', proposedAt: '2026-10-06T06:00:00.000Z', startedAt: '2026-10-06T16:00:00.000Z', required };
+  const parts = vorDemSchluepfenParts;
+  const endsAt = challengeEndOf(challenge);
+  const progress = seedProgress(challenge, completionsOf(parts), endsAt);
+  if (progress.achieved) throw new Error('Seed: `challenge-abgelaufen` wäre geschafft');
+  const running = runningChallengePart(challenge, completionsOf(parts), now);
+  const initial = buildSeedState({ parts: [...parts, running], createdAt: now, devices: bothDevices });
+  // Wie der Vor-Pull-Schritt in Philipps Pull: Challenge, beide Teilzeilen nach Person, Ereignis.
+  const server = changedOnServer(initial, {
+    createdAt: now,
+    changes: [
+      challengeEntity(challenge, { status: 'abgelaufen', stage: progress.stage, endedAt: endsAt, updatedAt: now }),
+      ...requirementEntities(challenge, now),
+      challengeEventEntity(challenge, 'abgelaufen', endsAt, now),
+    ],
+  });
+  return { initial, target: pulledBy(pulledBy(server, iphone, philipp), android, anna) };
+}
+
+const abgelaufenStates = abgelaufen();
+
+export const challengeAbgelaufenManifest = SeedManifest.parse({
+  ...common,
+  scenario: 'challenge-abgelaufen',
+  initial: abgelaufenStates.initial,
+  // Philipps Pull schreibt den Ablauf fest, danach zieht Annas Android.
+  steps,
+  target: abgelaufenStates.target,
+  // Vor dem Schlüpfen gibt es kein Deko-Geschenk; die Mahlzeitenfotos gelten wie in `gekoppelt`.
+  extensions: SeedExtensions.parse({ mealPhotos: gekoppeltExtensions.mealPhotos }),
+});
+
+function beendetPart(): SeedPart {
+  const challenge: SeedChallenge = { id: seedIds.challenge.beendet, templateKey: 'gut_getrunken', proposedAt: '2026-10-09T18:00:00.000Z', startedAt: '2026-10-10T08:00:00.000Z', required };
+  const endedAt = '2026-10-12T06:00:00.000Z';
+  const { stage } = seedProgress(challenge, completions, endedAt);
+  return {
+    area: 'spiel',
+    entities: [
+      challengeEntity(challenge, { status: 'beendet', stage, endedAt, updatedAt: endedAt }),
+      ...requirementEntities(challenge, endedAt),
+      challengeEventEntity(challenge, 'gestartet', challenge.startedAt),
+      challengeEventEntity(challenge, 'beendet', endedAt),
+    ],
+  };
+}
+
+export const challengeBeendetManifest = staticManifest('challenge-beendet', beendetPart());

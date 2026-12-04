@@ -4,7 +4,8 @@
 #
 # Teil 1: Seed `challenge-passt-nicht` als Anna. Ihr Wochenplan ab morgen plant „Ernährung erfasst“ nie, die
 # Karte „Ernährung im Blick“ steht deshalb ohne „Vorschlagen“ und mit Grund da.
-# Teil 2: Seed `gekoppelt` als Philipp. Er schlägt „Gut getrunken“ vor; der Meldungs-Host bestätigt.
+# Teil 2: Seed `challenge-beendet` als Philipp. Anna hat die letzte Challenge beendet; in `gekoppelt` läuft seit #211
+# „Gut getrunken“. Philipp schlägt „Gut getrunken“ erneut vor; der Meldungs-Host bestätigt.
 # Teil 3: Seed `challenge-vorgeschlagen` als Anna. Der Bildschirm führt zu Philipps offenem Vorschlag, Anna
 # nimmt an, und mit dem Sync läuft die Challenge. Nicht im Standardumfang von `scripts/e2e-run`; Aufruf mit
 # `--ablauf challenge-vorschlag`.
@@ -44,7 +45,7 @@ name: Challenge-Vorschlag
 - runFlow:
     file: teilablaeufe/link.yaml
     env:
-      LINK: seed?szenario=gekoppelt&installation=philipp-iphone&ziel=/challenge/propose
+      LINK: seed?szenario=challenge-beendet&installation=philipp-iphone&ziel=/challenge/propose
 - extendedWaitUntil:
     visible: "Gemeinsam dranbleiben"
     timeout: 30000
@@ -78,7 +79,8 @@ name: Challenge-Vorschlag
 - assertVisible: "Dein Anteil: 6 von 7 Tagen mit „Wasserziel“"
 - takeScreenshot: challenge-5-vorschlag
 - tapOn: "Annehmen"
+# Mit dem Sync läuft die Challenge: Die Seite zeigt Annas Stand und „Challenge beenden“ (#211).
 - extendedWaitUntil:
-    visible: "Die Challenge läuft."
+    visible: "Challenge beenden"
     timeout: 30000
 - takeScreenshot: challenge-6-angenommen

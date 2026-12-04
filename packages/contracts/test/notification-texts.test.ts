@@ -80,6 +80,15 @@ describe('Textkatalog für Benachrichtigungen', () => {
     expect(notificationTexts.renderStored('challenge_vorschlag', payload)).toMatchObject({ type: 'contract_error', error: { code: 'invalid_payload' } });
   });
 
+  it('der gemeinsame Katalog: Challenge-Erfolg an beide mit dem Namen der Vorlage aus dem Spielkatalog (Spezifikation 4, Abschnitt 12; #211)', () => {
+    const payload = { challengeId: challenge, templateKey: 'gut_getrunken' };
+    expect(notificationTexts.render('challenge_erfolg', { ...payload, templateName: 'Gut getrunken' })).toEqual({
+      title: 'Challenge geschafft 🎉',
+      body: 'Gut getrunken habt ihr gemeinsam geschafft. Neue Deko liegt in deinem Lager.',
+    });
+    expect(notificationTexts.renderStored('challenge_erfolg', payload)).toMatchObject({ type: 'contract_error', error: { code: 'invalid_payload' } });
+  });
+
   it('der gemeinsame Katalog: Projektabschluss mit dem Namen des Projekts aus dem Spielkatalog (Spezifikation 4, Abschnitt 12; #208)', () => {
     expect(notificationTexts.render('projektabschluss', { templateKey: 'gartenhaeuschen', templateName: 'Gartenhäuschen' })).toEqual({
       title: 'Gartenhäuschen ist fertig 🎉',

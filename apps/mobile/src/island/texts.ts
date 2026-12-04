@@ -1,4 +1,4 @@
-import type { CommonStage, IslandRole, MomoForm } from '@abnehm/contracts/island';
+import type { CommonStage, EndedChallengeStatus, IslandRole, MomoForm } from '@abnehm/contracts/island';
 import type { ChallengeMeasure, Season } from '@abnehm/game-rules/catalog';
 import type { ChallengeShare } from '@abnehm/game-rules/challenges';
 import type { ProjectKind } from '@abnehm/game-rules/projects';
@@ -240,6 +240,45 @@ export const challengeTexts = {
   decline: 'Ablehnen',
   withdraw: 'Zurückziehen',
   accepted: 'Angenommen. Die Challenge startet, sobald du online bist.',
-  running: 'Die Challenge läuft.',
-  gone: 'Dieser Vorschlag ist nicht mehr offen.',
+  gone: 'Diese Challenge gibt es nicht mehr.',
+  // Laufende Challenge, Ergebnis und Verlauf (#211). „Du: 4 von 6“ und „Dein Anteil ist voll“ stehen in
+  // Spezifikation 4, Abschnitte 8 und 10, die Stufennamen in #19; die übrigen Sätze sind Designwerte (nicht belegt).
+  runningSince: 'Läuft',
+  ownShare: (count: number, required: number) => `Du: ${count} von ${required}`,
+  ownShareLabel: 'Dein Anteil',
+  ownShareFull: 'Dein Anteil ist voll',
+  ownSharePending: 'Dein Anteil kommt mit dem nächsten Abgleich.',
+  stageLabel: 'Gemeinsam',
+  stageAccessible: (stage: CommonStage) => `Gemeinsame Stufe: ${projectTexts.stageNames[stage]}`,
+  stageName: (stage: CommonStage) => projectTexts.stageNames[stage],
+  remaining: (ms: number) => {
+    const hours = Math.ceil(ms / 3_600_000);
+    if (hours > 24) return `noch ${Math.ceil(hours / 24)} Tage`;
+    return hours <= 1 ? 'noch unter einer Stunde' : `noch ${hours} Stunden`;
+  },
+  endsAt: (weekday: string, time: string) => `Endet ${weekday}, ${time} Uhr`,
+  over: 'Die Woche ist um. Euer Ergebnis kommt mit dem nächsten Abgleich.',
+  end: 'Challenge beenden',
+  ending: 'Beendet, sobald du online bist.',
+  result: {
+    geschafft: 'Gemeinsam geschafft',
+    abgelaufen: 'Die Challenge-Woche ist vorbei',
+    beendet: 'Challenge beendet',
+  } satisfies Readonly<Record<EndedChallengeStatus, string>>,
+  /** Positive Zusammenfassung der erreichten gemeinsamen Stufe, ohne Schuldzuweisung (User Story 69). */
+  summary: (stage: CommonStage) => stageSummaries[stage],
+  decoInStorage: (template: string, deko: string) => `„${template}“ habt ihr gemeinsam geschafft. ${deko} liegt in deinem Lager.`,
+  period: (from: string, to: string) => `${from} – ${to}`,
+  reached: (stage: CommonStage) => `Gemeinsam erreicht: ${projectTexts.stageNames[stage]}`,
+  outcome: { geschafft: 'geschafft', abgelaufen: 'abgelaufen', beendet: 'beendet' } satisfies Readonly<Record<EndedChallengeStatus, string>>,
+  history: 'Bisherige Challenges',
+  proposeNew: 'Neue Challenge vorschlagen',
+  historyRow: (period: string, outcome: string) => `${period} · ${outcome}`,
+};
+
+const stageSummaries: Readonly<Record<CommonStage, string>> = {
+  gestartet: 'Ihr habt euch gemeinsam auf den Weg gemacht.',
+  gut_unterwegs: 'Ihr wart gemeinsam gut unterwegs.',
+  fast_geschafft: 'Ihr wart gemeinsam fast am Ziel.',
+  geschafft: 'Ihr habt es gemeinsam geschafft.',
 };

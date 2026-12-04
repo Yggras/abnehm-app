@@ -26,6 +26,10 @@ export const ChallengeStatus = z.enum([
 ]);
 export type ChallengeStatus = z.infer<typeof ChallengeStatus>;
 
+/** Ergebnis einer gestarteten Challenge (#211): geschafft, abgelaufen oder beendet. */
+export const EndedChallengeStatus = ChallengeStatus.extract(['geschafft', 'abgelaufen', 'beendet']);
+export type EndedChallengeStatus = z.infer<typeof EndedChallengeStatus>;
+
 /** Art eines Insel-Ereignisses (Spezifikation 4, Abschnitt 9). */
 export const IslandEventKind = z.enum(['besuch', 'momos_wunsch', 'inselwetter', 'entdeckung']);
 export type IslandEventKind = z.infer<typeof IslandEventKind>;
@@ -363,6 +367,19 @@ export type WithdrawChallengeProposal = z.infer<typeof WithdrawChallengeProposal
 /** Fachlicher Schlüssel von `withdrawChallengeProposal`: je Vorschlag einmal. */
 export function withdrawChallengeProposalKey(challengeId: EntityId): string {
   return `challenge:${challengeId}:rueckzug`;
+}
+
+/**
+ * Nutzlast des Fachbefehls `endChallenge` (Spezifikation 4, Abschnitt 10; #211): Eine Person beendet die
+ * aktive Challenge ihrer Kopplung neutral als `beendet`, ohne Push. Offline ist das Ende nur vorgemerkt;
+ * ob die Challenge dann noch läuft, entscheidet der Server.
+ */
+export const EndChallenge = z.strictObject({ challengeId: EntityId });
+export type EndChallenge = z.infer<typeof EndChallenge>;
+
+/** Fachlicher Schlüssel von `endChallenge`: je Challenge und Person einmal. */
+export function endChallengeKey(challengeId: EntityId): string {
+  return `challenge:${challengeId}:ende`;
 }
 
 /** Entwicklungsform zum Level (Kaulquappe ab Level 1 … Lagunendrache ab Level 43). */

@@ -1,4 +1,7 @@
-import { ServerVersion } from '../src/base.ts';
+import { challengeOccasionKey } from '@abnehm/game-rules/challenges';
+
+import { EntityId, ServerVersion } from '../src/base.ts';
+import { islandEventId } from '../src/island-records.ts';
 import { revocationNoticeId } from '../src/partner.ts';
 import { compareCodeUnits } from './canonical.ts';
 import { gekoppeltExtensions, gekoppeltState } from './gekoppelt.ts';
@@ -45,6 +48,9 @@ const archiveMembers = (rows: SeedRows, couplingId: string): SeedRow[] =>
  * 2. Insel archiviert.
  * 3. Offene gemeinsame Aktionen nach ID: `zurueckgezogen`.
  * 4. Die Entkopplung als gemeinsame Aktion `entkoppeln`, sofort `angenommen`.
+ * 4a. Beobachter der Challenges (#211): Die laufende Challenge `beendet`, ihre Teilzeilen nach Person als
+ *     Löschmarkierungen und das Ereignis „Challenge beendet“. Die eigene Löschmarkierung kommt auch nach dem
+ *     Entkoppeln auf das Gerät und leert dort den Anteil.
  * 5. Lebendige Projektionen der Kopplung nach ID, erst Zusammenfassungen, dann Tageszielstand: Löschmarkierung.
  * 6. Je Mitglied nach Personen-ID eine Revocation-Notice `kopplung`/`entkopplung`.
  *
@@ -57,7 +63,7 @@ export function uncoupledState(state: SeedState, { couplingId, actionId, at, req
   const changeLog: SeedRow[] = [];
   let position = Number(rowsOf(server, 'sync_clock')[0]?.position ?? 0);
   /** Vergibt die nächste Serverversion und trägt die Änderung im Änderungsprotokoll ein. */
-  const change = (entityType: string, entityId: string, operation: 'upsert' | 'delete', scope: { couplingId?: string; recipientPersonId?: string }) => {
+  const change = (entityType: string, entityId: string, operation: 'upsert' | 'delete', scope: { couplingId?: string; recipientPersonId?: string; ownerPersonId?: string }) => {
     position += 1;
     const version = String(position);
     changeLog.push({
@@ -65,7 +71,7 @@ export function uncoupledState(state: SeedState, { couplingId, actionId, at, req
       entity_type: entityType,
       entity_id: entityId,
       operation,
-      owner_person_id: null,
+      owner_person_id: scope.ownerPersonId ?? null,
       coupling_id: scope.couplingId ?? null,
       recipient_person_id: scope.recipientPersonId ?? null,
       created_at: at,
@@ -106,6 +112,43 @@ export function uncoupledState(state: SeedState, { couplingId, actionId, at, req
     },
   ];
 
+  // Beobachter der Challenges (#211): Die laufende Challenge endet neutral als `beendet` mit der zuletzt
+  // ausgewerteten Stufe (jeder Push hat sie nachgeführt), danach die Teilzeilen nach Person als Löschmarkierungen
+  // und das gemeinsame Ereignis. Offene Vorschläge enthält kein Ausgangszustand.
+  const endedRequirements: SeedRow[] = [];
+  for (const running of ofCoupling('challenge').filter((row) => row.status === 'aktiv').sort(byField('id'))) {
+    if (String(running.ends_at) <= at) throw new Error('Seed: eine abgelaufene Challenge beim Entkoppeln ist nicht vorgesehen');
+    patch('challenge', running.id, { status: 'beendet', ended_at: at, updated_at: at, server_version: change('challenge', String(running.id), 'upsert', { couplingId }) });
+    for (const requirement of rowsOf(server, 'challenge_requirement').filter((row) => row.challenge_id === running.id).sort(byField('person_id'))) {
+      const version = change('challenge_requirement', String(requirement.id), 'delete', { ownerPersonId: String(requirement.person_id) });
+      const values = { required_count: null, deleted_at: at, updated_at: at, server_version: version };
+      patch('challenge_requirement', requirement.id, values);
+      // Auf dem Gerät setzt die Löschmarkierung nur Löschzeitpunkt und Serverversion und leert den Anteil.
+      endedRequirements.push({ id: String(requirement.id), required_count: null, deleted_at: at, server_version: version });
+    }
+    const occasionKey = challengeOccasionKey(String(running.id), 'beendet');
+    const eventId = islandEventId(EntityId.parse(String(island.id)), occasionKey);
+    server.island_event = [
+      ...rowsOf(server, 'island_event'),
+      {
+        id: eventId,
+        island_id: island.id ?? null,
+        coupling_id: couplingId,
+        type: 'challenge_beendet',
+        template_key: running.template_key ?? null,
+        responsible_person_id: null,
+        occasion_key: occasionKey,
+        status: 'abgeschlossen',
+        reward: null,
+        occurred_at: at,
+        created_at: at,
+        updated_at: at,
+        deleted_at: null,
+        server_version: change('island_event', eventId, 'upsert', { couplingId }),
+      },
+    ];
+  }
+
   for (const table of projectionTables) {
     for (const projection of ofCoupling(table).filter((row) => row.deleted_at === null).sort(byField('id'))) {
       const version = change(table, String(projection.id), 'delete', { recipientPersonId: String(projection.recipient_person_id) });
@@ -142,6 +185,10 @@ export function uncoupledState(state: SeedState, { couplingId, actionId, at, req
       rows.coupling = rowsOf(rows, 'coupling').map((row) => (row.id === couplingId ? archived : row));
       rows.coupling_member = archiveMembers(rows, couplingId);
       for (const table of projectionTables) rows[table] = rowsOf(rows, table).filter((row) => row.coupling_id !== couplingId);
+      // Die eigene Teilzeile ist auch nach dem Entkoppeln lesbar: Ihre Löschmarkierung leert sie lokal (#211).
+      if (rows.challenge_requirement !== undefined) {
+        rows.challenge_requirement = rows.challenge_requirement.map((row) => ({ ...row, ...endedRequirements.find((ended) => ended.id === row.id) }));
+      }
       return [key, { ...device, rows, cursor: String(position) as SeedState['devices'][string]['cursor'] }];
     }),
   );
@@ -160,12 +207,13 @@ const uncoupling = {
 export const nachEntkopplungManifest = SeedManifest.parse({
   formatVersion: 1,
   scenario: 'nach_entkopplung',
+  // Revision 7: Die aktive Challenge aus `gekoppelt` endet beim Entkoppeln als `beendet` (#211).
   // Revision 6: Mahlzeitenfotos seit #162 im Änderungsprotokoll, mit Bilddaten und abgelaufenem Fotoentwurf.
   // Revision 5: Sporteinträge seit #173 im Änderungsprotokoll, dazu Philipps Sportwoche aus `solo`.
   // Revision 4: Gewichtseinträge seit #175 im Änderungsprotokoll, heute ist Philipps Wiegetag.
   // Revision 3: Ernährungseinträge seit #155 im Änderungsprotokoll, dazu Philipps Frühstück aus `solo`;
   // Revision 2: Wassereinträge seit #171.
-  revision: 6,
+  revision: 7,
   clock: seedClock,
   localDates: seedDays,
   catalogVersion: null,

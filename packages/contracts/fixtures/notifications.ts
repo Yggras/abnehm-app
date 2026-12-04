@@ -1,6 +1,7 @@
 import {
   AreaUnlockedPayload,
   ChallengeProposalPayload,
+  ChallengeSuccessPayload,
   CheckInTextValues,
   DeactivatePushInstallationParams,
   defaultNotificationSetting,
@@ -181,6 +182,13 @@ export const notificationFixtures = {
     invalid: {
       'ohne Absender': { actionId: sharedAction },
       'Grund als Freitext gibt es nicht': { actionId: sharedAction, senderDisplayName: 'Anna', reason: 'Es passt gerade nicht' },
+    },
+  }),
+  ChallengeSuccessPayload: fixtures(ChallengeSuccessPayload, {
+    valid: { '„Gut getrunken“ geschafft': { challengeId: challenge, templateKey: 'gut_getrunken' } },
+    invalid: {
+      'ohne Vorlage': { challengeId: challenge },
+      'mit Partnerstand': { challengeId: challenge, templateKey: 'gut_getrunken', partnerCount: 6 },
     },
   }),
   ChallengeProposalPayload: fixtures(ChallengeProposalPayload, {
