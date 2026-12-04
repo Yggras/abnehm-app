@@ -1,7 +1,7 @@
 import { asc, eq, isNull } from 'drizzle-orm';
 
 import { EntityId, LocalDate, type Instant, type ServerVersion } from '@abnehm/contracts/base';
-import { TestWaterRecord, TestWaterUpsert } from '@abnehm/contracts/fixtures';
+import { testCommandType, TestWaterRecord, TestWaterUpsert } from '@abnehm/contracts/fixtures';
 
 import type { ReadContext, TransactionContext } from '../../local-db';
 import { person, waterEntry } from '../../local-db/schema';
@@ -87,7 +87,7 @@ export function testWaterRepository(writer: SyncWriter, now: () => Instant) {
     /** Nur im Test-Artefakt: zwei Geräte erzeugen dieselbe fachliche Zeile unabhängig. */
     saveTestCommand(tx: TransactionContext, entityId: EntityId, businessKey: string, payload: TestWaterUpsert) {
       writeLocal(tx, entityId, payload, now());
-      writer.command(tx, { type: 'saveMealFavorite', businessKey, payload: { ...payload, localId: entityId },
+      writer.command(tx, { type: testCommandType, businessKey, payload: { ...payload, localId: entityId },
         knownServerVersion: null, affectedRefs: [{ entityType: 'test_water_entry', entityId }],
         referencePaths: [['payload', 'localId'], ['businessKey']] });
     },

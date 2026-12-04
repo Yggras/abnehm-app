@@ -1,23 +1,24 @@
-import type { LocalDate, MealKey } from '@abnehm/contracts/base';
+import type { EntityId, LocalDate, MealKey } from '@abnehm/contracts/base';
 import { foodRefKey, foodValuesOf, sameFoodValues, type CaptureMethod, type DisplayUnit, type FoodValues } from '@abnehm/contracts/nutrition';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { useClock } from '../clock/clock-context';
-import { Button, ListGroup, ListRow, Sheet, size, Skeleton, space, Text, TextField, type IconName } from '../design';
+import { Button, ListGroup, ListRow, Sheet, size, Skeleton, space, Text, TextField } from '../design';
 import { closeRoute, openTarget, type RouteScreenProps } from '../navigation';
 import { Placeholder } from '../shell/Placeholder';
 import { ScreenFrame } from '../shell/ScreenFrame';
 import { UnknownTarget } from '../shell/UnknownTarget';
-import { useUndoableMessage } from '../shell/use-undoable-message';
+import { useUndoableMessage, type UndoableOutcome } from '../shell/use-undoable-message';
 import { testCapabilities } from '../build-capabilities';
-import { isTestArtifact } from '../test-artifact';
 import { useNutrition } from './app-nutrition';
 import { AmountReview, type Selection } from './AmountReview';
-import { BlsCatalogProvider, useFoodSearch, useQuickFoods, useRecordFavoriteUse } from './BlsCatalogProvider';
+import { BlsCatalogProvider, useApplyMealFavorite, useFoodSearch, useMealFavorites, useQuickFoods, useRecordFavoriteUse } from './BlsCatalogProvider';
 import type { Nutrition } from './nutrition';
 import { BarcodeLookup, type BarcodeOutcome, type CreateReason } from './BarcodeLookup';
 import { BarcodeScanner } from './BarcodeScanner';
+import type { MealFavoriteView } from './meal-favorites';
+import { MealFavoriteReview } from './MealFavoriteReview';
 import { emptyOwnFoodDraft, ownFoodDraftOf, ownFoodDraftOfProduct, type OwnFoodDraft } from './own-food-input';
 import type { OwnFoodBase } from './own-foods';
 import { OwnFoodForm } from './OwnFoodForm';
@@ -33,18 +34,11 @@ import { useNutritionOnline } from './use-online';
 // der Reihenfolge Suche, „Barcode scannen“, „Foto aufnehmen“, Mahlzeitenfavoriten, „Zuletzt verwendet“,
 // Lebensmittelfavoriten und „Eigenes Lebensmittel anlegen“. #155 füllt die Suche, #157 den letzten Platz
 // samt Formular, #158 „Zuletzt verwendet“ und die Lebensmittelfavoriten, #160 „Barcode scannen“ samt Scanner und
-// Folgezuständen, #163 „Foto aufnehmen“ samt Kamera, Analyse und Fotoentwurf; die Mahlzeitenfavoriten füllt #159. Ein Tipp auf „Zuletzt verwendet“ oder einen Favoriten führt immer in die Mengenprüfung,
-// mit vorbelegter Menge. Vor jedem Speichern prüft die
-// Person Menge und Einheit im Sheet. Das Formular „Eigenes Lebensmittel“, der Scanner und die Fotoerfassung sind
-// Schritte dieses Bildschirms, keine Sheets: Sie brauchen Tastatur, Kamera und Platz, und Sheets liegen nie in Sheets.
-
-/** Plätze, die spätere Tickets füllen, in fester Reihenfolge zwischen Suche und „Zuletzt verwendet“. */
-const laterSlots = ['mahlzeitenfavoriten'] as const;
-type LaterSlot = (typeof laterSlots)[number];
-
-const slotIcons: Readonly<Record<LaterSlot, IconName>> = {
-  mahlzeitenfavoriten: 'plate',
-};
+// Folgezuständen, #163 „Foto aufnehmen“ samt Kamera, Analyse und Fotoentwurf, #159 die Mahlzeitenfavoriten samt Prüfliste.
+// Ein Tipp auf „Zuletzt verwendet“ oder einen Lebensmittelfavoriten führt immer in die Mengenprüfung, mit vorbelegter
+// Menge; ein Mahlzeitenfavorit in seine Prüfliste. Vor jedem Speichern prüft die Person Menge und Einheit. Das Formular
+// „Eigenes Lebensmittel“, der Scanner, die Fotoerfassung und die Prüfliste sind Schritte dieses Bildschirms, keine
+// Sheets: Sie brauchen Tastatur, Kamera und Platz, und Sheets liegen nie in Sheets.
 
 /** Hinweis über „Eigenes Lebensmittel anlegen“ nach einem Scan, je nach Grund (#160). */
 const createHints: Readonly<Record<Exclude<CreateReason, 'incomplete'>, string>> = {
@@ -116,6 +110,11 @@ function AddSlots({
   const search = useFoodSearch(nutrition, meal);
   const quick = useQuickFoods(nutrition, meal);
   const recordFavoriteUse = useRecordFavoriteUse(nutrition);
+  const mealFavorites = useMealFavorites(nutrition);
+  const applyMealFavorite = useApplyMealFavorite(nutrition);
+  // Die Prüfliste eines Mahlzeitenfavoriten (#159); ist er inzwischen gelöscht, zeigt der Bildschirm wieder die Plätze.
+  const [mealFavoriteId, setMealFavoriteId] = useState<EntityId | null>(null);
+  const reviewed = mealFavoriteId === null ? undefined : mealFavorites?.find((favorite) => favorite.id === mealFavoriteId);
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<Selection | null>(null);
   const [form, setForm] = useState<FormStep | null>(null);
@@ -141,18 +140,27 @@ function AddSlots({
     }
   };
 
+  /** Zeigt die Meldung mit „Rückgängig“ zu einem Ergebnis mit Undo-Token. */
+  const showUndoable = (outcome: UndoableOutcome & Readonly<{ undoToken: string }>) =>
+    message.show(outcome, { run: () => nutrition.undo(outcome.undoToken), expire: () => nutrition.expire(outcome.undoToken) });
+
+  /**
+   * Speichern kehrt zum Protokoll zurück (Spezifikation 2, Abschnitt 6), auch ohne Rückweg, etwa nach einem Link.
+   * Kam die Person aus dem Protokoll, bringt sie schon `closeRoute` dorthin.
+   */
+  const backToLog = () => {
+    closeRoute();
+    openTarget({ type: 'log' });
+  };
+
   const add = (choice: Selection, displayUnit: DisplayUnit, displayAmountMilli: number) => {
     const added = attempt(() =>
       nutrition.addEntry({ localDate, meal, captureMethod: choice.captureMethod, foodRef: choice.ref, snapshot: choice.snapshot, displayUnit, displayAmountMilli }),
     );
     if (!added.done) return;
-    const { undoToken } = added.value;
-    message.show(added.value, { run: () => nutrition.undo(undoToken), expire: () => nutrition.expire(undoToken) });
+    showUndoable(added.value);
     setSelected(null);
-    // Speichern kehrt zum Protokoll zurück (Spezifikation 2, Abschnitt 6), auch ohne Rückweg, etwa nach
-    // einem Link. Kam die Person aus dem Protokoll, bringt sie schon `closeRoute` dorthin.
-    closeRoute();
-    openTarget({ type: 'log' });
+    backToLog();
   };
 
   /** Speichert ein eigenes Lebensmittel und öffnet es danach in der Mengenprüfung. */
@@ -224,6 +232,30 @@ function AddSlots({
     saveOwnFood(step.base, values, step.captureMethod);
   };
 
+  if (reviewed !== undefined) {
+    return (
+      <MealFavoriteReview
+        key={reviewed.id}
+        nutrition={nutrition}
+        favorite={reviewed}
+        meal={meal}
+        localDate={localDate}
+        target={target}
+        onApplyFavorite={applyMealFavorite}
+        onBack={() => setMealFavoriteId(null)}
+        onAdded={(outcome) => {
+          showUndoable(outcome);
+          backToLog();
+        }}
+        onDeleted={(outcome) => {
+          showUndoable(outcome);
+          setMealFavoriteId(null);
+        }}
+        onFailed={message.failed}
+      />
+    );
+  }
+
   if (form !== null) {
     const { base } = form;
     return (
@@ -264,8 +296,7 @@ function AddSlots({
         }}
         onConfirmed={() => {
           setPhoto(null);
-          closeRoute();
-          openTarget({ type: 'log' });
+          backToLog();
         }}
       />
     );
@@ -302,6 +333,8 @@ function AddSlots({
         <Slots
           meal={meal}
           quick={quick}
+          mealFavorites={mealFavorites}
+          onMealFavorite={setMealFavoriteId}
           online={online}
           onPick={pickQuick}
           onCreate={() => create()}
@@ -332,14 +365,14 @@ function AddSlots({
 }
 
 /**
- * Die Plätze unter der Suche: „Barcode scannen“, die noch fehlenden Plätze, „Zuletzt verwendet“, Lebensmittelfavoriten und
- * „Eigenes Lebensmittel anlegen“ als letzter. Plätze, die spätere Tickets füllen, zeigen Test-Artefakte als
- * „Kommt noch“, damit die Reihenfolge sichtbar bleibt; im Release ist ein fehlender Platz ein
- * Integrationsfehler wie ein fehlender Bildschirm.
+ * Die Plätze unter der Suche in fester Reihenfolge: „Barcode scannen“, „Foto aufnehmen“, Mahlzeitenfavoriten,
+ * „Zuletzt verwendet“, Lebensmittelfavoriten und „Eigenes Lebensmittel anlegen“ als letzter (#13).
  */
 function Slots({
   meal,
   quick,
+  mealFavorites,
+  onMealFavorite,
   online,
   onPick,
   onCreate,
@@ -349,6 +382,9 @@ function Slots({
   meal: MealKey;
   /** `null`, bis die erste Abfrage gelaufen ist. */
   quick: QuickFoods | null;
+  /** `null`, bis die erste Abfrage gelaufen ist. */
+  mealFavorites: readonly MealFavoriteView[] | null;
+  onMealFavorite: (id: EntityId) => void;
   /** Ob das Gerät Internet hat; `null`, solange es unbekannt ist. */
   online: boolean | null;
   onPick: (food: QuickFood, captureMethod: 'zuletzt' | 'lebensmittelfavorit') => void;
@@ -356,7 +392,6 @@ function Slots({
   onScan: () => void;
   onPhoto: () => void;
 }) {
-  if (!isTestArtifact()) throw new Error(`Integrationsfehler: Auf dem Hinzufügen-Bildschirm fehlen die Plätze ${laterSlots.join(', ')}.`);
   return (
     <>
       <ListGroup>
@@ -371,12 +406,8 @@ function Slots({
             <ListRow icon="camera" title={nutritionTexts.slots.foto} onPress={onPhoto} />
           )}
         </View>
-        {laterSlots.map((slot) => (
-          <View key={slot} testID={`platz-${slot}`}>
-            <ListRow icon={slotIcons[slot]} title={nutritionTexts.slots[slot]} subtitle={nutritionTexts.slotInWork} disabled />
-          </View>
-        ))}
       </ListGroup>
+      <MealFavoriteList favorites={mealFavorites} onPick={onMealFavorite} />
       <QuickList
         slot="zuletzt"
         foods={quick?.recent ?? null}
@@ -398,7 +429,7 @@ function Slots({
   );
 }
 
-/** Eine Liste unter ihrer Überschrift: höchstens fünf Lebensmittel, danach „Alle anzeigen“. */
+/** „Zuletzt verwendet“ oder die Lebensmittelfavoriten, mit vorbelegter Menge und kcal je Zeile. */
 function QuickList({
   slot,
   foods,
@@ -411,38 +442,82 @@ function QuickList({
   empty: string;
   onPick: (food: QuickFood) => void;
 }) {
+  return (
+    <PreviewList
+      slot={slot}
+      items={foods}
+      empty={empty}
+      row={(food) => {
+        const amount = amountText(food.prefill.displayUnit, food.prefill.displayAmountMilli);
+        return (
+          <ListRow
+            key={foodRefKey(food.ref)}
+            title={food.snapshot.name}
+            subtitle={nutritionTexts.quick.row(amount, food.kcal)}
+            onPress={() => onPick(food)}
+            accessibilityLabel={nutritionTexts.quick.rowLabel(food.snapshot.name, amount, food.kcal)}
+          />
+        );
+      }}
+    />
+  );
+}
+
+/** Die Mahlzeitenfavoriten mit Zahl der Bestandteile und kcal je Zeile (#159). */
+function MealFavoriteList({ favorites, onPick }: { favorites: readonly MealFavoriteView[] | null; onPick: (id: EntityId) => void }) {
+  const texts = nutritionTexts.mealFavorites;
+  return (
+    <PreviewList
+      slot="mahlzeitenfavoriten"
+      items={favorites}
+      empty={texts.none}
+      row={(favorite) => (
+        <ListRow
+          key={favorite.id}
+          icon="plate"
+          title={favorite.name}
+          subtitle={texts.row(favorite.components.length, favorite.kcal)}
+          onPress={() => onPick(favorite.id)}
+          accessibilityLabel={texts.rowLabel(favorite.name, favorite.components.length, favorite.kcal)}
+        />
+      )}
+    />
+  );
+}
+
+/** Eine Liste unter ihrer Überschrift: Skelett bis zur ersten Abfrage, sonst Leersatz oder höchstens fünf Zeilen, danach „Alle anzeigen“. */
+function PreviewList<T>({
+  slot,
+  items,
+  empty,
+  row,
+}: {
+  slot: 'mahlzeitenfavoriten' | 'zuletzt' | 'lebensmittelfavoriten';
+  /** `null`, bis die erste Abfrage gelaufen ist. */
+  items: readonly T[] | null;
+  /** Satz ohne Einträge: was hier künftig steht. */
+  empty: string;
+  /** Die Zeile eines Eintrags samt `key`. */
+  row: (item: T) => ReactNode;
+}) {
   const [all, setAll] = useState(false);
-  const title = nutritionTexts.slots[slot];
-  const shown = foods === null ? [] : all ? foods : foods.slice(0, listPreview);
+  const shown = items === null ? [] : all ? items : items.slice(0, listPreview);
   return (
     <View testID={`platz-${slot}`} style={styles.section}>
       <Text variant="headline" accessibilityRole="header">
-        {title}
+        {nutritionTexts.slots[slot]}
       </Text>
-      {foods === null ? (
+      {items === null ? (
         <Skeleton height={size.rowMin} radius="lg" />
-      ) : foods.length === 0 ? (
+      ) : items.length === 0 ? (
         <Text variant="label" tone="inkMuted">
           {empty}
         </Text>
       ) : (
-        <ListGroup>
-          {shown.map((food) => {
-            const amount = amountText(food.prefill.displayUnit, food.prefill.displayAmountMilli);
-            return (
-              <ListRow
-                key={foodRefKey(food.ref)}
-                title={food.snapshot.name}
-                subtitle={nutritionTexts.quick.row(amount, food.kcal)}
-                onPress={() => onPick(food)}
-                accessibilityLabel={nutritionTexts.quick.rowLabel(food.snapshot.name, amount, food.kcal)}
-              />
-            );
-          })}
-        </ListGroup>
+        <ListGroup>{shown.map(row)}</ListGroup>
       )}
-      {foods !== null && foods.length > listPreview ? (
-        <Button variant="text" label={all ? nutritionTexts.quick.showFewer : nutritionTexts.quick.showAll(foods.length)} onPress={() => setAll((shownAll) => !shownAll)} />
+      {items !== null && items.length > listPreview ? (
+        <Button variant="text" label={all ? nutritionTexts.quick.showFewer : nutritionTexts.quick.showAll(items.length)} onPress={() => setAll((shownAll) => !shownAll)} />
       ) : null}
     </View>
   );

@@ -28,6 +28,7 @@ import { createLogout } from './logout/logout.ts';
 import { nutritionEntryEntity } from './nutrition/entry-entity.ts';
 import { foodFavoriteEntity } from './nutrition/food-favorite-entity.ts';
 import type { MealVisionAnalyzer } from './nutrition/meal-vision.ts';
+import { mealFavoriteEntity, saveMealFavoriteCommand } from './nutrition/meal-favorites.ts';
 import { createMealPhotos } from './nutrition/meal-photos.ts';
 import { createPartnerPhotos } from './nutrition/partner-photos.ts';
 import { encouragementEntity, sendEncouragementCommand, writeBackEncouragementPushStatus } from './notifications/encouragement.ts';
@@ -164,13 +165,16 @@ export function createBackend({
   // Jede neue Tageszielerfüllung wertet die aktive Challenge der Person neu aus (#211).
   sync.registerCommand(challenges.evaluating(completeDailyGoalCommand));
   sync.registerCommand(grantDailyBonusCommand);
-  // Ernährung (Spezifikation 2): Einträge, eigene Lebensmittel, Lebensmittelfavoriten, Fotoentwürfe und Mahlzeitenfotos samt Fotoablage.
+  // Ernährung (Spezifikation 2): Einträge, eigene Lebensmittel, Lebensmittel- und Mahlzeitenfavoriten, Fotoentwürfe und Mahlzeitenfotos samt Fotoablage.
   // Jede Annahme eines Eintrags invalidiert die Zusammenfassung `ernaehrung` (#167), auch über `confirmPhotoDraft`,
   // das seine Einträge über diese Entität schreibt.
   const nutritionEntries = invalidatingPartnerSummaries('ernaehrung', nutritionEntryEntity({ clock }));
   sync.registerEntity(nutritionEntries);
   sync.registerEntity(ownFoodEntity);
   sync.registerEntity(foodFavoriteEntity);
+  // Mahlzeitenfavoriten (#159): Name und Bestandteile nur über `saveMealFavorite`, Löschen generisch.
+  sync.registerEntity(mealFavoriteEntity);
+  sync.registerCommand(saveMealFavoriteCommand);
   const photoStorage = createPhotoStorage({ directory: photoStorageDirectory });
   const photoDrafts = createPhotoDrafts({ database, clock, analyzer: mealVisionAnalyzer, storage: photoStorage });
   const mealPhotos = createMealPhotos({ database, clock, storage: photoStorage, entries: nutritionEntries });

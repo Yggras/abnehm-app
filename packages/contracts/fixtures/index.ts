@@ -24,7 +24,7 @@ import { trackerFixtures } from './trackers.ts';
 import { wirFixtures } from './wir.ts';
 
 /** Test-Entität der Sync-Tests in App und Backend; kein Teil des Transportkatalogs. */
-export { TestWaterRecord, TestWaterUpsert } from './sync.ts';
+export { testCommandType, TestWaterRecord, TestWaterUpsert } from './sync.ts';
 
 /** Referenzfall der Zielversion und Standard-Wochenplan für Tests der Fachbefehle (#128). */
 export { referenceGoalVersion, standardWeekDays } from './plan.ts';

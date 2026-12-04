@@ -27,6 +27,19 @@ import { latestAmountOf } from './entry-repository';
 import { favoriteFoods, isFoodFavorite, markFoodFavorite, refreshFoodFavorites, unmarkFoodFavorite, type FavoriteFood, type FavoriteTarget } from './food-favorites';
 import type { FoodProductSource } from './food-product-source';
 import { createFoodSearch, type FoodSearch } from './food-search';
+import {
+  deleteMealFavorite,
+  mealFavoriteChoices,
+  mealFavoritesOf,
+  renameMealFavorite,
+  restoreMealFavorite,
+  saveMealFavorite,
+  applyMealFavorite,
+  type MealFavoriteChoice,
+  type MealFavoriteSave,
+  type MealFavoriteApplication,
+  type MealFavoriteView,
+} from './meal-favorites';
 import { confirmPhotoDraft, deletePhoto, readMealPhotoDetail, setPhotoSharing, type MealPhotoDetail, type PhotoDraftConfirmation } from './meal-photos';
 import type { CapturedPhoto, MealPhotoAnalysis, PhotoAnalysisOutcome } from './photo-analysis';
 import type { MealPhotoImage, MealPhotoImages } from './photo-images';
@@ -198,7 +211,38 @@ export type Nutrition = Readonly<{
   markFoodFavorite(food: FavoriteFood): FoodRef;
   /** Entfernt die Markierung in einer eigenen lokalen Transaktion; ein erneutes Markieren bleibt möglich. */
   unmarkFoodFavorite(food: FavoriteTarget): void;
+  /**
+   * Beobachtet die Mahlzeitenfavoriten (Spezifikation 2, Abschnitt 7) nach Namen geordnet, je Bestandteil mit
+   * aktuellen Werten oder der letzten Fassung und der üblichen Menge: sofort und nach jedem Commit der
+   * Kontodatenbank. `null`, bis die eigene Person mit dem ersten Pull angekommen ist.
+   */
+  observeMealFavorites(catalog: CatalogDatabase, listener: (favorites: readonly MealFavoriteView[] | null) => void): () => void;
+  /** Beobachtet die Favoriten, die „Favorit aktualisieren“ anbietet, nach Namen geordnet; `null` ohne eigene Person. */
+  observeMealFavoriteChoices(listener: (favorites: readonly MealFavoriteChoice[] | null) => void): () => void;
+  /**
+   * „Als Mahlzeitenfavorit speichern“ bzw. „Favorit aktualisieren“ aus ausgewählten Einträgen einer Mahlzeit, in
+   * einer eigenen lokalen Transaktion samt genau einer Operation `saveMealFavorite`. Eine KI-Schätzung wird zuerst
+   * ein eigenes Lebensmittel. Liefert ID und Namen. Wirft `InvalidNutritionInputError`, ohne etwas zu schreiben.
+   */
+  saveMealFavorite(input: MealFavoriteSave): MealFavoriteChoice;
+  /** Benennt einen Favoriten um (eine Operation `saveMealFavorite`). Wirft `InvalidNutritionInputError`, ohne zu schreiben. */
+  renameMealFavorite(id: EntityId, name: string): void;
+  /**
+   * Löscht einen Favoriten (Tombstone) ohne Bestätigungsdialog. „Rückgängig“ legt einen neuen mit identischem
+   * Inhalt an. Wirft `InvalidNutritionInputError` für einen unbekannten, fremden oder schon gelöschten Favoriten.
+   */
+  deleteMealFavorite(id: EntityId): MealFavoriteDeletedOutcome;
+  /**
+   * Übernimmt einen Mahlzeitenfavoriten aus der Prüfliste: unabhängige Einträge (Erfassungsart `mahlzeitenfavorit`)
+   * in einer eigenen lokalen Transaktion samt Outbox und Tagesmeldung. Der Favorit folgt nur geänderten Fassungen
+   * verfügbarer Referenzen, nie Mengen oder Abwahl. Liefert Meldung, Werte und Undo-Token; „Rückgängig“ entfernt
+   * alle entstandenen Einträge. Wirft `InvalidNutritionInputError`, ohne etwas zu schreiben.
+   */
+  applyMealFavorite(catalog: CatalogDatabase, input: MealFavoriteApplication): NutritionEntryAddedOutcome;
 }>;
+
+/** Ergebnis von „Löschen“ eines Mahlzeitenfavoriten: „Mahlzeitenfavorit gelöscht · Rückgängig“. */
+export type MealFavoriteDeletedOutcome = Readonly<{ messageKey: 'ernaehrung.mahlzeitenfavorit_geloescht'; values: Record<string, never>; undoToken: string }>;
 
 /**
  * App-Modul „Ernährung“ (Spezifikation 2, Abschnitt 1) über der Datenbank eines Kontos. Bildschirme
@@ -254,6 +298,27 @@ export function createNutrition(dependencies: NutritionDependencies): Nutrition 
     observeFoodFavorite: (food, listener) => database.observe((tx) => readOwnPerson(tx) !== undefined && isFoodFavorite(tx, food), listener),
     markFoodFavorite: (food) => database.transaction((tx) => markFoodFavorite(tx, dependencies, food)),
     unmarkFoodFavorite: (food) => database.transaction((tx) => unmarkFoodFavorite(tx, dependencies, food)),
+    observeMealFavorites: (catalog, listener) =>
+      database.observe((tx) => {
+        const person = readOwnPerson(tx);
+        return person === undefined ? null : mealFavoritesOf(tx, currentFoodsOf(catalog), EntityId.parse(person.id));
+      }, listener),
+    observeMealFavoriteChoices: (listener) =>
+      database.observe((tx) => {
+        const person = readOwnPerson(tx);
+        return person === undefined ? null : mealFavoriteChoices(tx, EntityId.parse(person.id));
+      }, listener),
+    saveMealFavorite: (input) => database.transaction((tx) => saveMealFavorite(tx, dependencies, input)),
+    renameMealFavorite: (id, name) => database.transaction((tx) => renameMealFavorite(tx, dependencies, id, name)),
+    deleteMealFavorite: (id) => {
+      const content = database.transaction((tx) => deleteMealFavorite(tx, dependencies, id));
+      return {
+        messageKey: 'ernaehrung.mahlzeitenfavorit_geloescht',
+        values: {},
+        undoToken: tokens.issue(database, (tx) => restoreMealFavorite(tx, dependencies, content)),
+      };
+    },
+    applyMealFavorite: (catalog, input) => outcome(database.transaction((tx) => applyMealFavorite(tx, dependencies, currentFoodsOf(catalog), input))),
   };
 
   /** Auflösung der Referenzen über diesem Katalog; je Katalog einmal gebaut. */
