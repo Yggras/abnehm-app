@@ -18,7 +18,7 @@ import { activityNames } from '../shell/texts';
 import { activityIcons } from './activity-icons';
 import { SheetLayout } from './SheetLayout';
 import type { Trackers } from './trackers';
-import { useTrackerCommand, type RunTrackerCommand } from './use-tracker-command';
+import { useTrackerCommand } from './use-tracker-command';
 
 // Formular „+ Einheit“ (Spezifikation 3, Abschnitte 3–5; #38). Eine typische Einheit ist mit wenigen
 // Tipps eingetragen: Die zuletzt genutzte Art steht oben und ist gewählt, die letzte Dauer vorausgefüllt,
@@ -92,8 +92,7 @@ export type SportEntryFormProps = {
 export function SportEntryForm({ trackers, entry, title, onSaved }: SportEntryFormProps) {
   const clock = useClock();
   // Führt den Befehl aus, schließt und zeigt die Meldung mit „Rückgängig“.
-  const runCommand = useTrackerCommand(trackers);
-  const run: (command: Parameters<RunTrackerCommand>[0]) => void = (command) => runCommand(command, onSaved);
+  const run = useTrackerCommand(trackers, onSaved);
   // Vorbelegung und Reihenfolge bleiben, solange das Formular offen ist, damit die Liste beim Wählen nicht springt.
   // Beim Bearbeiten belegt die Einheit selbst vor, sonst die zuletzt genutzte.
   const [last] = useState(() => entry ?? trackers.lastSport());
@@ -132,7 +131,6 @@ export function SportEntryForm({ trackers, entry, title, onSaved }: SportEntryFo
     const input = { activityType: activity, durationMinutes: minutes, startedAt, activeMilliKcal };
     run(() => (entry === undefined ? trackers.recordSport(input) : trackers.updateSport(entry.id, input)));
   };
-
 
   const actions = (
     <>

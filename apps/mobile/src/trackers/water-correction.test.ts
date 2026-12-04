@@ -3,9 +3,8 @@ import { createTestClock } from '@abnehm/clock/testing';
 import { EntityId, Instant, LocalDate, TimeZone } from '@abnehm/contracts/base';
 import { WaterAddedOutcome, WaterDeletedOutcome, WaterEntryUpsert, WaterUpdatedOutcome } from '@abnehm/contracts/trackers';
 
-import { InvalidTrackerInputError } from '.';
+import { InvalidTrackerInputError, type Trackers } from '.';
 import { berlin, createTrackerWorld, noon, philipp, type TrackerWorld } from './testing/tracker-world';
-import type { WaterInput } from './water';
 
 // Nachweis für #172: `updateWater` und `deleteWater` samt Undo und das Nachtragen an einem früheren Tag
 // (Spezifikation 3, Abschnitte 4 und 5) gegen eine echte SQLite-Datei mit denselben Migrationen wie die
@@ -176,7 +175,7 @@ describe('updateWater', () => {
     ['3001 ml', { ml: 3001, loggedAt: morning }],
     ['250,5 ml', { ml: 250.5, loggedAt: morning }],
     ['einen Zeitpunkt in der Zukunft', { ml: 250, loggedAt: Instant.parse('2026-10-14T10:00:01.000Z') }],
-  ] satisfies [string, WaterInput][])('lehnt %s ab, ohne etwas zu schreiben oder zu melden', async (_, input) => {
+  ] satisfies [string, Parameters<Trackers['updateWater']>[1]][])('lehnt %s ab, ohne etwas zu schreiben oder zu melden', async (_, input) => {
     const created = await world();
     const id = booked(created);
     const before = { rows: created.waters(), operations: created.operations(), reports: created.reports.length };

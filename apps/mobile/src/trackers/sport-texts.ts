@@ -1,7 +1,7 @@
-import { localDateAfter, type LocalDate } from '@abnehm/contracts/base';
+import { localDateAfter } from '@abnehm/contracts/base';
 
 import { activityNames } from '../shell/texts';
-import { dayText, originNames, shortDate, sourceAppText, timeText } from './entry-texts';
+import { dayTitle, originNames, shortDate, sourceAppText, timeText } from './entry-texts';
 import type { SportListEntry, SportWeek } from './sport-week';
 
 // Texte des Sport-Detailbildschirms (Spezifikation 3, Abschnitt 5; #38). Kalorien stehen in `milli_kcal`
@@ -33,10 +33,7 @@ export const sportTexts = {
   thisWeek: 'in dieser Woche',
   empty: (isCurrent: boolean) => (isCurrent ? 'Noch keine Einheit in dieser Woche.' : 'In dieser Woche gab es keine Einheit.'),
   /** Überschrift eines Tags, etwa „Heute“ oder „Mo, 12.10.“. */
-  day(localDate: LocalDate, today: LocalDate): string {
-    const text = dayText(localDate, today);
-    return text.charAt(0).toUpperCase() + text.slice(1);
-  },
+  day: dayTitle,
   minutes: (durationMinutes: number) => `${durationMinutes} min`,
   /** Unterzeile einer Einheit: Uhrzeit, Herkunft bzw. Quell-App und Kalorien, etwa „07:00 · Manuell · ≈ 210 kcal“. */
   details(entry: SportListEntry, spoken = false): string {

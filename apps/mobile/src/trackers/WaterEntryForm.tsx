@@ -47,7 +47,7 @@ function wholeMl(text: string): number | null {
 
 export function WaterEntryForm({ trackers, title, entry, localDate, onSaved }: WaterEntryFormProps) {
   const clock = useClock();
-  const run = useTrackerCommand(trackers);
+  const run = useTrackerCommand(trackers, onSaved);
   const [text, setText] = useState(entry === undefined ? '' : String(entry.ml));
   const [loggedAt, setLoggedAt] = useState<Instant | null>(entry?.loggedAt ?? null);
   const [problems, setProblems] = useState<ReadonlySet<Problem>>(new Set());
@@ -62,14 +62,14 @@ export function WaterEntryForm({ trackers, title, entry, localDate, onSaved }: W
     if (loggedAt !== null && isInFuture(loggedAt, clock.read().instant)) found.add('futureTime');
     setProblems(found);
     if (found.size > 0 || ml === null) return;
-    if (entry !== undefined && loggedAt !== null) return run(() => trackers.updateWater(entry.id, { ml, loggedAt }), onSaved);
-    run(() => trackers.addWater(localDate === undefined ? { ml } : { ml, localDate }), onSaved);
+    if (entry !== undefined && loggedAt !== null) return run(() => trackers.updateWater(entry.id, { ml, loggedAt }));
+    run(() => trackers.addWater(localDate === undefined ? { ml } : { ml, localDate }));
   };
 
   const actions = (
     <>
       <Button label={waterTexts.save} block onPress={save} />
-      {entry !== undefined ? <Button variant="text" label={waterTexts.delete} block onPress={() => run(() => trackers.deleteWater(entry.id), onSaved)} /> : null}
+      {entry !== undefined ? <Button variant="text" label={waterTexts.delete} block onPress={() => run(() => trackers.deleteWater(entry.id))} /> : null}
     </>
   );
   return (

@@ -16,6 +16,12 @@ export function dayText(localDate: LocalDate, today: LocalDate): string {
   return `${weekdaysShort[weekdayOf(localDate)]}, ${day}.${month}.`;
 }
 
+/** Als Überschrift: „Heute“, „Gestern“ oder Wochentag und Datum, etwa „Mo, 12.10.“. */
+export function dayTitle(localDate: LocalDate, today: LocalDate): string {
+  const text = dayText(localDate, today);
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 /** Datum ohne Wochentag, etwa „12.10.“. */
 export function shortDate(localDate: LocalDate): string {
   const [, month, day] = localDate.split('-');

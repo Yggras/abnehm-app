@@ -2,7 +2,7 @@ import { localDateAfter, type LocalDate } from '@abnehm/contracts/base';
 import { waterAmountMl } from '@abnehm/contracts/tracker-rules';
 
 import { thousandthsWithOneDecimal } from '../shell/texts';
-import { dayText, shortDate, timeText } from './entry-texts';
+import { dayTitle, shortDate, timeText } from './entry-texts';
 import type { WaterListEntry } from './water-day';
 
 // Texte des Wasser-Detailbildschirms (Spezifikation 3, Abschnitt 5; #38). Wasser steht in ml und wird nur
@@ -34,10 +34,7 @@ export const waterTexts = {
   counts: 'Jedes Getränk hier zählt voll. Kalorienhaltige Getränke aus der Ernährung zählen nicht mit.',
   empty: (isToday: boolean) => (isToday ? 'Heute noch kein Wasser eingetragen.' : 'An diesem Tag ist kein Wasser eingetragen.'),
   /** Überschrift des Tags, etwa „Heute“, „Gestern“ oder „Mo, 12.10.“. */
-  dayTitle(localDate: LocalDate, today: LocalDate): string {
-    const text = dayText(localDate, today);
-    return text.charAt(0).toUpperCase() + text.slice(1);
-  },
+  dayTitle,
   /** Zugänglicher Name der Überschrift, etwa „Gestern, 13.10.“; das Datum steht sonst schon im Titel. */
   daySpoken(localDate: LocalDate, today: LocalDate): string {
     const title = waterTexts.dayTitle(localDate, today);
@@ -47,7 +44,7 @@ export const waterTexts = {
   /** Uhrzeit eines Eintrags in der Zone seiner Anlage, etwa „07:30“. */
   time: (entry: WaterListEntry) => timeText(entry.loggedAt, entry.timeZone),
   /** Zugänglicher Name einer Zeile, etwa „250 ml um 07:30“. */
-  entrySpoken: (entry: WaterListEntry) => `${entry.ml} ml um ${timeText(entry.loggedAt, entry.timeZone)}`,
+  entrySpoken: (entry: WaterListEntry) => `${entry.ml} ml um ${waterTexts.time(entry)}`,
   editTitle: 'Eintrag bearbeiten',
   amountLabel: 'Menge',
   timeLabel: 'Getrunken am',

@@ -12,9 +12,9 @@ import { SheetLayout } from './SheetLayout';
 import type { SportListEntry } from './sport-week';
 import { kcalText, sportTexts } from './sport-texts';
 import type { Trackers } from './trackers';
+import { useTrackerCommand } from './use-tracker-command';
 import type { WeightHistoryEntry } from './weight-detail';
 import { kgText, weightTexts } from './weight-texts';
-import { useTrackerCommand, type RunTrackerCommand } from './use-tracker-command';
 
 // Schreibgeschütztes Sheet eines importierten Trainings oder Gewichts (Spezifikation 3, Abschnitt 4; #186).
 // Hauptaufgabe: verstehen, woher ein Eintrag kommt, und eine Fehlaufnahme ausblenden. Es zeigt die Werte,
@@ -82,10 +82,8 @@ type ImportedEntryContentProps = Omit<ImportedEntrySheetProps, 'imported' | 'onC
 
 function ImportedEntryContent({ imported, today, trackers, onDone }: ImportedEntryContentProps) {
   // Führt den Befehl aus, schließt und zeigt die Meldung mit „Rückgängig“.
-  const runCommand = useTrackerCommand(trackers);
-  const run: (command: Parameters<RunTrackerCommand>[0]) => void = (command) => runCommand(command, onDone);
+  const run = useTrackerCommand(trackers, onDone);
   const [choosing, setChoosing] = useState(false);
-
 
   if (choosing && imported.type === 'training') {
     const { entry } = imported;

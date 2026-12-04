@@ -11,12 +11,12 @@ import type { Trackers } from './trackers';
 type TrackerOutcome = UndoableOutcome & Readonly<{ undoToken: string }>;
 
 /** Führt `command` aus, ruft bei Erfolg `onDone` (etwa „Sheet schließen“) und zeigt die Meldung mit „Rückgängig“. */
-export type RunTrackerCommand = (command: () => TrackerOutcome, onDone?: () => void) => void;
+export type RunTrackerCommand = (command: () => TrackerOutcome) => void;
 
-export function useTrackerCommand(trackers: Pick<Trackers, 'undo' | 'expire'>): RunTrackerCommand {
+export function useTrackerCommand(trackers: Pick<Trackers, 'undo' | 'expire'>, onDone?: () => void): RunTrackerCommand {
   const message = useUndoableMessage();
   return useMemo(
-    () => (command, onDone) => {
+    () => (command) => {
       let outcome;
       try {
         outcome = command();
@@ -29,6 +29,6 @@ export function useTrackerCommand(trackers: Pick<Trackers, 'undo' | 'expire'>): 
       onDone?.();
       message.show(outcome, { run: () => trackers.undo(undoToken), expire: () => trackers.expire(undoToken) });
     },
-    [message, trackers],
+    [message, trackers, onDone],
   );
 }
