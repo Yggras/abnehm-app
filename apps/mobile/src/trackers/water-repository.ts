@@ -59,7 +59,7 @@ export function countedWaterMlOfDay(tx: ReadContext, personId: EntityId, localDa
 }
 
 /** Ein gespeicherter Eintrag eines Tags, wie ihn Zählregel und Liste des Detailbildschirms brauchen. */
-export type WaterRow = Readonly<{ id: string; amountMl: number; loggedAt: string; localDate: string; timeZone: string; deletedAt: string | null }>;
+export type WaterRow = Readonly<{ id: EntityId; amountMl: number; loggedAt: Instant; localDate: LocalDate; timeZone: TimeZone; deletedAt: Instant | null }>;
 
 /** Alle Einträge einer Person an einem lokalen Tag, auch gelöschte, der früheste zuerst; die Zählregel filtert selbst. */
 export function waterEntriesOfDay(tx: ReadContext, personId: EntityId, localDate: LocalDate): WaterRow[] {
@@ -75,5 +75,13 @@ export function waterEntriesOfDay(tx: ReadContext, personId: EntityId, localDate
     .from(waterEntry)
     .where(and(eq(waterEntry.personId, personId), eq(waterEntry.localDate, localDate)))
     .orderBy(asc(waterEntry.loggedAt), asc(waterEntry.id))
-    .all();
+    .all()
+    .map((row) => ({
+      id: EntityId.parse(row.id),
+      amountMl: row.amountMl,
+      loggedAt: Instant.parse(row.loggedAt),
+      localDate: LocalDate.parse(row.localDate),
+      timeZone: TimeZone.parse(row.timeZone),
+      deletedAt: row.deletedAt === null ? null : Instant.parse(row.deletedAt),
+    }));
 }

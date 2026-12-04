@@ -6,11 +6,11 @@ import { asksForTypo, isInFuture, isValidManualWeight, manualWeightG } from '@ab
 
 import { useClock } from '../clock/clock-context';
 import { Button, DateTimePicker, Notice, space, Text, TextField, type TextFieldHandle } from '../design';
-import { useUndoableMessage, type UndoableOutcome } from '../shell/use-undoable-message';
 import { thousandthsWithOneDecimal as kg } from '../shell/texts';
 import { gramsOfKgText } from './kg-text';
 import type { Trackers } from './trackers';
 import { weightTexts } from './weight-texts';
+import { useTrackerCommand, type RunTrackerCommand } from './use-tracker-command';
 
 // Formular „Gewicht eintragen“ (Spezifikation 3, Abschnitte 3–5; #38): kg mit einer Nachkommastelle,
 // das letzte Gewicht vorausgefüllt, damit die Person nur die Änderung tippt, und der Messzeitpunkt
@@ -43,7 +43,9 @@ export type WeightEntryFormProps = {
 
 export function WeightEntryForm({ trackers, entry, onSaved }: WeightEntryFormProps) {
   const clock = useClock();
-  const message = useUndoableMessage();
+  // Führt den Befehl aus, schließt und zeigt die Meldung mit „Rückgängig“.
+  const runCommand = useTrackerCommand(trackers);
+  const run: (command: Parameters<RunTrackerCommand>[0]) => void = (command) => runCommand(command, onSaved);
   const field = useRef<TextFieldHandle>(null);
   // Vorbelegung (letztes Gewicht) und Vergleichswert (letztes Tagesgewicht) bleiben, solange das Formular offen ist.
   const [last] = useState(() => trackers.lastWeights(entry?.id));
@@ -62,20 +64,6 @@ export function WeightEntryForm({ trackers, entry, onSaved }: WeightEntryFormPro
     setAsked(null);
   };
 
-  /** Führt den Befehl aus, schließt und zeigt die Meldung mit „Rückgängig“. */
-  const run = (command: () => UndoableOutcome & Readonly<{ undoToken: string }>) => {
-    let outcome;
-    try {
-      outcome = command();
-    } catch (error) {
-      // Die Eingaben sind vorher geprüft; scheitert der Befehl trotzdem, etwa weil die Messung inzwischen
-      // gelöscht ist, sieht die Person „Das hat nicht geklappt …“.
-      return message.failed(error);
-    }
-    const { undoToken } = outcome;
-    onSaved();
-    message.show(outcome, { run: () => trackers.undo(undoToken), expire: () => trackers.expire(undoToken) });
-  };
   const record = (weightG: number) =>
     run(() => (entry === undefined ? trackers.recordWeight({ weightG, measuredAt }) : trackers.updateWeight(entry.id, { weightG, measuredAt })));
 

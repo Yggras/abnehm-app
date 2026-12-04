@@ -24,7 +24,6 @@ export const waterTexts = {
   thisDay: 'an diesem Tag',
   /** Wert des Fortschrittsbalkens, etwa „0,8 von 1,5 l“. */
   progress: (countedMl: number, targetMl: number) => `${liters(countedMl)} von ${liters(targetMl)} l`,
-  reached: 'erreicht',
   glass: 'Glas 250 ml',
   bottle: 'Flasche 500 ml',
   custom: 'Eigene Menge',

@@ -43,12 +43,11 @@ type Dependencies = Pick<TrackerDependencies, 'clock' | 'writer' | 'persistence'
  * von 1–3000 ml und für einen Tag nach heute.
  */
 export function addWaterEntry(tx: TransactionContext, dependencies: Dependencies, { ml, localDate }: WaterBooking): WaterAdded {
-  requireValidAmount(ml);
   const now = dependencies.clock.read();
   if (localDate !== undefined && localDate > now.localDate) throw new InvalidTrackerInputError(`Tag ${localDate} liegt in der Zukunft`);
   const loggedAt = localDate === undefined || localDate === now.localDate ? now.instant : instantAtWallClock(localDate, minutesOfDay(now), now.timeZone);
   const entryId = dependencies.newId();
-  writeWater(tx, dependencies, entryId, { ml, loggedAt }, 'eingabe');
+  writeWater(tx, dependencies, entryId, undefined, { ml, loggedAt }, 'eingabe');
   return { messageKey: 'wasser.hinzugefuegt', values: { ml }, undo: { type: 'water_added', entryId } };
 }
 
@@ -60,7 +59,7 @@ export function addWaterEntry(tx: TransactionContext, dependencies: Dependencies
  */
 export function updateWaterEntry(tx: TransactionContext, dependencies: Dependencies, entryId: EntityId, input: WaterInput): WaterChanged<'wasser.geaendert'> {
   const existing = requireEditable(tx, entryId);
-  writeWater(tx, dependencies, entryId, input, 'eingabe');
+  writeWater(tx, dependencies, entryId, existing, input, 'eingabe');
   return {
     messageKey: 'wasser.geaendert',
     values: { ml: input.ml },
@@ -100,7 +99,7 @@ export function undoWater(tx: TransactionContext, dependencies: Dependencies, un
     case 'water_updated': {
       const entry = readWaterEntry(tx, undo.entryId);
       if (entry === undefined || entry.deletedAt !== null) return;
-      writeWater(tx, dependencies, undo.entryId, undo.previous, 'rueckgaengig');
+      writeWater(tx, dependencies, undo.entryId, entry, undo.previous, 'rueckgaengig');
       return;
     }
     case 'water_deleted': {
@@ -117,17 +116,24 @@ export function undoWater(tx: TransactionContext, dependencies: Dependencies, un
 }
 
 /**
- * Schreibt einen Eintrag samt Outbox-Operation und meldet alten und neuen Tag. Ein neuer Eintrag bekommt
+ * Schreibt einen Eintrag samt Outbox-Operation und meldet alten und neuen Tag. `existing` ist der
+ * gespeicherte Eintrag, den der Aufrufer schon gelesen hat, oder `undefined` für einen neuen. Ein neuer bekommt
  * Tag, Zone und Offset des Zeitpunkts in der Zone der Uhr. Ein vorhandener behält Zone und Offset; sein Tag
  * folgt dem Zeitpunkt in dieser Zone (Spezifikation 3, Abschnitt 4). Prüft alle Werte vor dem ersten
  * Schreibzugriff.
  */
-function writeWater(tx: TransactionContext, { clock, writer, persistence }: Dependencies, entryId: EntityId, { ml, loggedAt }: WaterInput, cause: DailyGoalCause): void {
+function writeWater(
+  tx: TransactionContext,
+  { clock, writer, persistence }: Dependencies,
+  entryId: EntityId,
+  existing: StoredWaterEntry | undefined,
+  { ml, loggedAt }: WaterInput,
+  cause: DailyGoalCause,
+): void {
   requireValidAmount(ml);
   const now = clock.read();
   if (isInFuture(loggedAt, now.instant)) throw new InvalidTrackerInputError(`Zeitpunkt ${loggedAt} liegt in der Zukunft`);
   const personId = EntityId.parse(requireOwnPerson(tx).id);
-  const existing = readWaterEntry(tx, entryId);
   const logged = readingOf(loggedAt, existing?.timeZone ?? now.timeZone);
   const payload = WaterEntryUpsert.parse({
     amountMl: ml,

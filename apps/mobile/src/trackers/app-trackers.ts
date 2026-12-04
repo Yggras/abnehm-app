@@ -48,7 +48,7 @@ export const appSportWeeks = createOpenedModule<SportWeeks>();
 
 /** Der jüngste Stand der Woche von `week` (`null`: die laufende); ohne geöffnetes Konto lädt sie. */
 export function useSportWeek(week: LocalDate | null): SportWeekState {
-  return useDaySource(appSportWeeks, week, { type: 'loading' });
+  return usePeriodSource(appSportWeeks, week);
 }
 
 /** Die Tage des Wasser-Detailbildschirms: zu einem Tag (`null`: heute) der beobachtbare Tag. */
@@ -63,11 +63,16 @@ export const appWaterDays = createOpenedModule<WaterDays>();
 
 /** Der jüngste Stand des Tags `localDate` (`null`: heute); ohne geöffnetes Konto lädt er. */
 export function useWaterDay(localDate: LocalDate | null): WaterDayState {
-  return useDaySource(appWaterDays, localDate, { type: 'loading' });
+  return usePeriodSource(appWaterDays, localDate);
 }
 
-/** Der jüngste Stand eines Lesemodells zu einem Tag, etwa einer Sportwoche oder eines Wassertags. */
-function useDaySource<S extends Readonly<{ type: string }>>(module: OpenedModule<(day: LocalDate | null) => Source<S>>, day: LocalDate | null, loading: S): S {
+const loading = { type: 'loading' } as const;
+
+/**
+ * Der jüngste Stand eines Lesemodells zu einem Zeitraum, etwa einer Sportwoche oder eines Wassertags; der
+ * Zeitraum ist durch einen Tag bestimmt (`null`: der laufende). Bis zum ersten Stand lädt er.
+ */
+function usePeriodSource<S>(module: OpenedModule<(day: LocalDate | null) => Source<S>>, day: LocalDate | null): S | typeof loading {
   const sources = useOpenedModule(module);
   // Der Stand gehört zum Lesemodell eines Kontos. Beim Blättern bleibt der bisherige Stand stehen, bis der
   // neue gelesen ist; ein anderes oder kein Konto zeigt nie den Stand des vorigen.

@@ -31,7 +31,6 @@ export const sportTexts = {
   /** Neben der großen Wochensumme, etwa „von 150 min“; ohne gültige Zielversion „in dieser Woche“. */
   ofTarget: (targetMinutes: number) => `von ${targetMinutes} min`,
   thisWeek: 'in dieser Woche',
-  reached: 'erreicht',
   empty: (isCurrent: boolean) => (isCurrent ? 'Noch keine Einheit in dieser Woche.' : 'In dieser Woche gab es keine Einheit.'),
   /** Überschrift eines Tags, etwa „Heute“ oder „Mo, 12.10.“. */
   day(localDate: LocalDate, today: LocalDate): string {

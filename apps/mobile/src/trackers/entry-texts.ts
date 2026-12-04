@@ -3,7 +3,8 @@ import { localDateAfter, weekdayOf, type Instant, type LocalDate, type TimeZone 
 import type { ImportOrigin } from '@abnehm/contracts/tracker-rules';
 
 // Gemeinsame Texte der Eintragslisten des Tracker-Bereichs (Spezifikation 3, Abschnitt 5): Tag, Uhrzeit und
-// Herkunft eines Eintrags, etwa in der Messliste des Gewichts und der Wochenübersicht des Sports.
+// Herkunft eines Eintrags, etwa in der Messliste des Gewichts, der Wochenübersicht des Sports und der
+// Tagesliste des Wassers.
 
 const weekdaysShort = { montag: 'Mo', dienstag: 'Di', mittwoch: 'Mi', donnerstag: 'Do', freitag: 'Fr', samstag: 'Sa', sonntag: 'So' } as const;
 

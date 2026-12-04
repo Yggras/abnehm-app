@@ -6,7 +6,6 @@ import type { ActivityType } from '@abnehm/contracts/trackers';
 
 import { Button, ListGroup, ListRow, Notice, Sheet } from '../design';
 import { activityNames } from '../shell/texts';
-import { useUndoableMessage, type UndoableOutcome } from '../shell/use-undoable-message';
 import { activityIcons } from './activity-icons';
 import { dayText, originNames, sourceAppText, timeText } from './entry-texts';
 import { SheetLayout } from './SheetLayout';
@@ -15,6 +14,7 @@ import { kcalText, sportTexts } from './sport-texts';
 import type { Trackers } from './trackers';
 import type { WeightHistoryEntry } from './weight-detail';
 import { kgText, weightTexts } from './weight-texts';
+import { useTrackerCommand, type RunTrackerCommand } from './use-tracker-command';
 
 // Schreibgeschütztes Sheet eines importierten Trainings oder Gewichts (Spezifikation 3, Abschnitt 4; #186).
 // Hauptaufgabe: verstehen, woher ein Eintrag kommt, und eine Fehlaufnahme ausblenden. Es zeigt die Werte,
@@ -81,22 +81,11 @@ export function ImportedEntrySheet({ imported, today, trackers, onClose }: Impor
 type ImportedEntryContentProps = Omit<ImportedEntrySheetProps, 'imported' | 'onClose'> & Readonly<{ imported: ImportedEntry; onDone: () => void }>;
 
 function ImportedEntryContent({ imported, today, trackers, onDone }: ImportedEntryContentProps) {
-  const message = useUndoableMessage();
+  // Führt den Befehl aus, schließt und zeigt die Meldung mit „Rückgängig“.
+  const runCommand = useTrackerCommand(trackers);
+  const run: (command: Parameters<RunTrackerCommand>[0]) => void = (command) => runCommand(command, onDone);
   const [choosing, setChoosing] = useState(false);
 
-  /** Führt den Befehl aus, schließt und zeigt die Meldung mit „Rückgängig“. */
-  const run = (command: () => UndoableOutcome & Readonly<{ undoToken: string }>) => {
-    let outcome;
-    try {
-      outcome = command();
-    } catch (error) {
-      // Etwa weil die Quelle den Eintrag inzwischen gelöscht hat: „Das hat nicht geklappt …“.
-      return message.failed(error);
-    }
-    const { undoToken } = outcome;
-    onDone();
-    message.show(outcome, { run: () => trackers.undo(undoToken), expire: () => trackers.expire(undoToken) });
-  };
 
   if (choosing && imported.type === 'training') {
     const { entry } = imported;

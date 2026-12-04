@@ -1,4 +1,4 @@
-import { EntityId, Instant, LocalDate, TimeZone } from '@abnehm/contracts/base';
+import { EntityId, type Instant, LocalDate, type TimeZone } from '@abnehm/contracts/base';
 import type { EffectivePlan, PlanReader } from '@abnehm/contracts/ports';
 import { countedWaterMl } from '@abnehm/contracts/tracker-rules';
 
@@ -80,12 +80,6 @@ function waterDayOf({ today, localDate, rows }: WaterDayReading, plan: Effective
     entries: rows
       .filter((row) => row.deletedAt === null)
       .reverse()
-      .map((row) => ({
-        id: EntityId.parse(row.id),
-        ml: row.amountMl,
-        loggedAt: Instant.parse(row.loggedAt),
-        localDate: LocalDate.parse(row.localDate),
-        timeZone: TimeZone.parse(row.timeZone),
-      })),
+      .map(({ id, amountMl, loggedAt, localDate: entryDate, timeZone }) => ({ id, ml: amountMl, loggedAt, localDate: entryDate, timeZone })),
   };
 }

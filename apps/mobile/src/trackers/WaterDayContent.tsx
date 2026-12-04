@@ -3,7 +3,8 @@ import { StyleSheet, View } from 'react-native';
 
 import { localDateAfter, type LocalDate } from '@abnehm/contracts/base';
 
-import { Card, Chip, Icon, IconButton, ListGroup, ListRow, ProgressBar, Sheet, space, Text } from '../design';
+import { Card, Chip, ListGroup, ListRow, Sheet, space, Text } from '../design';
+import { PeriodSwitch, ProgressSummary } from './DetailSummary';
 import { useTrackerCommand } from './use-tracker-command';
 import type { WaterDay, WaterListEntry } from './water-day';
 import { WaterEntryForm, type EditedWater, type WaterFormTrackers } from './WaterEntryForm';
@@ -61,52 +62,39 @@ export function WaterDayContent({ day, trackers, onDay }: WaterDayContentProps) 
 function DaySummary({ day, trackers, bookingDay, onCustom }: { day: WaterDay; trackers: WaterFormTrackers; bookingDay: LocalDate | undefined; onCustom: () => void }) {
   const run = useTrackerCommand(trackers);
   const target = day.targetMl;
-  const reached = target !== null && target > 0 && day.countedMl >= target;
   /** Bucht die Menge eines Chips und zeigt „+250 ml Wasser · Rückgängig“. */
   const book = (ml: number) => run(() => trackers.addWater(bookingDay === undefined ? { ml } : { ml, localDate: bookingDay }));
   return (
-    <Card>
-      <View style={styles.summary}>
-        <View style={styles.total}>
-          <Text variant="numberXl">{waterTexts.liters(day.countedMl)}</Text>
-          <Text tone="inkMuted">{target === null ? waterTexts.thisDay : waterTexts.ofTarget(target)}</Text>
-          {reached ? (
-            <View style={styles.reached}>
-              <Icon name="check" size="sm" tone="success" />
-              <Text variant="label" tone="success">
-                {waterTexts.reached}
-              </Text>
-            </View>
-          ) : null}
-        </View>
-        {target !== null ? (
-          <ProgressBar label={waterTexts.barLabel} value={day.countedMl} target={target} valueText={waterTexts.progress(day.countedMl, target)} legend={false} />
-        ) : null}
-        <View style={styles.chips}>
-          <Chip selection="action" label={waterTexts.glass} onPress={() => book(250)} />
-          <Chip selection="action" label={waterTexts.bottle} onPress={() => book(500)} />
-          <Chip selection="action" label={waterTexts.custom} onPress={onCustom} />
-        </View>
-        <Text variant="caption" tone="inkMuted">
-          {waterTexts.counts}
-        </Text>
+    <ProgressSummary
+      total={waterTexts.liters(day.countedMl)}
+      of={target === null ? waterTexts.thisDay : waterTexts.ofTarget(target)}
+      progress={target === null ? null : { label: waterTexts.barLabel, value: day.countedMl, target, valueText: waterTexts.progress(day.countedMl, target) }}
+    >
+      <View style={styles.chips}>
+        <Chip selection="action" label={waterTexts.glass} onPress={() => book(250)} />
+        <Chip selection="action" label={waterTexts.bottle} onPress={() => book(500)} />
+        <Chip selection="action" label={waterTexts.custom} onPress={onCustom} />
       </View>
-    </Card>
+      <Text variant="caption" tone="inkMuted">
+        {waterTexts.counts}
+      </Text>
+    </ProgressSummary>
   );
 }
 
 /** Voriger und nächster Tag; über heute hinaus geht es nicht. */
 function DaySwitch({ day, onDay }: Pick<WaterDayContentProps, 'day' | 'onDay'>) {
   const next = localDateAfter(day.localDate, 1);
-  const title = waterTexts.dayTitle(day.localDate, day.today);
   return (
-    <View style={styles.switch}>
-      <IconButton icon="back" accessibilityLabel={waterTexts.previousDay} onPress={() => onDay(localDateAfter(day.localDate, -1))} />
-      <Text variant="headline" accessibilityRole="header" accessibilityLabel={waterTexts.daySpoken(day.localDate, day.today)} style={styles.title}>
-        {title}
-      </Text>
-      <IconButton icon="chevron" accessibilityLabel={waterTexts.nextDay} disabled={day.isToday} onPress={() => onDay(next >= day.today ? null : next)} />
-    </View>
+    <PeriodSwitch
+      title={waterTexts.dayTitle(day.localDate, day.today)}
+      spokenTitle={waterTexts.daySpoken(day.localDate, day.today)}
+      previousLabel={waterTexts.previousDay}
+      nextLabel={waterTexts.nextDay}
+      isLatest={day.isToday}
+      onPrevious={() => onDay(localDateAfter(day.localDate, -1))}
+      onNext={() => onDay(next >= day.today ? null : next)}
+    />
   );
 }
 
@@ -119,10 +107,5 @@ function editedOf({ id, ml, loggedAt, timeZone }: WaterListEntry): EditedWater {
 }
 
 const styles = StyleSheet.create({
-  switch: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
-  title: { flex: 1, textAlign: 'center' },
-  summary: { gap: space[3] },
-  total: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: space[2] },
-  reached: { flexDirection: 'row', alignItems: 'center', gap: space[1] },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space[2] },
 });
