@@ -1,15 +1,14 @@
 import { and, eq, ne } from 'drizzle-orm';
 
-import { EntityId, Instant } from '@abnehm/contracts/base';
+import { EntityId } from '@abnehm/contracts/base';
 import { IslandRole } from '@abnehm/contracts/island';
-import { notificationIntentId } from '@abnehm/contracts/notifications';
 
 import { changeWriter, updated } from '../coupling/change-writer.ts';
 import type { SharedActionKind } from '../coupling/shared-actions.ts';
 import type { DbExecutor } from '../database.ts';
 import { couplingMember, island, sharedAction } from '../db/schema/index.ts';
 import { CommandRejection } from '../sync/commands.ts';
-import { insertNotificationIntent } from '../sync/notification-intents.ts';
+import { notifyRoleRequest } from './role-request.ts';
 
 // Rollentausch (Spezifikation 4, Abschnitte 2.5 und 7; #196): Eine Person beantragt ihn, der Partner nimmt an
 // oder lehnt ab. Den Rahmen samt Beteiligung, Zurückziehen und Ablehnen liefert `shared-actions.ts` (#107). Bei
@@ -28,7 +27,8 @@ async function lockActiveIsland(tx: DbExecutor, couplingId: string): Promise<voi
 
 export const roleSwapKind: SharedActionKind<'rollentausch'> = {
   type: 'rollentausch',
-  async request(tx, { action, partnerPersonId, at }) {
+  async request(tx, context) {
+    const { action } = context;
     await lockActiveIsland(tx, action.couplingId);
     const [other] = await tx
       .select({ id: sharedAction.id })
@@ -36,20 +36,7 @@ export const roleSwapKind: SharedActionKind<'rollentausch'> = {
       .where(and(eq(sharedAction.couplingId, action.couplingId), eq(sharedAction.kind, 'rollentausch'), eq(sharedAction.status, 'offen'), ne(sharedAction.id, action.id)))
       .limit(1);
     if (other !== undefined) throw new CommandRejection('conflict');
-    const [requester] = await tx
-      .select({ displayName: couplingMember.displayName })
-      .from(couplingMember)
-      .where(and(eq(couplingMember.couplingId, action.couplingId), eq(couplingMember.personId, action.requesterPersonId)));
-    if (requester === undefined) throw new Error('Antragsteller ist kein Mitglied der Kopplung');
-    await insertNotificationIntent(tx, {
-      intentId: notificationIntentId({ sourceEventId: action.id, recipientPersonId: partnerPersonId, type: 'rollen_anfrage' }),
-      sourceEventId: action.id,
-      recipientPersonId: partnerPersonId,
-      type: 'rollen_anfrage',
-      messageKey: 'rollen_anfrage.rollentausch',
-      createdAt: Instant.parse(at.toISOString()),
-      payload: { actionId: action.id, kind: 'rollentausch', senderDisplayName: requester.displayName },
-    });
+    await notifyRoleRequest(tx, context);
   },
   async accept(tx, { action, at }) {
     await lockActiveIsland(tx, action.couplingId);

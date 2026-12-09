@@ -26,8 +26,7 @@ import { objectOptions, type StorageItem } from './object-options';
 import { ObjectSheet } from './ObjectSheet';
 import { ProjectSheet } from './ProjectSheet';
 import type { DressOutcome, Wardrobe, WardrobeItem } from './momo-wardrobe';
-import type { RoleSwapOutcome } from './role-swap';
-import { RoleSwapSection } from './RoleSwapSection';
+import { RoleSwapSection, type RoleSwapCommands } from './RoleSwapSection';
 import type { IslandSceneInput, SceneHit } from './scene-model';
 import { StorageSheet } from './StorageSheet';
 import { buildTexts, momoSheetTexts, objectTexts } from './texts';
@@ -98,14 +97,6 @@ export type HatchedIslandScreenProps = Readonly<{
   requestedView?: TargetOf<'momo'>['view'];
   onViewHandled?(): void;
   bottomInset: number;
-}>;
-
-/** Befehle des Rollentauschs; `nicht_moeglich`, wenn der lokale Stand sie nicht zulässt. */
-export type RoleSwapCommands = Readonly<{
-  propose(): RoleSwapOutcome;
-  accept(actionId: EntityId): RoleSwapOutcome;
-  decline(actionId: EntityId): RoleSwapOutcome;
-  withdraw(actionId: EntityId): RoleSwapOutcome;
 }>;
 
 type SheetContent =
@@ -332,12 +323,8 @@ export function HatchedIslandScreen({ island, takeGrowthIntro, takeTransformatio
                 ownRole={island.ownRole}
                 partnerName={island.partnerDisplayName}
                 swap={island.roleSwap}
-                actions={{
-                  propose: () => void (roleSwap.propose() === 'vorgemerkt' || notDone()),
-                  accept: (actionId) => void (roleSwap.accept(actionId) === 'vorgemerkt' || notDone()),
-                  decline: (actionId) => void (roleSwap.decline(actionId) === 'vorgemerkt' || notDone()),
-                  withdraw: (actionId) => void (roleSwap.withdraw(actionId) === 'vorgemerkt' || notDone()),
-                }}
+                commands={roleSwap}
+                onRefused={notDone}
               />
             }
             challenge={
