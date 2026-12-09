@@ -1,12 +1,13 @@
-import { Fragment } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Fragment, useEffect, useRef, useState } from 'react';
+import { StyleSheet, View, type ScrollViewInstance } from 'react-native';
 
-import { Button, Card, color, Icon, Notice, size, Skeleton, space, Text, useLargeTextLayout } from '../design';
-import { openTarget } from '../navigation';
+import { Button, Card, color, Icon, Notice, size, Skeleton, space, Text, useLargeTextLayout, useReducedMotion } from '../design';
+import { openTarget, setTargetParams, type RouteScreenProps } from '../navigation';
 import { MomoFigure } from '../momo';
 import { areaIcons } from '../shell/area-icons';
 import { ScreenFrame } from '../shell/ScreenFrame';
-import { usePartner, useWirPartner, useWirShared } from './app-partner';
+import { useReceivedEncouragement, usePartner, useWirPartner, useWirShared } from './app-partner';
+import { EncourageCard, usePermissionHint } from './WirEncourage';
 import { PartnerAvatar } from './PartnerAvatar';
 import { PartnerStage } from './PartnerStage';
 import { partnerActions, type CoupledPartner, type WirPartner } from './partner-view';
@@ -17,26 +18,49 @@ import { Responses, SharedSections } from './WirShared';
 
 // Tab „Wir“ (Spezifikation 5, Abschnitt 2; #121, #124): ohne Kopplung der Leerzustand „Momo wartet im Ei“,
 // gekoppelt antwortbedürftige Vorgänge, Partnerübersicht, Anfeuern-Karte, Challenge, Gemeinschaftsprojekt und
-// „Neu bei euch“. „Fotos von heute“ (#122) steht beim Bereich Ernährung; erhaltene Anfeuerungen samt „Danke“
-// (#126) ergänzt ihr Ticket.
+// „Neu bei euch“. „Fotos von heute“ (#122) steht beim Bereich Ernährung; die erhaltene Anfeuerung von heute samt
+// „Danke“ und der einmalige Hinweis auf Mitteilungen (#126) stehen in der Anfeuern-Karte. `focus:
+// "received_encouragement"` holt diese Karte in den Blick.
 // Partnerinhalte tragen die Partnerfarbe und stehen nie neben eigenen Werten.
 
 
-export function WirScreen() {
+export function WirScreen({ target }: RouteScreenProps<'partner'>) {
   const partner = usePartner();
   const state = useWirPartner(partner);
   const shared = useWirShared(partner);
   const photos = useTodayPhotos(partner?.photos ?? null, state.type === 'coupled' && state.online);
+  const scroll = useFocusScroll(target.focus === 'received_encouragement');
   // Pull-to-Refresh startet den Sync und lädt „Fotos von heute“ neu (Spezifikation 5, Abschnitt 2).
   const refresh = partner === null ? undefined : () => Promise.all([partner.refresh(), photos.reload()]);
   return (
-    <ScreenFrame title={partnerTexts.title} presentation="tab" onRefresh={refresh}>
-      <WirContent state={state} shared={shared} photos={photos} />
+    <ScreenFrame title={partnerTexts.title} presentation="tab" onRefresh={refresh} scrollRef={scroll.ref}>
+      <WirContent state={state} shared={shared} photos={photos} onEncourageLayout={scroll.onLayout} />
     </ScreenFrame>
   );
 }
 
-function WirContent({ state, shared, photos }: { state: WirPartner; shared: WirShared; photos: TodayPhotos }) {
+/**
+ * Fokus auf die Anfeuern-Karte (`focus: "received_encouragement"`, Spezifikation 5, Abschnitt 3): Sobald die Karte
+ * ihre Lage kennt, scrollt „Wir“ zu ihr und nimmt den Fokus aus der Route, damit ein späterer Besuch oben beginnt.
+ */
+function useFocusScroll(focused: boolean) {
+  const ref = useRef<ScrollViewInstance>(null);
+  const reduceMotion = useReducedMotion();
+  const [top, setTop] = useState<number | null>(null);
+  useEffect(() => {
+    if (!focused || top === null) return;
+    ref.current?.scrollTo({ y: Math.max(0, top - space[4]), animated: !reduceMotion });
+    setTargetParams('partner', { focus: undefined });
+  }, [focused, top, reduceMotion]);
+  return { ref, onLayout: setTop };
+}
+
+function WirContent({ state, shared, photos, onEncourageLayout }: {
+  state: WirPartner;
+  shared: WirShared;
+  photos: TodayPhotos;
+  onEncourageLayout: (top: number) => void;
+}) {
   switch (state.type) {
     case 'loading':
       return (
@@ -48,7 +72,7 @@ function WirContent({ state, shared, photos }: { state: WirPartner; shared: WirS
     case 'solo':
       return <Solo />;
     case 'coupled':
-      return <Coupled partner={state} shared={shared} photos={photos} />;
+      return <Coupled partner={state} shared={shared} photos={photos} onEncourageLayout={onEncourageLayout} />;
   }
 }
 
@@ -75,22 +99,29 @@ function Solo() {
  * Feste Reihenfolge nach Spezifikation 5, Abschnitt 2: antwortbedürftige Vorgänge, Partnerübersicht (mit dem
  * neutralen Offline-Hinweis darüber), Anfeuern, Challenge, Gemeinschaftsprojekt, „Neu bei euch“.
  */
-function Coupled({ partner, shared, photos }: { partner: Readonly<{ type: 'coupled' } & CoupledPartner>; shared: WirShared; photos: TodayPhotos }) {
+function Coupled({ partner, shared, photos, onEncourageLayout }: {
+  partner: Readonly<{ type: 'coupled' } & CoupledPartner>;
+  shared: WirShared;
+  photos: TodayPhotos;
+  onEncourageLayout: (top: number) => void;
+}) {
   const stand = partner.age === null ? null : standText(partner.age, partner.stale);
+  const partnerArea = usePartner();
+  const received = useReceivedEncouragement(partnerArea);
+  const permissionHint = usePermissionHint(partnerArea, received);
   return (
     <>
       <Responses shared={shared} partnerName={partner.displayName} />
       {partner.stale ? <Notice tone="neutral" icon="offline" text={stand?.shown ?? partnerTexts.offline} /> : null}
       <Overview partner={partner} stand={stand} photos={photos} />
-      <Card>
-        <View testID="wir-anfeuern" style={styles.group}>
-          <Text variant="headline" accessibilityRole="header">
-            {partnerTexts.encourage}
-          </Text>
-          <Text>{partnerTexts.encourageBody(partner.displayName)}</Text>
-          <Button label={partnerTexts.encourage} onPress={() => openTarget(partnerActions.encourage.target)} />
-        </View>
-      </Card>
+      <View testID="anfeuern-karte-lage" onLayout={(event) => onEncourageLayout(event.nativeEvent.layout.y)}>
+        <EncourageCard
+          partnerName={partner.displayName}
+          received={received.type === 'ready' ? received.received : null}
+          permissionHint={permissionHint}
+          onThank={() => partnerArea?.thank()}
+        />
+      </View>
       <SharedSections shared={shared} />
     </>
   );

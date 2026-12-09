@@ -54,7 +54,7 @@ import { notificationSettingEntity } from '../notifications/notification-setting
 import { createPushInstallationTransport } from '../notifications/push-installation-transport';
 import { startPushRegistration } from '../notifications/push-registration';
 import { createDeviceInvitationFlows } from '../online';
-import { appPartner, createHttpPartnerPhotos, createPartner, encouragementEntity, sendEncouragementCommand } from '../partner';
+import { appPartner, createHttpPartnerPhotos, createPartner, encouragementEntity, sendEncouragementCommand, thankEncouragementsCommand } from '../partner';
 import { PartnerStep } from '../partner/PartnerStep';
 import { appGoalSettings, appPlan, appWeeklyPlanSettings, budgetSuggestionEntity, createPlan, dailyGoalEntity, followDailyGoalTriggers, goalVersionEntity, planCommands, planReaderOf, weeklyPlanVersionEntity } from '../plan';
 // Direkt aus den Fachdateien, nicht über `../settings`: Das Sammelmodul exportiert Bildschirme, die über
@@ -105,6 +105,8 @@ const dailyGoalsTodayOpened = followTodayContribution(appTodayRegistry, 'ziele',
 const budgetTodayOpened = followTodayContribution(appTodayRegistry, 'ziele', 'nutrition.budget');
 /** Partner-Karte `partner` auf „Heute“ (Spezifikation 5, #121): solo Einladen, gekoppelt Name und grober Stand. */
 const partnerTodayOpened = followTodayContribution(appTodayRegistry, 'partner', 'partner');
+/** Hinweis `top_notice` auf „Heute“ (Spezifikation 5, #126): „Anna feuert dich an“, bis „Danke“ oder zum Tageswechsel. */
+const topNoticeOpened = followTodayContribution(appTodayRegistry, 'partner', 'top_notice');
 const syncWriter = createSyncWriter({ registry: syncRegistry, clock: appClock, newId });
 /**
  * Health-Plattform des Geräts (Spezifikation 3, Abschnitt 6; #183): iOS HealthKit (#193), Android Health
@@ -224,12 +226,12 @@ function deviceState() {
       const engine = createSyncEngine({ database, registry: syncRegistry,
         transport: createHttpSyncTransport({ baseUrl, fetch: session.auth.fetch }), clock: appClock,
         installationId: installation, onCanonicalChanges: persistence.onCanonicalChanges,
-        commands: createLocalCommandRegistry({ database, writer: syncWriter, commands: [...foundationLocalCommands, ...dailyGoalCommands, ...planCommands, ...sharedActionCommands, ...challengeLocalCommands, ...islandObjectCommands, ...communityProjectCommands, ...islandEventCommands, ...momoWardrobeCommands, confirmPhotoDraftCommand({ persistence }), saveMealFavoriteCommand, sendEncouragementCommand] }),
+        commands: createLocalCommandRegistry({ database, writer: syncWriter, commands: [...foundationLocalCommands, ...dailyGoalCommands, ...planCommands, ...sharedActionCommands, ...challengeLocalCommands, ...islandObjectCommands, ...communityProjectCommands, ...islandEventCommands, ...momoWardrobeCommands, confirmPhotoDraftCommand({ persistence }), saveMealFavoriteCommand, sendEncouragementCommand, thankEncouragementsCommand] }),
       });
       activeEngine = engine;
       // Partnerbereich (Spezifikation 5): „Wir“ und die Partner-Karte lesen nur den widerrufbaren Partnercache.
       // Veraltet ist der Partnerstand offline oder 10 Minuten nach dem letzten vollständigen Pull (#121).
-      // Anfeuern schreibt die Anfeuerung samt Outbox-Operation (#123).
+      // Anfeuern schreibt die Anfeuerung samt Outbox-Operation (#123), „Danke“ ebenso (#126).
       const partner = createPartner({
         database, clock: appClock, refresh: appTodayRefresh, sync: () => engine.sync(), writer: syncWriter, newId,
         // „Wir“ komponiert die Spiel-Beiträge, die `game.wirContributions` unten am Steckplatz anmeldet (#124).
@@ -254,7 +256,7 @@ function deviceState() {
         appWaterDays.opened((localDate) => trackers.waterDay(ports.planReader, appTodayRefresh, localDate)),
         sportTodayOpened(trackers.sportToday(ports.planReader, appTodayRefresh)),
         appGameService.opened(game), momoTodayOpened(game.momoCharacter), appWirContributions.opened(game.wirContributions),
-        appPartner.opened(partner), partnerTodayOpened(partner.todayCard),
+        appPartner.opened(partner), partnerTodayOpened(partner.todayCard), topNoticeOpened(partner.topNotice),
         dailyGoalsTodayOpened(planToday.dailyGoals(appTodayRefresh)), budgetTodayOpened(planToday.budget(appTodayRefresh)),
         // Einstellungsseite „Ziele“ (#147): das Plan-Modul für „Ziele ändern“ und sein Lesemodell mit dem
         // Basisgewicht der Prognose aus dem `WeightTrendReader` des Tracker-Moduls.

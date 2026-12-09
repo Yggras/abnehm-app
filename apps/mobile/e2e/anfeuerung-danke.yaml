@@ -1,0 +1,48 @@
+# Gerätelauf Anfeuerung empfangen (Spezifikation 5, Abschnitte 3 und 4; #126): Seed „gekoppelt“ öffnet „Heute“.
+# Anna hat Philipp dort heute um 11:30 Uhr „Gemeinsam für Momo 🐣“ geschickt, noch unbedankt
+# (`packages/contracts/seeds/gekoppelt.ts`, Teil `annasAnfeuerung`). Oben auf „Heute“ steht deshalb der Hinweis
+# „Anna feuert dich an“; ein Tipp öffnet „Wir“ mit Fokus auf die Anfeuern-Karte. „Danke ❤️“ bestätigt in der Karte,
+# und zurück auf „Heute“ ist der Hinweis verschwunden.
+#
+# Den einmaligen Hinweis auf Mitteilungen zeigt die Karte nur, solange Mitteilungen nicht erlaubt sind; das hängt
+# vom Gerät ab, der Ablauf prüft ihn deshalb nicht (Komponententests: `src/partner/ReceivedEncouragement.test.tsx`).
+# Die Bildschirmfotos sind die Vorlage der Impeccable-Kritik. Einzeln mit `scripts/e2e-run --ablauf anfeuerung-danke`.
+appId: ${APP_ID}
+name: Anfeuerung empfangen und danken
+---
+- launchApp:
+    clearState: true
+    clearKeychain: true
+- runFlow:
+    file: teilablaeufe/link.yaml
+    env:
+      LINK: seed?szenario=gekoppelt&ziel=/
+
+# Hinweis auf „Heute“ ---------------------------------------------------------------------------------
+- extendedWaitUntil:
+    visible: "Anna feuert dich an.*Gemeinsam für Momo.*"
+    timeout: 30000
+- takeScreenshot: anfeuerung-danke-1-heute
+- tapOn: "Anna feuert dich an.*Gemeinsam für Momo.*"
+
+# Anfeuern-Karte in „Wir“ -------------------------------------------------------------------------------
+- extendedWaitUntil:
+    visible: "Anna Danke sagen"
+    timeout: 10000
+- assertVisible: "Schick Anna eine kurze Ermutigung."
+- takeScreenshot: anfeuerung-danke-2-wir
+- tapOn: "Anna Danke sagen"
+- extendedWaitUntil:
+    visible: "Du hast Anna Danke gesagt"
+    timeout: 10000
+- assertNotVisible: "Anna Danke sagen"
+- takeScreenshot: anfeuerung-danke-3-bedankt
+
+# Zurück auf „Heute“ ist der Hinweis weg -----------------------------------------------------------------
+- tapOn:
+    id: tab-today
+- extendedWaitUntil:
+    visible: "Hallo, Philipp"
+    timeout: 10000
+- assertNotVisible: "Anna feuert dich an.*"
+- takeScreenshot: anfeuerung-danke-4-heute-danach

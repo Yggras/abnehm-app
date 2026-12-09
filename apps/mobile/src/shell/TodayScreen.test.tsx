@@ -110,3 +110,19 @@ test('ein leerer Unterbeitrag bleibt sichtbar, auch wenn sein Kartenpartner fehl
   await render(<ClockProvider clock={clock}><MessageHostProvider><TodayContent registry={registry} /></MessageHostProvider></ClockProvider>);
   expect(screen.getByText(/Noch keine Einträge/)).toBeOnTheScreen();
 });
+
+test('top_notice ist optional: Lädt er oder ist er leer, lässt die Shell den Slot ganz weg (Spezifikation 5, Abschnitt 3)', async () => {
+  const registry = createTodayRegistry();
+  let publish: (state: TodayState<'top_notice'>) => void = () => {};
+  registry.register('partner', 'top_notice', { subscribe(listener) { publish = listener; listener({ type: 'loading' }); return () => {}; } });
+  await render(<ClockProvider clock={clock}><MessageHostProvider><TodayContent registry={registry} /></MessageHostProvider></ClockProvider>);
+  expect(screen.queryByTestId('today-slot-top_notice')).toBeNull();
+
+  const ready = Object.values(contractFixtures.today!.TopNoticeReady!.valid)[0];
+  await act(async () => publish({ type: 'ready', data: ready } as TodayState<'top_notice'>));
+  expect(screen.getByTestId('today-slot-top_notice')).toBeOnTheScreen();
+
+  await act(async () => publish({ type: 'empty', reasonKey: 'keine_anfeuerung' }));
+  expect(screen.queryByTestId('today-slot-top_notice')).toBeNull();
+  expect(screen.queryByText('Hier gibt es noch nichts zu zeigen.')).toBeNull();
+});

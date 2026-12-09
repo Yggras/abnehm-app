@@ -263,6 +263,12 @@ function Notices() {
     <Section title="Hinweise">
       <Notice tone="partner" text="Anna feuert dich an: „Du schaffst das!“" />
       <Notice tone="hint" icon="island" text="Neues auf der Insel: Ein Besucher wartet am Strand." action={{ label: 'Ansehen', onPress: noop }} />
+      <Notice
+        tone="hint"
+        icon="bell"
+        text="Erlaube Mitteilungen, damit dich Anfeuerungen von Anna auch bei geschlossener App erreichen."
+        action={{ label: 'In den Systemeinstellungen erlauben', onPress: noop, below: true }}
+      />
       <Notice tone="hint" icon="moon" text="„Im Kalorienbudget“ entscheidet sich am Tagesende." />
       <Notice tone="neutral" icon="offline" text="Offline · zuletzt abgeglichen um 13:58" />
       <Notice tone="success" text="Alle drei Tagesziele erfüllt · Tagesbonus +1 Energie" />

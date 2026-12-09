@@ -753,10 +753,43 @@ export const gekoppeltChallenge: SeedChallenge = {
   required: { philipp: 6, anna: 6 },
 };
 
-/** Beiträge des Szenarios `gekoppelt`; die aktive Challenge zuletzt, damit die Positionen davor gleich bleiben. */
+/**
+ * Partner & Benachrichtigungen (#126): Anna hat Philipp heute um 11:30 Uhr angefeuert, noch unbedankt. Auf Philipps
+ * „Heute“ steht deshalb „Anna feuert dich an“, in „Wir“ die Anfeuerung mit „Danke ❤️“.
+ */
+const annasAnfeuerung: SeedPart = {
+  area: 'partner',
+  entities: [
+    {
+      table: 'encouragement',
+      entityType: 'encouragement',
+      couplingId,
+      row: {
+        id: seedIds.encouragement.annaHeute,
+        coupling_id: couplingId,
+        sender_person_id: anna,
+        recipient_person_id: philipp,
+        message_key: 'gemeinsam_fuer_momo',
+        sent_at: '2026-10-14T09:30:00.000Z',
+        local_date: seedDays.heute,
+        time_zone: seedClock.timeZone,
+        utc_offset_minutes: seedUtcOffsetMinutes,
+        push_status: 'zugestellt',
+        thanked_at: null,
+        ...created('2026-10-14T09:30:00.000Z'),
+      },
+    },
+  ],
+};
+
+/**
+ * Beiträge des Szenarios `gekoppelt`; die aktive Challenge und Annas Anfeuerung zuletzt, damit die Positionen davor
+ * gleich bleiben.
+ */
 export const gekoppeltParts: readonly SeedPart[] = [
   ...gekoppeltOhneChallengeParts,
   runningChallengePart(gekoppeltChallenge, completionsOf(gekoppeltOhneChallengeParts), seedClock.instant),
+  annasAnfeuerung,
 ];
 
 /** Dieselben Beiträge vor dem Schlüpfen; Spezifikation 4 ergänzt darauf die offene Rollenwahl (`rollenwahl-offen`). */
@@ -807,6 +840,7 @@ export const gekoppeltState = buildSeedState({
 export const gekoppeltManifest = SeedManifest.parse({
   formatVersion: 1,
   scenario: 'gekoppelt',
+  // Revision 18: Annas unbedankte Anfeuerung an Philipp von heute (#126).
   // Revision 17: Level-Freischaltungen der Rolle Natur für Level 2 und 3 (Tulpenbeet, Buchskugel; #217).
   // Revision 16: aktive Challenge „Gut getrunken“, gemeinsam „gut unterwegs“ (#211).
   // Revision 15: Level-Freischaltungen der erreichten Level 2 und 3 (Gartenzaun, Kistenstapel; #214).
@@ -823,7 +857,7 @@ export const gekoppeltManifest = SeedManifest.parse({
   // Revision 4: Gewichtseinträge seit #175 im Änderungsprotokoll, heute ist Philipps Wiegetag.
   // Revision 3: Ernährungseinträge seit #155 im Änderungsprotokoll, dazu Philipps Frühstück aus `solo`;
   // Revision 2: Wassereinträge seit #171.
-  revision: 17,
+  revision: 18,
   clock: seedClock,
   localDates: seedDays,
   catalogVersion: null,

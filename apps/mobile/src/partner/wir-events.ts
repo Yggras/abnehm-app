@@ -5,8 +5,8 @@ import type { IconName } from '../design/icon-shapes';
 import { historyTexts } from './texts';
 
 // Gemeinsame Ereignisse für „Neu bei euch“ und den Verlauf dahinter (Spezifikation 5, Abschnitt 2; #124).
-// Jede Quelle liefert ihre Ereignisse schon als `WirEvent`: heute die Spiel-`shared_event`s von Spezifikation 4,
-// mit #126 die Anfeuern-Ereignisse. Die Komposition kennt nur diese Form und ändert sich mit neuen Quellen nicht.
+// Jede Quelle liefert ihre Ereignisse schon als `WirEvent`: die Spiel-`shared_event`s von Spezifikation 4 und die
+// Anfeuern-Ereignisse (#126, `encouragementWirEvents` in `received-encouragements.ts`). Die Komposition kennt nur diese Form und ändert sich mit neuen Quellen nicht.
 // Individuelle Tracker-Eingaben und Tageszielerfüllungen sind nie Ereignisse.
 
 /** Ein gemeinsames Ereignis mit sichtbarem Text, etwa „Momo ist geschlüpft“. */

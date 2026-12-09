@@ -15,7 +15,7 @@ import { contributeToProjectCommandScenario } from './support/projects.ts';
 import { claimEventRewardScenario, markEventsSeenScenario } from './support/island-events.ts';
 import { dressMomoScenario } from './support/momo-wish.ts';
 import { dailyGoalCommandScenarios } from './support/daily-goals.ts';
-import { sendEncouragementScenario } from './support/encouragement.ts';
+import { sendEncouragementScenario, thankEncouragementsScenario } from './support/encouragement.ts';
 import type { Device } from './support/auth-client.ts';
 import { saveMealFavoriteScenario } from './support/meal-favorites.ts';
 import { confirmPhotoDraftScenario } from './support/meal-photos.ts';
@@ -33,10 +33,15 @@ const command = (id: string, key: string, amountMl = 250): Extract<OutboxOperati
   knownServerVersion: null, schemaVersion: currentSyncSchemaVersion, createdAt: '2026-10-14T12:00:00.000Z' as never,
 });
 
-async function setup() {
+/**
+ * Backend mit Anna und der Testentität; `withTestCommand: false` lässt den einzigen freien Befehlstyp
+ * (`testCommandType`) frei, damit ein Test ihn mit eigenem Handler anmeldet.
+ */
+async function setup({ withTestCommand = true }: { withTestCommand?: boolean } = {}) {
   const backend = await createTestBackend();
   const anna = await personWithSession(backend, 'anna@example.test', 'Anna');
   backend.sync.registerEntity(testWaterEntity);
+  if (!withTestCommand) return { backend, anna };
   const payloadSchema = z.strictObject({ amountMl: z.int().positive(), localId: EntityId });
   backend.sync.registerCommand({ type: testCommandType, identity: 'mapped', policy: policies.resource('water_entry', 'befehl'),
     payload: payloadSchema,
@@ -110,7 +115,7 @@ describe('Fachbefehl über Push', () => {
     const { backend } = await setup();
     // Die Welten der echten Fachbefehle sind andere; deren Fälle laufen in ihren eigenen Tests.
     const real = { ...dailyGoalCommandScenarios, ...planCommandScenarios, ...sharedActionCommandScenarios, updatePersonTimeZone: personTimeZoneScenario,
-      confirmPhotoDraft: confirmPhotoDraftScenario, saveMealFavorite: saveMealFavoriteScenario, buildObject: buildObjectCommandScenario, sendEncouragement: sendEncouragementScenario,
+      confirmPhotoDraft: confirmPhotoDraftScenario, saveMealFavorite: saveMealFavoriteScenario, buildObject: buildObjectCommandScenario, sendEncouragement: sendEncouragementScenario, thankEncouragements: thankEncouragementsScenario,
       upgradeObject: upgradeObjectCommandScenario, placeObject: placeObjectCommandScenario, contributeToProject: contributeToProjectCommandScenario,
       markEventsSeen: markEventsSeenScenario, claimEventReward: claimEventRewardScenario, dressMomo: dressMomoScenario, ...challengeCommandScenarios } as unknown as Parameters<typeof registeredCommandCases>[1];
     expect(() => registeredCommandCases(backend, real)).toThrow(testCommandType);
@@ -159,11 +164,11 @@ describe('Fachbefehl über Push', () => {
   });
 
   it('liefert beim Retry keine ehemals lesbaren abgeleiteten Daten nach Rechteentzug aus', async () => {
-    const { backend, anna } = await setup();
+    const { backend, anna } = await setup({ withTestCommand: false });
     const targetId = randomUUID();
     const disclosedId = randomUUID();
     await push(backend, anna.device, [upsertOp(targetId, water(250)), upsertOp(disclosedId, water(300))]);
-    backend.sync.registerCommand({ type: 'thankEncouragements', identity: 'none', policy: policies.resource('water_entry', 'befehl'),
+    backend.sync.registerCommand({ type: testCommandType, identity: 'none', policy: policies.resource('water_entry', 'befehl'),
       payload: z.strictObject({ targetId: EntityId, disclosedId: EntityId }),
       target: (operation) => ({ id: operation.payload.targetId }),
       canonicalRequest: (operation) => operation.payload,
@@ -175,7 +180,7 @@ describe('Fachbefehl über Push', () => {
           serverVersion: ServerVersion.parse(row.serverVersion.toString()), data: row.data }] };
       },
     });
-    const operation = { ...command(randomUUID(), 'bonus:1'), type: 'thankEncouragements' as const,
+    const operation = { ...command(randomUUID(), 'bonus:1'), type: testCommandType,
       payload: { targetId, disclosedId } };
     expect((await push(backend, anna.device, [operation]))[0]?.type).toBe('applied');
     const philipp = await personWithSession(backend, 'philipp@example.test', 'Philipp');
@@ -186,13 +191,13 @@ describe('Fachbefehl über Push', () => {
   });
 
   it('verweigert einem ID-erzeugenden Handler ohne vollständige kanonische Zuordnung die Bestätigung', async () => {
-    const { backend, anna } = await setup();
-    backend.sync.registerCommand({ type: 'thankEncouragements', identity: 'mapped', policy: policies.resource('water_entry', 'befehl'),
+    const { backend, anna } = await setup({ withTestCommand: false });
+    backend.sync.registerCommand({ type: testCommandType, identity: 'mapped', policy: policies.resource('water_entry', 'befehl'),
       payload: z.strictObject({ localId: EntityId }), target: (operation) => ({ id: operation.payload.localId }),
       canonicalRequest: () => ({}), duplicate: () => [],
       async execute() { return { changes: [], idMappings: [] }; },
     });
-    const request = { ...command(randomUUID(), 'bonus:broken'), type: 'thankEncouragements' as const, payload: { localId: randomUUID() } };
+    const request = { ...command(randomUUID(), 'bonus:broken'), type: testCommandType, payload: { localId: randomUUID() } };
     expect((await push(backend, anna.device, [request]))[0]).toMatchObject({ type: 'permanently_rejected',
       error: { code: 'invalid_payload' } });
   });

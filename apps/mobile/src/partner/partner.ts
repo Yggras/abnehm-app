@@ -1,23 +1,36 @@
 import type { Clock } from '@abnehm/clock';
 import type { EntityId } from '@abnehm/contracts/base';
 import type { EncouragementKey } from '@abnehm/contracts/partner';
+import type { TopNoticeReady } from '@abnehm/contracts/today';
 
 import { LocalDatabaseClosedError, type LocalDatabase, type ReadContext } from '../local-db';
 import { readOwnPerson } from '../local-db/person-header';
 import { readPartnerCache } from '../partner-cache';
 import type { WirContributionsSlot } from '../shell/app-wir';
 import type { Refresh, Source } from '../shell/followed-source';
-import type { TodaySource } from '../shell/today-registry';
+import type { TodaySource, TodayState } from '../shell/today-registry';
 import { readLastPullAt, type SyncWriter } from '../sync';
 import type { ObserveNetwork } from '../sync/triggers';
 import { readCouplingState, type CouplingState } from './coupling-state';
 import { readEncourageSheet, sendEncouragement, type EncourageOutcome, type EncourageSheet } from './encouragement';
 import type { PartnerPhotos } from './partner-photos';
 import { partnerCardOf, wirPartnerOf, type PartnerReading, type WirPartner } from './partner-view';
+import {
+  encouragementWirEvents,
+  markPermissionHintDecided,
+  noEncouragementEvents,
+  readEncouragementEvents,
+  readPermissionHintPending,
+  readReceivedToday,
+  thankEncouragements,
+  type EncouragementEvents,
+  type ReceivedEncouragement,
+  type ThankOutcome,
+} from './received-encouragements';
 import { changeSharing, readSharing, type Sharing, type SharingChange, type SharingOutcome } from './sharing';
 import { wirSharedOf, type WirShared } from './wir-shared';
 
-// Partnerbereich der App (Spezifikation 5, Abschnitte 2 und 3; #121) über der Datenbank eines Kontos.
+// Partnerbereich der App (Spezifikation 5, Abschnitte 2 bis 4; #121, #123, #126) über der Datenbank eines Kontos.
 // Er liest den Partner ausschließlich aus dem widerrufbaren Partnercache (#106): Jede Pull-Seite mit
 // Löschmarkierung oder Revocation-Notice löst einen Commit aus, nach dem „Wir“ und „Heute“ neu lesen.
 
@@ -51,6 +64,14 @@ export type PartnerDependencies = Readonly<{
 /** Sheet `partner.encourage` samt Netzstatus, der die Bestätigung bestimmt; `loading` bis zur ersten Lesung. */
 export type EncourageView = Readonly<{ type: 'loading' }> | (EncourageSheet & Readonly<{ online: boolean }>);
 
+/**
+ * Erhaltene Anfeuerung von heute für die Anfeuern-Karte in „Wir“ und ob der einmalige Hinweis auf Mitteilungen
+ * ansteht (#126); `loading` bis zur ersten Lesung.
+ */
+export type ReceivedView =
+  | Readonly<{ type: 'loading' }>
+  | Readonly<{ type: 'ready'; received: ReceivedEncouragement | null; permissionHintPending: boolean }>;
+
 /** Eigene Freigaben samt Netzstatus, der bestimmt, ob das Abschalten erst mit der nächsten Verbindung wirkt. */
 export type SharingView = Readonly<{ type: 'loading' }> | (Exclude<Sharing, { type: 'loading' }> & Readonly<{ online: boolean }>);
 
@@ -61,6 +82,14 @@ export type Partner = Readonly<{
   shared: Source<WirShared>;
   /** Beitrag `partner` für „Heute“. */
   todayCard: TodaySource<'partner'>;
+  /** Beitrag `top_notice` für „Heute“: „Anna feuert dich an“, solange heute eine unbedankte Anfeuerung liegt (#126). */
+  topNotice: TodaySource<'top_notice'>;
+  /** Anfeuern-Karte in „Wir“: die neueste erhaltene Anfeuerung von heute und der Hinweis auf Mitteilungen (#126). */
+  received: Source<ReceivedView>;
+  /** „Danke ❤️“ für die unbedankten erhaltenen Anfeuerungen von heute, ohne Push; offline geht es beim nächsten Push raus. */
+  thank(): ThankOutcome;
+  /** Über den einmaligen Hinweis auf Mitteilungen ist entschieden; er erscheint nie wieder. */
+  decidePermissionHint(): void;
   /** Pull-to-Refresh auf „Wir“: startet den Sync. */
   refresh(): Promise<unknown>;
   /** „Fotos von heute“: nur online abrufen, nichts davon landet in SQLite oder einer Datei. */
@@ -135,28 +164,43 @@ function followedReading<R, V>(
 /**
  * Gemeinsame Bereiche von „Wir“ aus den Spiel-Beiträgen: neu bei jedem Zustand der Quelle und im Minutentakt,
  * weil „vor X Min.“, Restlaufzeit und die Kalenderwoche auch ohne neuen Beitrag weiterlaufen. Weitere
- * gemeinsame Ereignisse, etwa Anfeuerungen (#126), reicht diese Funktion als zweites Argument an `wirSharedOf`
- * weiter: Dafür abonniert sie zusätzlich deren Quelle, etwa eine Lesung der Kontodatenbank. Ableitung und
- * Bildschirm bleiben dabei unverändert.
+ * gemeinsame Ereignisse, die Anfeuerungen (#126), liest sie aus der Kontodatenbank und reicht sie als zweites Argument
+ * an `wirSharedOf` weiter.
  */
-function followedShared({ wirContributions, clock, refresh }: Pick<PartnerDependencies, 'wirContributions' | 'clock' | 'refresh'>): Source<WirShared> {
+function followedShared({ wirContributions, database, clock, refresh }: Pick<PartnerDependencies, 'wirContributions' | 'database' | 'clock' | 'refresh'>): Source<WirShared> {
   return {
     subscribe(listener) {
       let state: { value: WirContributionsSlot } | undefined;
+      // Die Anfeuern-Ereignisse (#126) liest die Kontodatenbank; bis zur ersten Lesung gibt es keine.
+      let encouragements: EncouragementEvents = noEncouragementEvents;
       const emit = () => {
-        if (state !== undefined) listener(wirSharedOf(state.value, [], clock.read()));
+        if (state !== undefined) listener(wirSharedOf(state.value, encouragementWirEvents(encouragements), clock.read()));
       };
+      const stopEncouragements = database.observe(readEncouragementEvents, (next) => {
+        encouragements = next;
+        emit();
+      });
       const stopContributions = wirContributions.subscribe((next) => {
         state = { value: next };
         emit();
       });
       const stopRefresh = refresh(emit);
       return () => {
+        stopEncouragements();
         stopContributions();
         stopRefresh();
       };
     },
   };
+}
+
+/** Öffnet „Wir“ mit Fokus auf die erhaltene Anfeuerung (Spezifikation 5, Abschnitt 3). */
+const openReceivedAction: TopNoticeReady['action'] = { actionId: 'top_notice.open', target: { type: 'partner', focus: 'received_encouragement' } };
+
+/** Beitrag `top_notice`: die neueste erhaltene Anfeuerung von heute; sonst `empty`, und die Shell lässt den Slot weg. */
+function topNoticeOf(received: ReceivedEncouragement | null): TodayState<'top_notice'> {
+  if (received === null) return { type: 'empty', reasonKey: 'keine_anfeuerung' };
+  return { type: 'ready', data: { senderDisplayName: received.senderDisplayName, encouragementKey: received.messageKey, action: openReceivedAction } };
 }
 
 export function createPartner(dependencies: PartnerDependencies): Partner {
@@ -171,10 +215,20 @@ export function createPartner(dependencies: PartnerDependencies): Partner {
     (tx) => readEncourageSheet(tx, clock.read().localDate),
     (sheet, online): EncourageView => ({ ...sheet, online }),
   );
+  // Der lokale Tag zählt bei jeder Lesung neu; mit seinem Wechsel verschwindet die Anfeuerung von gestern.
+  const received = followedReading(
+    dependencies,
+    (tx) => ({ received: readReceivedToday(tx, clock.read()), permissionHintPending: readPermissionHintPending(tx) }),
+    (reading): ReceivedView => ({ type: 'ready', ...reading }),
+  );
   return {
     wir,
     shared: followedShared(dependencies),
     todayCard: { subscribe: (listener) => wir.subscribe((partner) => listener(partnerCardOf(partner))) },
+    topNotice: { subscribe: (listener) => received.subscribe((view) => listener(view.type === 'ready' ? topNoticeOf(view.received) : view)) },
+    received,
+    thank: () => database.transaction((tx) => thankEncouragements(tx, { writer, clock })),
+    decidePermissionHint: () => database.transaction((tx) => markPermissionHintDecided(tx, clock.read().instant)),
     refresh: sync,
     photos,
     encourageSheet,

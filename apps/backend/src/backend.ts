@@ -32,7 +32,13 @@ import type { MealVisionAnalyzer } from './nutrition/meal-vision.ts';
 import { mealFavoriteEntity, saveMealFavoriteCommand } from './nutrition/meal-favorites.ts';
 import { createMealPhotos } from './nutrition/meal-photos.ts';
 import { createPartnerPhotos } from './nutrition/partner-photos.ts';
-import { encouragementEntity, sendEncouragementCommand, writeBackEncouragementPushStatus } from './notifications/encouragement.ts';
+import {
+  encouragementEntity,
+  encouragementRetentionJob,
+  sendEncouragementCommand,
+  thankEncouragementsCommand,
+  writeBackEncouragementPushStatus,
+} from './notifications/encouragement.ts';
 import type { ExpoPushPort } from './notifications/expo-push.ts';
 import { createPushDelivery } from './notifications/push-delivery.ts';
 import { notificationSettingEntity } from './notifications/notification-setting-entity.ts';
@@ -194,10 +200,12 @@ export function createBackend({
   for (const projector of partnerSummaryProjectors) partnerProjections.registerProjector(projector);
   for (const entity of [...partnerProjectionEntities, ...sharingSyncEntities({ clock, securityLog })]) sync.registerEntity(entity);
   sync.registerPrePullStep('partner_projections', partnerProjections.prePullStep);
-  // Partner & Benachrichtigungen (Spezifikation 5): die Benachrichtigungseinstellung je Person (#132) und Anfeuern (#123).
+  // Partner & Benachrichtigungen (Spezifikation 5): die Benachrichtigungseinstellung je Person (#132), Anfeuern (#123)
+  // und Danke (#126).
   sync.registerEntity(notificationSettingEntity);
   sync.registerEntity(encouragementEntity);
   sync.registerCommand(sendEncouragementCommand);
+  sync.registerCommand(thankEncouragementsCommand);
   // Einladungscodes unter dem Einladungs-Secret; der Seeder des Development-Backends bildet damit die HMACs geseedeter Codes (#120).
   const inviteCodes = createInviteCodes(invitationSettings.codeSecret);
   const invitations = invitationRoutes({
@@ -222,6 +230,8 @@ export function createBackend({
   jobs.register(mealPhotos.storageCleanupJob);
   jobs.register(mealPhotos.orphanCleanupJob);
   for (const job of pushDelivery.jobs) jobs.register(job);
+  // Anfeuerungen verschwinden nach 30 Tagen (#126).
+  jobs.register(encouragementRetentionJob({ database, clock }));
   return {
     app: createApp({ database, clock, auth, authorization, sync, invitations, logout, photoDrafts, mealPhotos, partnerPhotos, pushInstallations }),
     clock,
