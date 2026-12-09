@@ -552,13 +552,14 @@ describe('Szenario gekoppelt', () => {
     expect(gekoppelt.target).toEqual(gekoppelt.initial);
   });
 
-  it('Philipp hat Anna heute dreimal angefeuert; beide Geräte haben die Anfeuerungen (#123)', () => {
-    const sent = server.encouragement ?? [];
-    expect(sent.map((row) => [row.id, row.sender_person_id, row.recipient_person_id, row.local_date, row.push_status])).toEqual(
-      seedIds.encouragement.philippHeute.map((id) => [id, philipp, anna, seedDays.heute, 'zugestellt']),
-    );
-    expect(EncouragementKey.array().parse(sent.map((row) => row.message_key))).toHaveLength(3);
-    for (const device of Object.values(gekoppelt.initial.devices)) expect(device.rows.encouragement).toEqual(sent);
+  it('Philipp hat Anna heute dreimal angefeuert, Anna ihn einmal, unbedankt; beide Geräte haben alle (#123, #126)', () => {
+    const rows = server.encouragement ?? [];
+    expect(rows.map((row) => [row.id, row.sender_person_id, row.recipient_person_id, row.local_date, row.push_status, row.thanked_at])).toEqual([
+      ...seedIds.encouragement.philippHeute.map((id) => [id, philipp, anna, seedDays.heute, 'zugestellt', null]),
+      [seedIds.encouragement.annaHeute, anna, philipp, seedDays.heute, 'zugestellt', null],
+    ]);
+    expect(EncouragementKey.array().parse(rows.map((row) => row.message_key))).toHaveLength(4);
+    for (const device of Object.values(gekoppelt.initial.devices)) expect(device.rows.encouragement).toEqual(rows);
   });
 
   it('fertiges Onboarding, Ziel- und Wochenplanversionen und je drei Tagesziele von heute', () => {

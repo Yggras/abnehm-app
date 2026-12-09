@@ -1,6 +1,6 @@
 import { useIsFocused } from 'expo-router';
-import { createContext, useContext, useLayoutEffect, useState, type ReactNode } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { createContext, useContext, useLayoutEffect, useState, type ReactNode, type Ref } from 'react';
+import { RefreshControl, ScrollView, StyleSheet, View, type ScrollViewInstance } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets, type Edge } from 'react-native-safe-area-context';
 
 import { Button, color, IconButton, space, Text } from '../design';
@@ -17,6 +17,8 @@ export type ScreenFrameProps = {
   /** Auf Heute trägt der Personen-Kopf die große Überschrift; der Tabtitel bleibt klein zugänglich. */
   compactTabTitle?: boolean;
   onRefresh?: () => Promise<unknown>;
+  /** Die scrollende Fläche, etwa um einen fokussierten Bereich in den Blick zu holen (`partner` mit `focus`, #126). */
+  scrollRef?: Ref<ScrollViewInstance>;
 };
 
 /**
@@ -69,7 +71,7 @@ const edges: Record<Presentation, Edge[]> = {
  * Seiten und modale Abläufe verdecken die Tab-Leiste; solange sie im Fokus sind, steht die
  * Meldung des Meldungs-Hosts deshalb an ihrem unteren Rand.
  */
-export function ScreenFrame({ title, presentation, children, compactTabTitle = false, onRefresh }: ScreenFrameProps) {
+export function ScreenFrame({ title, presentation, children, compactTabTitle = false, onRefresh, scrollRef }: ScreenFrameProps) {
   const [refreshing, setRefreshing] = useState(false);
   const refresh = useSyncRefresh();
   const pullToRefresh = onRefresh ?? (presentation === 'tab' || presentation === 'page' ? refresh : null);
@@ -82,7 +84,7 @@ export function ScreenFrame({ title, presentation, children, compactTabTitle = f
       {/* Auf iOS weicht der Inhalt der Tastatur aus (`automaticallyAdjustKeyboardInsets` gibt es nur dort; #119).
           `handled`: Ein Tipp auf einen Button oder Treffer wirkt auch bei offener Tastatur, statt sie nur zu
           schließen (https://reactnative.dev/docs/scrollview; #119, #155). */}
-      <ScrollView testID={screenScrollId} contentContainerStyle={styles.content} automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" refreshControl={pullToRefresh ? (
+      <ScrollView ref={scrollRef} testID={screenScrollId} contentContainerStyle={styles.content} automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" refreshControl={pullToRefresh ? (
         <RefreshControl refreshing={refreshing} onRefresh={() => {
           setRefreshing(true);
           void pullToRefresh().finally(() => setRefreshing(false));

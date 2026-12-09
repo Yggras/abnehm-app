@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { createOpenedModule, useOpenedModule } from '../shell/opened-module';
 import type { Source } from '../shell/followed-source';
 import type { CouplingState } from './coupling-state';
-import type { EncourageView, Partner, SharingView } from './partner';
+import type { EncourageView, Partner, ReceivedView, SharingView } from './partner';
 import type { WirPartner } from './partner-view';
 import type { WirShared } from './wir-shared';
 
@@ -20,7 +20,7 @@ export function usePartner(): Partner | null {
 type Loading = Readonly<{ type: 'loading' }>;
 
 /** Die Quellen des Partnerbereichs, die ein Bildschirm abonniert. */
-type SourceKey = 'wir' | 'shared' | 'encourageSheet' | 'couplingState' | 'sharing' | 'invitationCreated';
+type SourceKey = 'wir' | 'shared' | 'received' | 'encourageSheet' | 'couplingState' | 'sharing' | 'invitationCreated';
 type ValueOf<K extends SourceKey> = Partner[K] extends Source<infer V> ? V : never;
 
 /**
@@ -45,6 +45,11 @@ export function useWirPartner(partner: Partner | null): WirPartner {
 /** Die gemeinsamen Bereiche von „Wir“: Vorgänge, Challenge, Gemeinschaftsprojekt und „Neu bei euch“. */
 export function useWirShared(partner: Partner | null): WirShared {
   return usePartnerSource(partner, 'shared');
+}
+
+/** Die erhaltene Anfeuerung von heute für die Anfeuern-Karte und der Hinweis auf Mitteilungen (#126). */
+export function useReceivedEncouragement(partner: Partner | null): ReceivedView {
+  return usePartnerSource(partner, 'received');
 }
 
 /** Der Zustand des Sheets `partner.encourage`. */

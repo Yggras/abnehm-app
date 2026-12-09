@@ -1,12 +1,15 @@
 import { readingOf, type ClockReading } from '@abnehm/clock';
 import { LocalDate, localDateAfter, localDaysBetween, Weekday, weekdayOf, type Instant } from '@abnehm/contracts/base';
 
+import { encouragementMessages } from '@abnehm/contracts/notification-texts';
+
 import type { IconName } from '../design/icon-shapes';
-import { historyTexts } from './texts';
+import type { EncouragementEvent } from './received-encouragements';
+import { encouragementEventTexts, historyTexts } from './texts';
 
 // Gemeinsame Ereignisse für „Neu bei euch“ und den Verlauf dahinter (Spezifikation 5, Abschnitt 2; #124).
-// Jede Quelle liefert ihre Ereignisse schon als `WirEvent`: heute die Spiel-`shared_event`s von Spezifikation 4,
-// mit #126 die Anfeuern-Ereignisse. Die Komposition kennt nur diese Form und ändert sich mit neuen Quellen nicht.
+// Jede Quelle liefert ihre Ereignisse schon als `WirEvent`: die Spiel-`shared_event`s von Spezifikation 4 und die
+// Anfeuern-Ereignisse (#126). Die Komposition kennt nur diese Form und ändert sich mit neuen Quellen nicht.
 // Individuelle Tracker-Eingaben und Tageszielerfüllungen sind nie Ereignisse.
 
 /** Ein gemeinsames Ereignis mit sichtbarem Text, etwa „Momo ist geschlüpft“. */
@@ -52,5 +55,20 @@ export function historyOf(events: readonly WirEvent[], now: ClockReading): WeekG
     const weeksAgo = localDaysBetween(monday, thisWeek) / 7;
     const label = weeksAgo === 0 ? historyTexts.thisWeek : weeksAgo === 1 ? historyTexts.lastWeek : historyTexts.week(isoWeekOf(monday));
     return { monday, label, events: entries };
+  });
+}
+
+/** Die Anfeuern-Ereignisse der aktiven Kopplung als gemeinsame Ereignisse mit dem Namen des Partners (#126). */
+export function encouragementWirEvents({ partnerDisplayName: name, events }: Readonly<{
+  partnerDisplayName: string | null;
+  events: readonly EncouragementEvent[];
+}>): WirEvent[] {
+  if (name === null) return [];
+  return events.map((event) => {
+    const text =
+      event.type === 'danke'
+        ? encouragementEventTexts.thanked(name)
+        : encouragementEventTexts[event.type === 'erhalten' ? 'received' : 'sent'](name, encouragementMessages[event.messageKey]);
+    return { id: `anfeuern:${event.id}`, occurredAt: event.at, icon: 'heart', text };
   });
 }

@@ -1,7 +1,7 @@
 import { localDateAfter, weekdayOf, type Instant, type LocalDate } from '@abnehm/contracts/base';
 import type { ContributionState } from '@abnehm/contracts/contribution';
 import type { UiActionIntent } from '@abnehm/contracts/routes';
-import type { EncouragementKey } from '@abnehm/contracts/partner';
+import { encouragementMessages } from '@abnehm/contracts/notification-texts';
 import type { DailyGoalState } from '@abnehm/contracts/daily-goals';
 import type {
   HeaderReady, MomoCharacterReady, MomoDailyGoalsReady, NutritionBudgetReady, NutritionLogReady,
@@ -26,10 +26,6 @@ import { type TodayRegistry, type TodaySlot, type TodayState, MissingTodayContri
 
 type Data<S> = S extends ContributionState<infer D, string> ? D : never;
 const weekdays = { montag: 'Montag', dienstag: 'Dienstag', mittwoch: 'Mittwoch', donnerstag: 'Donnerstag', freitag: 'Freitag', samstag: 'Samstag', sonntag: 'Sonntag' } as const;
-const encouragement: Record<EncouragementKey, string> = {
-  du_schaffst_das: 'Du schaffst das! 💪', ich_denk_an_dich: 'Ich denk an dich ❤️',
-  stark_heute: 'Stark heute! 🎉', gemeinsam_fuer_momo: 'Gemeinsam für Momo 🐣', stolz_auf_dich: 'Bin stolz auf dich 🌟',
-};
 /** Name je Steckplatz samt Verbformen für „… lädt“ und „… ist gerade nicht verfügbar“. */
 type SlotName = Readonly<{ name: string; loads: string; is: string }>;
 const singular = (name: string): SlotName => ({ name, loads: 'lädt', is: 'ist' });
@@ -311,16 +307,7 @@ export function TodayContent({ registry }: { registry: TodayRegistry }) {
   const clock = useClock();
   return <View style={styles.content}>
     <View testID="today-slot-header"><State registry={registry} slot="header">{(data) => <Header data={data as HeaderReady} />}</State></View>
-    <View testID="today-slot-top_notice"><State registry={registry} slot="top_notice">{(value) => {
-      const data = value as TopNoticeReady;
-      const message = encouragement[data.encouragementKey];
-      return <Pressable onPress={() => action(data.action)} accessibilityRole="button"
-        accessibilityLabel={`${data.senderDisplayName} feuert dich an: ${message}. Ansehen`} style={styles.encouragement}>
-        <Icon name="heart" tone="partner" />
-        <Text variant="label" style={styles.flex}>{data.senderDisplayName} feuert dich an · {message}</Text>
-        <Icon name="chevron" tone="inkMuted" />
-      </Pressable>;
-    }}</State></View>
+    <TopNotice registry={registry} />
     <View testID="today-slot-momo"><MomoSlot registry={registry} large={large} /></View>
     <View testID="today-slot-nutrition"><CardPair registry={registry} first="nutrition.budget" second="nutrition.log">{(a, b, stale) => <Nutrition budget={a as NutritionBudgetReady} log={b as NutritionLogReady} stale={stale} />}</CardPair></View>
     <View testID="today-slot-trackers" style={[styles.trackers, large && styles.stack]}>
@@ -330,6 +317,25 @@ export function TodayContent({ registry }: { registry: TodayRegistry }) {
     </View>
     <View testID="today-slot-partner"><PartnerSlot registry={registry} /></View>
   </View>;
+}
+
+/**
+ * Hinweis-Variante „Partner“ auf `partner-soft` mit Herz-Icon (Spezifikation 5, Abschnitt 3). Der Slot ist
+ * optional: Lädt er noch oder ist er leer, lässt die Shell ihn ganz weg, statt Platz oder einen Leertext zu zeigen.
+ */
+function TopNotice({ registry }: { registry: TodayRegistry }) {
+  const [state, retry] = useContribution(registry, 'top_notice');
+  if (state?.type === 'loading' || state?.type === 'empty') return null;
+  return <View testID="today-slot-top_notice"><StateView state={state} slot="top_notice" retry={retry}>{(value) => {
+    const data = value as TopNoticeReady;
+    const message = encouragementMessages[data.encouragementKey];
+    return <Pressable onPress={() => action(data.action)} accessibilityRole="button"
+      accessibilityLabel={`${data.senderDisplayName} feuert dich an: ${message}. Ansehen`} style={styles.encouragement}>
+      <Icon name="heart" tone="partner" />
+      <Text variant="label" style={styles.flex}>{data.senderDisplayName} feuert dich an · {message}</Text>
+      <Icon name="chevron" tone="inkMuted" />
+    </Pressable>;
+  }}</StateView></View>;
 }
 
 function CardPair<A extends TodaySlot, B extends TodaySlot>({ registry, first, second, children }: {

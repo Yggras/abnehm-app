@@ -16,6 +16,8 @@ import type { WirContribution } from '@abnehm/contracts/wir';
 
 import { ClockProvider } from '../clock/clock-context';
 import { createLocalDatabases } from '../local-db/local-databases';
+import { encouragement } from '../local-db/schema';
+import { sqliteOf } from '../local-db/sqlite';
 import { createBetterSqliteFiles } from '../local-db/testing/better-sqlite';
 import { withDeviceConfig } from '../design/testing/device-config';
 import { appWirContributions } from '../shell/app-wir';
@@ -58,12 +60,16 @@ const next = () => ServerVersion.parse(String(++version));
 async function openPhilipp(
   scenario: 'solo' | 'gekoppelt',
   wirContributions: Source<ContributionState<WirContribution[]> | null> = appWirContributions.source,
+  { withoutEncouragements = false }: { withoutEncouragements?: boolean } = {},
 ) {
   const clock = createTestClock(start);
   const files = createBetterSqliteFiles();
   const databases = createLocalDatabases({ openSqlite: files.openSqlite, onError: (error) => { throw error; } });
   const database = await databases.open('konto_a');
   seedLocalDatabase(database, seedManifests[scenario], 'philipp-iphone');
+  // Ohne die Anfeuerungen des Seeds zählen in „Neu bei euch“ nur die Spiel-Ereignisse; die Anfeuern-Ereignisse
+  // prüft ReceivedEncouragement.test.tsx (#126).
+  if (withoutEncouragements) database.transaction((tx) => { sqliteOf(tx).delete(encouragement).run(); });
   const pages: CanonicalChange[][] = [];
   const pulls: unknown[] = [];
   const transport: SyncTransport = {
@@ -393,7 +399,7 @@ describe('„Wir“: Vorgänge, Challenge, Gemeinschaftsprojekt und „Neu bei e
   }
 
   async function openWith(data: WirContribution[]) {
-    await openPhilipp('gekoppelt', contributions({ type: 'ready', data }).source);
+    await openPhilipp('gekoppelt', contributions({ type: 'ready', data }).source, { withoutEncouragements: true });
     await renderRouter(appDir, { initialUrl: '/partner' });
     await screen.findByTestId('wir-partneruebersicht');
   }
@@ -530,7 +536,7 @@ describe('„Wir“: Vorgänge, Challenge, Gemeinschaftsprojekt und „Neu bei e
 
   it('folgt dem Zustand der Beiträge: veraltet mit Inhalt, Fehler neutral mit „Erneut versuchen“', async () => {
     const source = contributions({ type: 'loading' });
-    await openPhilipp('gekoppelt', source.source);
+    await openPhilipp('gekoppelt', source.source, { withoutEncouragements: true });
     await renderRouter(appDir, { initialUrl: '/partner' });
     await screen.findByTestId('wir-partneruebersicht');
     expect(sections()).toEqual(['wir-partneruebersicht', 'wir-anfeuern']);

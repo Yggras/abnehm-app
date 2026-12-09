@@ -36,6 +36,20 @@ export const partnerTexts = {
   /** Sheet ohne aktive Kopplung, etwa über einen veralteten Link (Designwert, nicht belegt). */
   encourageSolo: 'Anfeuern geht, sobald ihr gekoppelt seid.',
   loading: 'Partner lädt …',
+  /** Erhaltene Anfeuerung (Spezifikation 5, Abschnitte 3 und 4; #126): Satz und „Danke ❤️“ wörtlich aus der Spezifikation. */
+  received: (name: string) => `${name} feuert dich an`,
+  thank: 'Danke ❤️',
+  /** Zugänglicher Name von „Danke ❤️“, ohne Emoji vorgelesen (Designwert, nicht belegt). */
+  thankSpoken: (name: string) => `${name} Danke sagen`,
+  /** Nach dem Tipp auf „Danke ❤️“ bis zum Verlassen von „Wir“ (Designwert, nicht belegt). */
+  thanked: (name: string) => `Du hast ${name} Danke gesagt`,
+  /**
+   * Einmaliger Hinweis beim ersten Erhalt ohne erlaubte Mitteilungen (Spezifikation 5, Abschnitt 4): die beiden
+   * Aktionen wörtlich, der Satz davor als Designwert (nicht belegt).
+   */
+  permissionHint: (name: string) => `Erlaube Mitteilungen, damit dich Anfeuerungen von ${name} auch bei geschlossener App erreichen.`,
+  allowNotifications: 'Mitteilungen erlauben',
+  allowInSystemSettings: 'In den Systemeinstellungen erlauben',
   /** Veraltet, aber noch ohne Datenstand, etwa zwischen zwei Pull-Seiten direkt nach dem Koppeln. */
   offline: 'Offline',
 } as const;
@@ -298,3 +312,13 @@ export const sharedEventTexts: Readonly<Record<`neu_bei_euch.${SharedEventType}`
   'neu_bei_euch.challenge_abgelaufen': 'Eure Challenge-Woche ist vorbei',
   'neu_bei_euch.challenge_beendet': 'Challenge beendet',
 };
+
+/**
+ * Anfeuern-Ereignisse in „Neu bei euch“ (Spezifikation 5, Abschnitt 2; #126): die drei Sätze wörtlich aus der
+ * Spezifikation, die Botschaft nach einem Mittelpunkt wie im Hinweis auf „Heute“.
+ */
+export const encouragementEventTexts = {
+  received: (name: string, message: string) => `${name} feuert dich an · ${message}`,
+  sent: (name: string, message: string) => `Du hast ${name} angefeuert · ${message}`,
+  thanked: (name: string) => `${name} sagt Danke ❤️`,
+} as const;

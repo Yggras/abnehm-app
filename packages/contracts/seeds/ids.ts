@@ -218,8 +218,8 @@ export const seedIds = {
   },
   /** Tageszielstand je Eigentümer, also an den jeweils anderen Partner. */
   partnerDailyGoalStatus: { philipp: id('0051', 1), anna: id('0051', 2) },
-  /** Philipps drei Anfeuerungen an Anna von heute in `gekoppelt` (#123). */
-  encouragement: { philippHeute: [id('0055', 1), id('0055', 2), id('0055', 3)] },
+  /** Philipps drei Anfeuerungen an Anna von heute in `gekoppelt` (#123) und Annas unbedankte an Philipp (#126). */
+  encouragement: { philippHeute: [id('0055', 1), id('0055', 2), id('0055', 3)], annaHeute: id('0055', 4) },
   /** Annas offene Einladung in `einladung-nach-entkopplung` (#120). */
   invitation: { annasEinladung: id('0056', 1) },
   /**
