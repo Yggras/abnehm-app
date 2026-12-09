@@ -28,6 +28,9 @@ export function messageText<S extends z.ZodType>(values: S, render: (values: z.o
   return { values, render } as MessageTextEntry;
 }
 
+/** Hält eine Wortgruppe in einer Zeile zusammen: Leerzeichen werden zu geschützten (U+00A0). */
+const unbroken = (text: string) => text.replaceAll(' ', '\u00A0');
+
 /** Ziel einer Mahlzeit im Dativ, etwa „zum Frühstück“. */
 const toMeal: Readonly<Record<MealKey, string>> = {
   fruehstueck: 'zum Frühstück',
@@ -92,10 +95,12 @@ export const messageTexts: Readonly<Record<string, MessageTextEntry>> = {
   /**
    * Spezifikation 3: Wasser an einem früheren Tag nachgetragen; die Meldung nennt den Tag, damit niemand
    * unbemerkt auf einen früheren Tag bucht („+250 ml Wasser für gestern · Rückgängig“, „+500 ml Wasser für Mo,
-   * 12.10.“; #362). Der Wortlaut folgt dem Vorschlag aus #362, nicht belegt.
+   * 12.10.“; #362). Der Wortlaut folgt dem Vorschlag aus #362, nicht belegt. „für“ und der Tag stehen mit
+   * geschützten Leerzeichen zusammen: Ohne sie brach die Meldung im Android-Emulator mitten im Datum um
+   * („für Mo, / 12.10.“, Impeccable-Kritik von #362).
    */
   'wasser.nachgetragen': messageText(WaterBackfilledMessageValues, ({ ml, localDate, today }) => ({
-    text: `${shellTexts.quickAddWater(ml)} für ${dayText(localDate, today)}`,
+    text: `${shellTexts.quickAddWater(ml)} ${unbroken(`für ${dayText(localDate, today)}`)}`,
   })),
   /** Spezifikation 3: Menge, Uhrzeit oder Tag eines Wassereintrags geändert („500 ml Wasser gespeichert · Rückgängig“; #172). */
   'wasser.geaendert': messageText(WaterMessageValues, ({ ml }) => ({ text: `${ml} ml Wasser gespeichert` })),
