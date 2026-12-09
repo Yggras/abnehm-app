@@ -212,7 +212,7 @@ export const weeklyPlanSettingsTexts = {
   slotLabel: (weekday: Weekday, place: number, baustein: BausteinKey) => `${weekdayNames[weekday]}, Platz ${place}: ${bausteinNames[baustein]}`,
   /** Unter einem Tag, der sich gegenüber dem heute gültigen Plan ändert. */
   previously: (bausteine: readonly BausteinKey[]) => `bisher: ${bausteinList(bausteine)}`,
-  sheetIntro: 'Wähle das Tagesziel für diesen Platz. Jeder Baustein steht an einem Tag nur einmal.',
+  sheetIntro: 'Wähle das Tagesziel für diesen Platz. Jedes Tagesziel steht an einem Tag nur einmal.',
   /** Ein Baustein, der an diesem Tag schon einen anderen Platz belegt. */
   takenBy: (place: number) => `schon auf Platz ${place}`,
   /** Die Folge einer Wahl für die Schwelle der Sporteinheit, bevor die Person wählt. */
