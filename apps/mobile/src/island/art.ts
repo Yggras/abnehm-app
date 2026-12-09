@@ -5,6 +5,7 @@ import { gameCatalog } from '@abnehm/game-rules/content';
 import { opacity, size, type ColorToken } from '../design';
 import { ball, box, dot, rect, scaled, shadow, type ArtPoint, type ArtPrimitive, type Motif } from './art-shapes';
 import { bauenLevelMotifs } from './art-levels-bauen';
+import { naturLevelMotifs } from './art-levels-natur';
 
 // Grafiken der Inselobjekte (Spezifikation 4, Abschnitt 7; Design-System › Insel). Der Spielkatalog nennt
 // je Bauplan die Grafik jeder Stufe nur als Schlüssel (`art`), die App zeichnet sie. Jede Grafik ist eine
@@ -15,7 +16,7 @@ import { bauenLevelMotifs } from './art-levels-bauen';
 // und hat ein Detail mehr. Als Daten lassen sich diese Regeln prüfen (`art.test.ts`), gezeichnet wird mit
 // Skia (`IslandArt.tsx`). Motive und Maße sind Designwerte aus #192, nicht belegt. Die Grundformen und
 // Bausteine stehen in `art-shapes.ts`, die Motive der Level-Baupläne je Rolle in eigenen Dateien
-// (`art-levels-bauen.ts`, #214).
+// (`art-levels-bauen.ts`, #214; `art-levels-natur.ts`, #217).
 
 /** Wie die Inselansicht eine Grafik zeichnet; `light` ist, wo sie abends in `island-lamp` leuchtet. */
 export type ArtSpec = Readonly<{ stage: Stage; lit: boolean; light: ArtPoint | null; drawing: readonly ArtPrimitive[] }>;
@@ -589,6 +590,7 @@ const motifs: Readonly<Record<string, Motif>> = {
   seerosenteich: { draw: seerosenteich, light: null },
   schilfgras: { draw: schilfgras, light: null },
   ...bauenLevelMotifs,
+  ...naturLevelMotifs,
 };
 
 /** Deko und Tiere haben keine Stufen; sie stehen als Stufe 1 ohne Licht. */

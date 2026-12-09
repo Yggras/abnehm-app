@@ -109,22 +109,26 @@ describe('Gebiet 1 (#204)', () => {
   });
 });
 
-// Nachweis für #214: Level-Freischaltungen der Rolle Bauen für die Level 2–20 (Abschnitte 4 und 5 von #83).
-describe('Baupläne der Rolle Bauen, Level 2–20 (#214)', () => {
+// Nachweis für #214 und #217: Level-Freischaltungen der Rollen Bauen und Natur für die Level 2–20 (Abschnitte 4 und 5
+// von #83).
+describe.each([
+  { role: 'bauen', name: 'Bauen', ticket: '#214' },
+  { role: 'natur', name: 'Natur', ticket: '#217' },
+] as const)('Baupläne der Rolle $name, Level 2–20 ($ticket)', ({ role, name }) => {
   const levels = Array.from({ length: 19 }, (_, offset) => offset + 2);
   const index = indexCatalog(gameCatalog);
   const levelBlueprintsAt = (level: number) =>
     unlocksAt(gameCatalog, level).blueprints.flatMap(({ key, reason }) => {
       const found = index.find('bauplan', key);
-      return reason === 'level' && found.type === 'found' && found.entry.role === 'bauen' ? [found.entry] : [];
+      return reason === 'level' && found.type === 'found' && found.entry.role === role ? [found.entry] : [];
     });
 
-  it.each(levels)('schaltet auf Level %i genau einen Bauplan der Rolle Bauen frei', (level) => {
-    const unlocks = gameCatalog.levelUnlocks.filter((unlock) => unlock.level === level && unlock.role === 'bauen');
+  it.each(levels)(`schaltet auf Level %i genau einen Bauplan der Rolle ${name} frei`, (level) => {
+    const unlocks = gameCatalog.levelUnlocks.filter((unlock) => unlock.level === level && unlock.role === role);
     expect(unlocks).toHaveLength(1);
     expect(levelBlueprintsAt(level)).toHaveLength(1);
     const [blueprint] = levelBlueprintsAt(level);
-    expect(blueprint).toMatchObject({ key: unlocks[0]!.blueprint, role: 'bauen', origin: 'level', priceLevel: level });
+    expect(blueprint).toMatchObject({ key: unlocks[0]!.blueprint, role, origin: 'level', priceLevel: level });
     expect(new Set(blueprint!.art).size).toBe(3);
   });
 

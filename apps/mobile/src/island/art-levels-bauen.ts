@@ -1,7 +1,7 @@
 import type { Stage } from '@abnehm/game-rules/catalog';
 
 import { opacity, size } from '../design';
-import { ball, box, dot, pennant, post, pyramidRoof, rect, shadeRect, shadow, wallPatch, type ArtPrimitive, type Motif } from './art-shapes';
+import { ball, box, dome, dot, pennant, post, pyramidRoof, rect, shadeRect, shadow, wallPatch, type ArtPrimitive, type Motif } from './art-shapes';
 
 // Grafiken der Level-Baupläne der Rolle Bauen, Level 2–20 (#214; Katalog: `packages/game-rules/content/levels-bauen.ts`).
 // Kleine Bauwerke aus Holz und Stein im Stil des Design-Systems › Insel: flächig, Licht von links oben, mittig auf dem
@@ -290,14 +290,6 @@ function marktstand(stage: Stage): ArtPrimitive[] {
   drawing.push(shadeRect(0, -36, 18, 8));
   if (stage >= 3) drawing.push(rect(-8, -26, 12, 5, 'islandSand'), rect(-6, -24, 8, 1, 'ink'), ...ball(12, 8, 4, 'islandFoliageAutumn'));
   return drawing;
-}
-
-/** Punkte eines halben Ovals über der Grundlinie `cy`, von links nach rechts. */
-function dome(cx: number, cy: number, rx: number, ry: number, from = 0, to = 1): { x: number; y: number }[] {
-  return Array.from({ length: 13 }, (_, step) => {
-    const angle = Math.PI * (1 - (from + ((to - from) * step) / 12));
-    return { x: cx + rx * Math.cos(angle), y: cy - ry * Math.sin(angle) };
-  });
 }
 
 /** Backofen: Kuppel aus Lehm auf einem Steinsockel; Stufe 2 mit Brennholz, Stufe 3 mit Rauch aus dem Schornstein. */

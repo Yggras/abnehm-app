@@ -807,6 +807,7 @@ export const gekoppeltState = buildSeedState({
 export const gekoppeltManifest = SeedManifest.parse({
   formatVersion: 1,
   scenario: 'gekoppelt',
+  // Revision 17: Level-Freischaltungen der Rolle Natur für Level 2 und 3 (Tulpenbeet, Buchskugel; #217).
   // Revision 16: aktive Challenge „Gut getrunken“, gemeinsam „gut unterwegs“ (#211).
   // Revision 15: Level-Freischaltungen der erreichten Level 2 und 3 (Gartenzaun, Kistenstapel; #214).
   // Revision 14: Philipps Ernährung am Vortag aus `solo`; Zusammenfassung `ernaehrung` aus dem Projector (#167).
@@ -822,7 +823,7 @@ export const gekoppeltManifest = SeedManifest.parse({
   // Revision 4: Gewichtseinträge seit #175 im Änderungsprotokoll, heute ist Philipps Wiegetag.
   // Revision 3: Ernährungseinträge seit #155 im Änderungsprotokoll, dazu Philipps Frühstück aus `solo`;
   // Revision 2: Wassereinträge seit #171.
-  revision: 16,
+  revision: 17,
   clock: seedClock,
   localDates: seedDays,
   catalogVersion: null,

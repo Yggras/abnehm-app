@@ -25,7 +25,7 @@ import { afterSync, changedOffline, processed, type OfflineChange } from './sync
 //   Philipp um 11:00 Uhr 20 in seinen Bau-Anteil eingezahlt. Sein Sync macht beide Anteile voll: Das Gartenhäuschen ist im
 //   selben Befehl fertig, sein Wahrzeichen steht, und Projekt 2 beginnt, im ausgelieferten Katalog der
 //   Gartenhäuschen-Ausbau mit je 30 Bedarf. Mit 20 verbaut je Person steigt die Insel dabei auf Level 2; der Katalog
-//   schaltet dort den Gartenzaun frei (#214). Beide bekommen je einen Intent `projektabschluss` und `levelaufstieg`. Nur Philipps
+//   schaltet dort Gartenzaun und Tulpenbeet frei (#214, #217). Beide bekommen je einen Intent `projektabschluss` und `levelaufstieg`. Nur Philipps
 //   iPhone ist dabei, damit ein einziges Gerät den Abschluss zeigt (Gerätelauf und Impeccable-Kritik).
 //
 // Ohne Bauten, weil ein Abschluss sonst über Schwelle(4) = 36 auf das erste Formlevel samt Gebiet führte; das zeigen
@@ -253,8 +253,9 @@ const projektAbschlussStates = projektAbschluss();
 export const projektAbschlussManifest = SeedManifest.parse({
   formatVersion: 1,
   scenario: 'projekt-abschluss',
+  // Revision 3: Level-Freischaltungen der Rolle Natur beim Aufstieg (#217).
   // Revision 2: Level-Freischaltungen der Rolle Bauen beim Aufstieg (#214).
-  revision: 2,
+  revision: 3,
   clock: seedClock,
   localDates: seedDays,
   catalogVersion: null,

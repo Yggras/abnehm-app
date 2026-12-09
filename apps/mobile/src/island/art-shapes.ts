@@ -6,7 +6,7 @@ import { opacity, type ColorToken } from '../design';
 // zweitönig mit Licht von links oben. Rechte Seiten dunkelt `ink` mit `opacity-shade-right` ab, linke mit
 // `opacity-shade-left`, der Schlagschatten fällt nach rechts unten (`opacity-cast-shadow`). Koordinaten sind dp
 // bei Zoom 1 um die Feldmitte; y wächst nach unten. Die Motive stehen in `art.ts` und je Levelbereich in
-// eigenen Dateien (`art-levels-bauen.ts`).
+// eigenen Dateien (`art-levels-bauen.ts`, `art-levels-natur.ts`).
 
 export type ArtPoint = Readonly<{ x: number; y: number }>;
 
@@ -110,6 +110,17 @@ export function pennant(x: number, top: number, pole: number, flag: number, tone
 /** Senkrechter Pfosten mit Fuß bei (x, y), `h` hoch und `w` breit. */
 export function post(x: number, y: number, h: number, w: number, tone: ArtTone): ArtPrimitive {
   return rect(x - w / 2, y - h, w, h, tone);
+}
+
+/**
+ * Punkte eines halben Ovals über der Grundlinie `cy`, von links nach rechts, etwa eine Kuppel; `from` und `to`
+ * schneiden davon einen Teil aus (0 links, 1 rechts).
+ */
+export function dome(cx: number, cy: number, rx: number, ry: number, from = 0, to = 1): ArtPoint[] {
+  return Array.from({ length: 13 }, (_, step) => {
+    const angle = Math.PI * (1 - (from + ((to - from) * step) / 12));
+    return { x: cx + rx * Math.cos(angle), y: cy - ry * Math.sin(angle) };
+  });
 }
 
 export function scaled(drawing: readonly ArtPrimitive[], k: number): ArtPrimitive[] {

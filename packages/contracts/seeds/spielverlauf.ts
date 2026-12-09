@@ -187,7 +187,8 @@ export function blueprintUnlockEntity({ id, key, reason, at }: Readonly<{ id: st
 
 /**
  * Die Level-Freischaltungen je Rolle eines erreichten Levels, wie `level-up.ts` im Backend sie vor dem Ereignis
- * „Levelaufstieg“ schreibt (#200): Seit #214 schaltet der Katalog ab Level 2 Baupläne der Rolle Bauen frei.
+ * „Levelaufstieg“ schreibt (#200): Seit #214 und #217 schaltet der Katalog ab Level 2 je einen Bauplan der Rollen
+ * Bauen und Natur frei.
  */
 export function levelUnlockEntities(level: number, at: string): SeedEntity[] {
   return unlocksAt(gameCatalog, level)
