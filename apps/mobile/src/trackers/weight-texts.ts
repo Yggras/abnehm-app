@@ -1,8 +1,7 @@
 import type { LocalDate } from '@abnehm/contracts/base';
 import { changeInTenthKg, type WeightChange } from '@abnehm/contracts/tracker-rules';
 
-import { longDateText, thousandthsWithOneDecimal as kg } from '../shell/texts';
-import { dayText } from './entry-texts';
+import { dayText, longDateText, thousandthsWithOneDecimal as kg } from '../shell/texts';
 
 // Texte des Gewicht-Detailbildschirms (Spezifikation 3, Abschnitt 5). Gewichte stehen in g und werden nur
 // hier auf 0,1 kg gerundet. Veränderungen sind neutral formuliert: Ein steigender Trend ist eine Zahl mit

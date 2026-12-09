@@ -8,9 +8,6 @@ import { dayText } from '../shell/texts';
 // Herkunft eines Eintrags, etwa in der Messliste des Gewichts, der Wochenübersicht des Sports und der
 // Tagesliste des Wassers.
 
-/** „heute“, „gestern“ oder Wochentag und Datum, etwa „Mo, 12.10.“; steht bei den Texten der Shell, weil auch Meldungen ihn nennen (#362). */
-export { dayText };
-
 /** Als Überschrift: „Heute“, „Gestern“ oder Wochentag und Datum, etwa „Mo, 12.10.“. */
 export function dayTitle(localDate: LocalDate, today: LocalDate): string {
   const text = dayText(localDate, today);

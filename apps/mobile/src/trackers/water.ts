@@ -46,7 +46,7 @@ type Dependencies = Pick<TrackerDependencies, 'clock' | 'writer' | 'persistence'
  */
 export function addWaterEntry(tx: TransactionContext, dependencies: Dependencies, { ml, localDate }: WaterBooking): WaterAdded {
   const now = dependencies.clock.read();
-  const today = LocalDate.parse(now.localDate);
+  const today = now.localDate;
   if (localDate !== undefined && localDate > today) throw new InvalidTrackerInputError(`Tag ${localDate} liegt in der Zukunft`);
   const earlierDay = localDate !== undefined && localDate < today ? localDate : undefined;
   const loggedAt = earlierDay === undefined ? now.instant : instantAtWallClock(earlierDay, minutesOfDay(now), now.timeZone);

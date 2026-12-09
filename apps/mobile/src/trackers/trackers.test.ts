@@ -197,7 +197,8 @@ describe('Quick-Command water.quick_add', () => {
 
     const outcome = registry.execute({ type: 'command', commandKey: 'water.quick_add', params: { ml: 250 } });
 
-    expect(WaterAddedOutcome.parse(outcome).values).toEqual({ ml: 250 });
+    // Auf „Heute“ bleibt die Meldung „+250 ml Wasser“, ohne Tag (#362).
+    expect(WaterAddedOutcome.parse(outcome)).toEqual({ messageKey: 'wasser.hinzugefuegt', values: { ml: 250 }, undoToken: expect.any(String) });
     expect(rows()).toEqual([expect.objectContaining({ amountMl: 250, deletedAt: null })]);
 
     expect(registry.undo(outcome.undoToken)).toEqual({ type: 'undone' });
