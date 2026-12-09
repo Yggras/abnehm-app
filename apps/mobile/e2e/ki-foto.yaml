@@ -75,9 +75,7 @@ name: KI-Schätzung prüfen, korrigieren und als Mahlzeit hinzufügen
     visible: "KI-Schätzung – bitte Mengen und Zutaten prüfen"
     timeout: 70000
 - takeScreenshot: foto-5-entwurf
-- scrollUntilVisible:
-    element: "Verwerfen"
-    direction: DOWN
+- runFlow: teilablaeufe/entwurf-ende.yaml
 - takeScreenshot: foto-6-entwurf-unten
 
 # Bestandteil prüfen und ändern: 180 g Bratkartoffeln werden 250 g -----------------------------------------
@@ -150,9 +148,7 @@ name: KI-Schätzung prüfen, korrigieren und als Mahlzeit hinzufügen
 - extendedWaitUntil:
     visible: "KI-Schätzung – bitte Mengen und Zutaten prüfen"
     timeout: 70000
-- scrollUntilVisible:
-    element: "Verwerfen"
-    direction: DOWN
+- runFlow: teilablaeufe/entwurf-ende.yaml
 - tapOn: "Verwerfen"
 - extendedWaitUntil:
     visible: "Foto aufnehmen"
@@ -172,13 +168,11 @@ name: KI-Schätzung prüfen, korrigieren und als Mahlzeit hinzufügen
 - extendedWaitUntil:
     visible: "KI-Schätzung – bitte Mengen und Zutaten prüfen"
     timeout: 70000
-- assertVisible: "Gesamt"
-- assertVisible: "1.500 kcal"
+# Die Summe ist ein zugängliches Element; Maestro sieht ihren Namen, nicht die Einzeltexte.
+- assertVisible: "Gesamt: 1.500 kcal.*"
 - assertVisible: "Mahlzeit hinzufügen"
 - takeScreenshot: foto-14-langer-entwurf
-- scrollUntilVisible:
-    element: "Verwerfen"
-    direction: DOWN
+- runFlow: teilablaeufe/entwurf-ende.yaml
 - assertVisible: "Mahlzeit hinzufügen"
 - takeScreenshot: foto-15-langer-entwurf-unten
 - tapOn: "Verwerfen"
