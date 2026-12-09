@@ -13,23 +13,22 @@ import {
   invitedCouple as setup,
   recordsOf,
   requestOp,
-  roleSwapRequest,
+  roleChoiceRequest,
   sharedActionCommandScenarios,
   sharedActionWorld,
-  testRoleKind,
   uncoupleWorld,
   unverschenkbar,
 } from './support/shared-actions.ts';
 import { pullAll, push, pushOutcome } from './support/sync.ts';
 
 // Nachweis für #107: der Rahmen gemeinsamer Aktionen (Spezifikation 0, Abschnitt 9) über Push und Pull
-// der echten Hono-App. Test-Arten stehen für Rollenwahl, Rollentausch und Deko schenken aus
-// Spezifikation 4; der Rahmen selbst kennt keine Art.
+// der echten Hono-App. Als Art dient die Rollenwahl aus Spezifikation 4 (#180), die ohne geschlüpfte Insel
+// auskommt; eine Test-Art steht für Deko schenken. Der Rahmen selbst kennt keine Art.
 
 describe('Gemeinsame Aktion beantragen und entscheiden', () => {
-  it('Tracer Bullet: Anna beantragt eine Test-Aktion, Philipp nimmt an, und die Zustandsänderung kommt mit der Entscheidung', async () => {
+  it('Tracer Bullet: Anna beantragt eine Rollenwahl, Philipp nimmt an, und die Zustandsänderung kommt mit der Entscheidung', async () => {
     const { backend, anna, philipp, couplingId, cursors } = await setup();
-    const request = roleSwapRequest();
+    const request = roleChoiceRequest('bauen');
     const actionId = actionIdOf(request);
 
     const [requested] = await push(backend, anna.device, [request]);
@@ -42,8 +41,8 @@ describe('Gemeinsame Aktion beantragen und entscheiden', () => {
         id: actionId,
         couplingId,
         requesterPersonId: anna.personId,
-        type: 'rollentausch',
-        payload: {},
+        type: 'rollenwahl',
+        payload: { proposerRole: 'bauen' },
         status: 'offen',
         createdAt: worldStart.instant,
         decidedAt: null,
@@ -63,7 +62,7 @@ describe('Gemeinsame Aktion beantragen und entscheiden', () => {
 
   it('geht genau einmal von offen in einen Endzustand; jede weitere Entscheidung ändert nichts', async () => {
     const { backend, anna, philipp } = await setup();
-    const request = roleSwapRequest();
+    const request = roleChoiceRequest();
     const actionId = actionIdOf(request);
     await push(backend, anna.device, [request]);
     const declined = decideOp(actionId, 'ablehnen');
@@ -84,7 +83,7 @@ describe('Gemeinsame Aktion beantragen und entscheiden', () => {
 
   it('lässt den Antragsteller zurückziehen; danach nimmt der Partner nichts mehr an', async () => {
     const { backend, anna, philipp } = await setup();
-    const request = roleSwapRequest();
+    const request = roleChoiceRequest();
     await push(backend, anna.device, [request]);
 
     const [withdrawn] = await push(backend, anna.device, [decideOp(actionIdOf(request), 'zurueckziehen')]);
@@ -125,7 +124,7 @@ describe('Autorisierung', () => {
       expect(await pushOutcome(world.backend, world.philipp.device, decideOp(world.actionId, decision))).toBe('verweigert');
     }
     expect(await pushOutcome(world.backend, world.anna.device, decideOp(world.actionId, 'zurueckziehen'))).toBe('verweigert');
-    expect(await pushOutcome(world.backend, world.anna.device, roleSwapRequest())).toBe('verweigert');
+    expect(await pushOutcome(world.backend, world.anna.device, roleChoiceRequest())).toBe('verweigert');
   });
 });
 
@@ -158,16 +157,16 @@ describe('Atomarität', () => {
   });
 
   it('lehnt nicht angemeldete Arten, Entkoppeln, eine falsche Nutzlast der Art und einen fremden Schlüssel als ungültig ab', async () => {
-    // Nur der Rollentausch ist angemeldet; Deko schenken steht für eine nicht angemeldete Art.
-    const { backend, anna } = await setup({ kinds: [testRoleKind] });
+    // Ohne Test-Art ist Deko schenken nicht angemeldet.
+    const { backend, anna } = await setup({ kinds: [] });
     const id = () => EntityId.parse(randomUUID());
-    const raw = (payload: object) => ({ ...roleSwapRequest(), payload: { actionId: id(), ...payload } }) as never;
+    const raw = (payload: object) => ({ ...roleChoiceRequest(), payload: { actionId: id(), ...payload } }) as never;
 
     const results = await push(backend, anna.device, [
       requestOp({ actionId: id(), type: 'deko_schenken', payload: { islandObjectId: id(), decoKey: 'muschelkranz' } }),
       raw({ type: 'entkoppeln', payload: {} }),
       raw({ type: 'rollentausch', payload: { proposerRole: 'bauen' } }),
-      requestOp({ actionId: id(), type: 'rollentausch', payload: {} }, { businessKey: sharedActionRequestKey(id()) }),
+      requestOp({ actionId: id(), type: 'rollenwahl', payload: { proposerRole: 'bauen' } }, { businessKey: sharedActionRequestKey(id()) }),
     ]);
 
     expect(results.map((result) => (result.type === 'permanently_rejected' ? result.error.code : result.type))).toEqual([

@@ -7,12 +7,12 @@ import { contributeToProjectKey, type ContributeToProject } from '@abnehm/contra
 import { currentSyncSchemaVersion, type OutboxOperation } from '@abnehm/contracts/sync';
 
 import { policies } from '../../src/authorization/authorization.ts';
-import { communityProject, couplingMember, islandEvent, notificationIntent, projectContribution } from '../../src/db/schema/index.ts';
+import { communityProject, islandEvent, notificationIntent, projectContribution } from '../../src/db/schema/index.ts';
 import type { Device } from './auth-client.ts';
 import { httpOutcome, resourceProbe, type AuthorizationScenario } from './authorization.ts';
 import { builtWorld, earnEnergy, otherHatchedPair, type BuildWorld } from './building.ts';
 import { worldToday } from './coupled-world.ts';
-import { uncoupleAs } from './shared-actions.ts';
+import { actionIdOf, decideOp, roleSwapRequest, uncoupleAs } from './shared-actions.ts';
 import { push, pushOutcome } from './sync.ts';
 
 // Gemeinschaftsprojekte in Server-Tests (#208): die Push-Operation `contributeToProject`, eine Welt mit genug
@@ -78,23 +78,11 @@ export async function contributeAs(world: Pick<BuildWorld, 'backend'>, device: D
   return result;
 }
 
-/**
- * Tauscht die Rollen direkt in der Datenbank. Den Rollentausch als gemeinsame Aktion liefert ein eigenes Ticket;
- * für die Einzahlung zählt nur, welche Rolle die Person danach hat.
- */
-export async function swapRoles(world: Pick<BuildWorld, 'backend' | 'couplingId' | 'anna' | 'philipp'>) {
-  const db = world.backend.database.db;
-  await db.transaction(async (tx) => {
-    const members = await tx.select().from(couplingMember).where(eq(couplingMember.couplingId, world.couplingId));
-    // Je Kopplung ist eine Rolle eindeutig; deshalb erst beide Rollen leeren.
-    await tx.update(couplingMember).set({ role: null }).where(eq(couplingMember.couplingId, world.couplingId));
-    for (const member of members) {
-      await tx
-        .update(couplingMember)
-        .set({ role: member.role === 'bauen' ? 'natur' : 'bauen' })
-        .where(and(eq(couplingMember.couplingId, world.couplingId), eq(couplingMember.personId, member.personId)));
-    }
-  });
+/** Tauscht die Rollen über den echten Rollentausch (#196): Philipp beantragt, Anna nimmt an. */
+export async function swapRoles(world: Pick<BuildWorld, 'backend' | 'anna' | 'philipp'>) {
+  const request = roleSwapRequest();
+  if ((await pushOutcome(world.backend, world.philipp.device, request)) !== 'erlaubt') throw new Error('Rollentausch beantragen fehlgeschlagen');
+  if ((await pushOutcome(world.backend, world.anna.device, decideOp(actionIdOf(request), 'annehmen'))) !== 'erlaubt') throw new Error('Rollentausch annehmen fehlgeschlagen');
 }
 
 /**

@@ -17,7 +17,7 @@ import { policies } from '../../src/authorization/authorization.ts';
 import { changeWriter, updated } from '../../src/coupling/change-writer.ts';
 import type { SharedActionKind } from '../../src/coupling/shared-actions.ts';
 import type { DbExecutor } from '../../src/database.ts';
-import { couplingMember, island } from '../../src/db/schema/index.ts';
+import { couplingMember } from '../../src/db/schema/index.ts';
 import { CommandRejection } from '../../src/sync/commands.ts';
 import { createTestBackend, type TestBackend } from './app.ts';
 import type { Device } from './auth-client.ts';
@@ -25,9 +25,9 @@ import { httpOutcome, personWithSession, resourceProbe, type AuthorizationScenar
 import { coupleByInvitation, coupledWorld, otherCouple, worldStart, type CoupledWorld, type WorldPerson } from './coupled-world.ts';
 import { pullAll, pushOutcome } from './sync.ts';
 
-// Gemeinsame Aktionen in Tests (#107): Push-Operationen der beiden Fachbefehle, Test-Arten für die
-// Art-Registry und die Negativtest-Szenarien für `registeredCommandCases`. Die echten Arten
-// (Rollenwahl, Rollentausch, Deko schenken) meldet Spezifikation 4 an.
+// Gemeinsame Aktionen in Tests (#107): Push-Operationen der beiden Fachbefehle, die Test-Art für Deko schenken
+// und die Negativtest-Szenarien für `registeredCommandCases`. Rollenwahl (#180) und Rollentausch (#196) meldet
+// `createBackend` selbst an; Tests des Rahmens nutzen die Rollenwahl, weil sie ohne geschlüpfte Insel auskommt.
 
 type CommandOperation = Extract<OutboxOperation, { businessKey: string }>;
 
@@ -45,8 +45,12 @@ export function requestOp(request: RequestSharedAction, overrides: { operationId
   };
 }
 
-/** Antrag der Test-Art `rollentausch` mit neuer ID. */
+/** Antrag eines Rollentauschs mit neuer ID; beantragen lässt er sich nur auf einer geschlüpften Insel. */
 export const roleSwapRequest = () => requestOp({ actionId: EntityId.parse(randomUUID()), type: 'rollentausch', payload: {} });
+
+/** Antrag einer Rollenwahl mit neuer ID: Die beantragende Person wählt `proposerRole`, ihre Annahme ist das Schlüpfen. */
+export const roleChoiceRequest = (proposerRole: IslandRole = 'bauen') =>
+  requestOp({ actionId: EntityId.parse(randomUUID()), type: 'rollenwahl', payload: { proposerRole } });
 
 /** Die ID der Aktion eines Antrags aus `requestOp`. */
 export const actionIdOf = (operation: CommandOperation) => EntityId.parse(operation.payload.actionId);
@@ -80,23 +84,6 @@ async function assignRole(tx: DbExecutor, couplingId: string, personId: string, 
   });
 }
 
-/**
- * Test-Art auf `rollentausch`: Bei Annahme erhält der Antragsteller Bauen, der Partner Natur, und die Insel
- * schlüpft in der Zone des annehmenden Geräts, wie es Spezifikation 4 für die Rollenwahl vorsieht.
- */
-export const testRoleKind: SharedActionKind<'rollentausch'> = {
-  type: 'rollentausch',
-  async accept(tx, { action, partnerPersonId, at, timeZone }) {
-    await assignRole(tx, action.couplingId, action.requesterPersonId, 'bauen', at);
-    await assignRole(tx, action.couplingId, partnerPersonId, 'natur', at);
-    const [hatching] = await tx.select({ id: island.id }).from(island).where(eq(island.couplingId, action.couplingId));
-    await changeWriter(tx, at)({ entityType: 'island', couplingId: action.couplingId }, async (stamp) => {
-      await tx.update(island).set({ state: 'aktiv', hatchedAt: at, timeZone, ...updated(stamp) }).where(eq(island.id, hatching!.id));
-      return hatching!.id;
-    });
-  },
-};
-
 /** Deko, die die Test-Art `deko_schenken` schon beim Beantragen ablehnt. */
 export const unverschenkbar = 'unverschenkbar';
 
@@ -117,15 +104,14 @@ export const testGiftKind: SharedActionKind<'deko_schenken'> = {
 
 export type SharedActionWorld = CoupledWorld & { actor: Device; actionId: EntityId };
 
-/** Gekoppelte Welt mit angemeldeter Test-Art und einer offenen Aktion, die Anna beantragt hat. */
+/** Gekoppelte Welt mit einer offenen Rollenwahl, die Anna beantragt hat. */
 export async function sharedActionWorld(): Promise<SharedActionWorld> {
   const world = await coupledWorld();
-  world.backend.sharedActions.registerKind(testRoleKind);
   return { ...world, actor: world.anna.device, actionId: await requested(world, world.anna) };
 }
 
 async function requested(world: CoupledWorld, requester: WorldPerson) {
-  const operation = roleSwapRequest();
+  const operation = roleChoiceRequest();
   if ((await pushOutcome(world.backend, requester.device, operation)) !== 'erlaubt') throw new Error('Antrag fehlgeschlagen');
   return actionIdOf(operation);
 }
@@ -149,11 +135,11 @@ export function uncoupleAs(
 export const uncoupleWorld = (world: CoupledWorld) => uncoupleAs(world.backend, { couplingId: world.couplingId, requesterPersonId: world.anna.personId });
 
 /**
- * Anna und Philipp, gekoppelt über die echte Einladung, mit beiden Test-Arten (oder den genannten) und dem
- * Cursor nach dem ersten Pull; der materialisiert auch den Partner-Tageszielstatus beider Personen. Die
- * Rollenwahl meldet `createBackend` selbst an (#180).
+ * Anna und Philipp, gekoppelt über die echte Einladung, mit der Test-Art für Deko schenken (oder ohne) und dem
+ * Cursor nach dem ersten Pull; der materialisiert auch den Partner-Tageszielstatus beider Personen. Rollenwahl
+ * und Rollentausch meldet `createBackend` selbst an (#180, #196).
  */
-export async function invitedCouple({ kinds = [testRoleKind, testGiftKind] }: { kinds?: readonly (typeof testRoleKind | typeof testGiftKind)[] } = {}) {
+export async function invitedCouple({ kinds = [testGiftKind] }: { kinds?: readonly (typeof testGiftKind)[] } = {}) {
   const backend = await createTestBackend({ clock: createTestClock(worldStart) });
   for (const kind of kinds) backend.sharedActions.registerKind(kind);
   const anna = await personWithSession(backend, 'anna@example.test', 'Anna');
@@ -170,13 +156,18 @@ const probe = (world: SharedActionWorld, entity: 'shared_action_request' | 'shar
 export const sharedActionCommandScenarios = {
   requestSharedAction: {
     policy: policies.resource('shared_action_request', 'befehl'),
-    arrange: sharedActionWorld,
-    attempt: (world: SharedActionWorld, device: Device) => pushOutcome(world.backend, device, roleSwapRequest()),
+    // Annas Rollenwahl ist zurückgezogen; höchstens eine offene Rollenwahl je Kopplung, die Gegenprobe ist ein neuer Antrag.
+    arrange: async () => {
+      const world = await sharedActionWorld();
+      if ((await pushOutcome(world.backend, world.anna.device, decideOp(world.actionId, 'zurueckziehen'))) !== 'erlaubt') throw new Error('Zurückziehen fehlgeschlagen');
+      return world;
+    },
+    attempt: (world: SharedActionWorld, device: Device) => pushOutcome(world.backend, device, roleChoiceRequest()),
     // Die ID einer Aktion des anderen Paars.
     manipulierte_id: async (world: SharedActionWorld) => {
       const other = await otherCouple(world);
       const actionId = await requested(other, other.anna);
-      return pushOutcome(world.backend, world.actor, requestOp({ actionId, type: 'rollentausch', payload: {} }));
+      return pushOutcome(world.backend, world.actor, requestOp({ actionId, type: 'rollenwahl', payload: { proposerRole: 'bauen' } }));
     },
     entkopplung: async (world: SharedActionWorld) => void (await uncoupleWorld(world)),
     verbotene_operation: (world: SharedActionWorld) => probe(world, 'shared_action_request'),

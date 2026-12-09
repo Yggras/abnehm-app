@@ -55,8 +55,20 @@ describe('Textkatalog für Benachrichtigungen', () => {
       title: 'Anna schlägt eure Rollen vor',
       body: 'Wenn du zustimmst, schlüpft Momo 🐣',
     });
-    // Der Rollentausch hat einen eigenen Text, den das Ticket „Rollentausch“ liefert.
+    // Der Rollentausch hat einen eigenen Text.
     expect(notificationTexts.renderStored('rollen_anfrage.rollenwahl', { ...values, kind: 'rollentausch' })).toMatchObject({
+      type: 'contract_error',
+      error: { code: 'invalid_payload' },
+    });
+  });
+
+  it('der gemeinsame Katalog: Rollentausch-Anfrage (Spezifikation 4, Abschnitt 12; #196)', () => {
+    const values = { actionId: sharedAction, kind: 'rollentausch', senderDisplayName: 'Anna' } as const;
+    expect(notificationTexts.render('rollen_anfrage.rollentausch', values)).toEqual({
+      title: 'Anna möchte die Rollen tauschen',
+      body: 'Du entscheidest in „Wir“.',
+    });
+    expect(notificationTexts.renderStored('rollen_anfrage.rollentausch', { ...values, kind: 'rollenwahl' })).toMatchObject({
       type: 'contract_error',
       error: { code: 'invalid_payload' },
     });
@@ -98,7 +110,7 @@ describe('Textkatalog für Benachrichtigungen', () => {
   });
 
   it('der Eintrag passt zu Schlüssel und Werten des Intents aus den Fixtures', () => {
-    for (const name of ['Rollenwahl', 'Levelaufstieg an Anna'] as const) {
+    for (const name of ['Rollenwahl', 'Rollentausch', 'Levelaufstieg an Anna'] as const) {
       const intent = NotificationIntent.parse(notificationFixtures.NotificationIntent.valid[name]);
       expect(notificationTexts.renderStored(intent.messageKey, intent.payload)).toMatchObject({ type: 'rendered' });
     }
