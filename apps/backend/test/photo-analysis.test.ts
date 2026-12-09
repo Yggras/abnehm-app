@@ -8,7 +8,7 @@ import { createTestClock } from '@abnehm/clock/testing';
 import { Instant, TimeZone } from '@abnehm/contracts/base';
 import { PhotoAnalysisError, PhotoAnalysisResult, photoUploadMaxBytes } from '@abnehm/contracts/nutrition';
 
-import { fakeMealVisionAnalysis, fakeMealVisionBrunch, type FakeMealVisionBehavior } from '../dev/meal-vision/fake-analyzer.ts';
+import { fakeMealVisionAnalysis, fakeMealVisionMany, type FakeMealVisionBehavior } from '../dev/meal-vision/fake-analyzer.ts';
 import { policies } from '../src/authorization/authorization.ts';
 import { photoDraft } from '../src/db/schema/index.ts';
 import type { MealVisionAnalyzer, MealVisionOutcome } from '../src/nutrition/meal-vision.ts';
@@ -107,7 +107,7 @@ describe('Fotoanalyse: Erfolg', () => {
     expect(reply.status).toBe(201);
     const { components } = PhotoAnalysisResult.parse(reply.body);
     expect(components).toHaveLength(15);
-    expect(components.map(({ name }) => name)).toEqual(fakeMealVisionBrunch.components.map(({ name }) => name));
+    expect(components.map(({ name }) => name)).toEqual(fakeMealVisionMany.components.map(({ name }) => name));
     expect(components[0]).toEqual({ name: 'Brötchen', baseUnit: 'g', baseAmount: 50_000, milliKcal: 100_000, proteinMg: 4_000, carbsMg: 10_000, fatMg: 5_000 });
   });
 

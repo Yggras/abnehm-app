@@ -519,7 +519,7 @@ describe('KI-Foto: Summe und Hauptaktion im Fußbereich (#350)', () => {
     }
   });
 
-  it('der Fußbereich gilt nur für den Entwurf: nicht in den Plätzen, der Suche des Entwurfs und ohne Bestandteile', async () => {
+  it('der Fußbereich gilt nur für den Entwurf: nicht in den Plätzen und der Suche; ohne Bestandteile nur mit der Summe', async () => {
     await openCapture();
     expect(screen.queryByTestId('screen-footer')).not.toBeOnTheScreen();
 
@@ -536,7 +536,8 @@ describe('KI-Foto: Summe und Hauptaktion im Fußbereich (#350)', () => {
       await user.press(row(name));
       await user.press(within(sheet()).getByRole('button', { name: 'Löschen' }));
     }
-    expect(screen.queryByTestId('screen-footer')).not.toBeOnTheScreen();
+    expect(within(footer()).getByText('0 kcal')).toBeOnTheScreen();
+    expect(within(footer()).queryByRole('button')).not.toBeOnTheScreen();
 
     await user.press(screen.getByRole('button', { name: 'Verwerfen' }));
     expect(screen.getByTestId('platz-foto')).toBeOnTheScreen();
@@ -545,6 +546,8 @@ describe('KI-Foto: Summe und Hauptaktion im Fußbereich (#350)', () => {
 
   it('eine Meldung steht über dem Fußbereich und verdeckt die Hauptaktion nicht', async () => {
     const { nutrition } = await openDraft();
+    // Der Jest-Renderer misst kein Layout: Die Höhe des Fußbereichs meldet der Test selbst, und geprüft wird der
+    // Abstand des Meldungsplatzes. Dass Meldung und Fußbereich sich auf dem Gerät nicht überdecken, zeigt das Bild.
     fireEvent(footer(), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 375, height: 132 } } });
     jest.spyOn(nutrition, 'confirmPhotoDraft').mockImplementationOnce(() => {
       throw new Error('Datenbank gesperrt');
@@ -566,7 +569,7 @@ describe('KI-Foto: Einheiten-Chips nur mit Wahl (#350)', () => {
   it('ein KI-Bestandteil kennt nur g bzw. ml und zeigt keine Chips; ein Ersatz mit Portion bietet die Wahl', async () => {
     await openDraft();
     await user.press(row(/^Abendessen: Bratkartoffeln/));
-    expect(within(sheet()).getByLabelText('Menge').props.value).toBe('180');
+    expect(within(sheet()).getByLabelText('Menge')).toHaveDisplayValue('180');
     expect(within(sheet()).getByText('g')).toBeOnTheScreen();
     expect(within(sheet()).queryByTestId('einheiten')).not.toBeOnTheScreen();
     expect(within(sheet()).queryAllByRole('radio')).toEqual([]);

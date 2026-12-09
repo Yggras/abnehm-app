@@ -402,6 +402,12 @@ describe('Eigene Lebensmittel und Portionsumrechnungen (#157)', () => {
     expect(within(sheet()).getByRole('button', { name: 'Stück eintragen' })).toBeOnTheScreen();
     await user.press(within(sheet()).getByRole('button', { name: 'Schließen' }));
 
+    // Der korrigierte Apfel aus `solo` kennt „1 mittelgroßer“: Stück bietet die Wahl wie Portion.
+    await search('Apfel roh');
+    await user.press(screen.getAllByRole('button', { name: /^Apfel roh, 58 kcal je 100 g/ })[0]!);
+    expect(within(sheet()).getAllByRole('radio').map((chip) => chip.props.accessibilityLabel)).toEqual(['g', '1 mittelgroßer']);
+    await user.press(within(sheet()).getByRole('button', { name: 'Schließen' }));
+
     await search('Haferflocken');
     await user.press(screen.getByRole('button', { name: 'Hafer Flocken, 348 kcal je 100 g, BLS' }));
     expect(within(sheet()).queryByTestId('einheiten')).not.toBeOnTheScreen();

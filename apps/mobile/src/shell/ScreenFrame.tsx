@@ -46,7 +46,9 @@ export function ScreenFooter({ children }: { children: ReactNode }) {
   const place = useContext(FooterContext);
   if (place === null) throw new Error('Integrationsfehler: ScreenFooter steht außerhalb eines ScreenFrame.');
   const [owner] = useState(() => ({}));
-  // Vor dem Zeichnen, damit kein Bild ohne Fußbereich entsteht.
+  // Vor dem Zeichnen, damit kein Bild ohne Fußbereich entsteht. Jeder Render des Bildschirms setzt den Inhalt neu
+  // und rendert den Rahmen; dessen `children` sind dabei dasselbe Element, deshalb rendert React den Bildschirm
+  // nicht erneut, und es entsteht keine Schleife. Den Owner braucht das Abmelden: Es entfernt nur den eigenen Inhalt.
   useLayoutEffect(() => place(() => ({ owner, content: children })), [place, owner, children]);
   useLayoutEffect(() => () => place((current) => (current?.owner === owner ? null : current)), [place, owner]);
   return null;

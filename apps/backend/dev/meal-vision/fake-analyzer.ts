@@ -26,7 +26,7 @@ export const fakeMealVisionAnalysis = {
  * Schätzung von `viele`: ein Brunch mit 15 Bestandteilen, für Gerätelauf und Kritik eines langen Fotoentwurfs auf
  * kleinen Bildschirmen (#350). Die Werte sind Platzhalter des Fakes, keine Nährwertangaben.
  */
-export const fakeMealVisionBrunch = {
+export const fakeMealVisionMany = {
   components: [
     'Brötchen', 'Butter', 'Gouda', 'Kochschinken', 'Rührei', 'Tomate', 'Gurke', 'Naturjoghurt',
     'Erdbeeren', 'Honig', 'Orangensaft', 'Croissant', 'Frischkäse', 'Lachs', 'Kaffee mit Milch',
@@ -37,7 +37,7 @@ const usage = { inputTokens: 1_250, outputTokens: 420 } as const;
 
 const outcomes: Readonly<Record<FakeMealVisionBehavior, MealVisionOutcome>> = {
   erfolg: { type: 'analysiert', analysis: { components: fakeMealVisionAnalysis.components.map((component) => ({ ...component })) }, usage },
-  viele: { type: 'analysiert', analysis: { components: fakeMealVisionBrunch.components.map((component) => ({ ...component })) }, usage },
+  viele: { type: 'analysiert', analysis: { components: fakeMealVisionMany.components.map((component) => ({ ...component })) }, usage },
   leer: { type: 'analysiert', analysis: { components: [] }, usage },
   // Der Claude-Adapter bildet Refusal und Schemaverstoß gleich ab; nur beim Refusal kennt er die Tokens.
   refusal: { type: 'fehlgeschlagen', usage },

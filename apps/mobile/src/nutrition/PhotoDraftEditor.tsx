@@ -131,22 +131,20 @@ export function PhotoDraftEditor({
       </View>
       <Button variant="text" label={texts.draft.discard} block onPress={onDiscard} />
       {/* Summe und Hauptaktion stehen fest unter der Liste, auch auf kleinen Bildschirmen ohne Scrollen (#350). */}
-      {draft.components.length > 0 ? (
-        <ScreenFooter>
-          <View testID="fotoentwurf-summe" style={styles.total} accessible accessibilityLabel={texts.draft.totalLabel(kcal, macrosText(totals))}>
-            <View style={styles.totalLine}>
-              <Text variant="label" tone="inkMuted">
-                {texts.draft.total}
-              </Text>
-              <Text variant="numberM">{kcalText(kcal)}</Text>
-            </View>
-            <Text variant="caption" tone="inkMuted">
-              {macrosText(totals)}
+      <ScreenFooter>
+        <View testID="fotoentwurf-summe" style={styles.total} accessible accessibilityLabel={texts.draft.totalLabel(kcal, macrosText(totals))}>
+          <View style={styles.totalLine}>
+            <Text variant="label" tone="inkMuted">
+              {texts.draft.total}
             </Text>
+            <Text variant="numberM">{kcalText(kcal)}</Text>
           </View>
-          <Button label={texts.draft.confirm} block onPress={onConfirm} />
-        </ScreenFooter>
-      ) : null}
+          <Text variant="caption" tone="inkMuted">
+            {macrosText(totals)}
+          </Text>
+        </View>
+        {draft.components.length > 0 ? <Button label={texts.draft.confirm} block onPress={onConfirm} /> : null}
+      </ScreenFooter>
       <Sheet visible={opened !== null} onClose={() => setOpen(null)} height="full">
         {opened === null ? null : (
           <ComponentReview
