@@ -30,12 +30,12 @@ type PermissionHint = Exclude<NotificationPermission, 'granted'> | null;
 export function usePermissionHint(partner: Partner | null, received: ReceivedView): PermissionHint {
   const permission = useNotificationPermission();
   const [shown, setShown] = useState<PermissionHint>(null);
-  const pending = received.type === 'ready' && received.permissionHintPending;
+  const decide = received.type === 'ready' && received.permissionHintPending && permission !== null && partner !== null;
+  // Der Hinweis gilt ab der Entscheidung für diesen Besuch, auch wenn das gesetzte Flag `pending` gleich beendet.
+  if (decide && permission !== 'granted' && shown === null) setShown(permission);
   useEffect(() => {
-    if (!pending || permission === null || partner === null) return;
-    if (permission !== 'granted') setShown(permission);
-    partner.decidePermissionHint();
-  }, [pending, permission, partner]);
+    if (decide) partner?.decidePermissionHint();
+  }, [decide, partner]);
   return permission === 'granted' ? null : shown;
 }
 
