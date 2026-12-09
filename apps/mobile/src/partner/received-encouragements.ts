@@ -1,15 +1,19 @@
-import { and, eq, inArray, isNull, ne, or } from 'drizzle-orm';
+import { and, eq, inArray, isNull, or } from 'drizzle-orm';
 
 import { readingOf, type Clock, type ClockReading } from '@abnehm/clock';
 import { EntityId, Instant, type DisplayName } from '@abnehm/contracts/base';
+import { encouragementMessages } from '@abnehm/contracts/notification-texts';
 import { EncouragementKey, ThankEncouragements, thankEncouragementsKey } from '@abnehm/contracts/partner';
 
 import type { ReadContext, TransactionContext } from '../local-db';
 import { readDeviceState, writeDeviceState } from '../local-db/device-state';
-import { readOwnPerson } from '../local-db/person-header';
-import { coupling, couplingMember, encouragement } from '../local-db/schema';
+import { encouragement } from '../local-db/schema';
 import { sqliteOf } from '../local-db/sqlite';
 import type { LocalCommand, SyncWriter } from '../sync';
+
+import { activePartner, type ActivePartner } from './encouragement';
+import { encouragementEventTexts } from './texts';
+import type { WirEvent } from './wir-events';
 
 // Erhaltene Anfeuerungen in der App (Spezifikation 5, Abschnitte 2 bis 4; #126): die neueste unbedankte des lokalen
 // Tags für den Hinweis auf „Heute“ und die Anfeuern-Karte in „Wir“, „Danke“ als Fachbefehl `thankEncouragements`,
@@ -26,25 +30,9 @@ export type ReceivedEncouragement = Readonly<{
 
 export type ThankOutcome = Readonly<{ type: 'bedankt' }> | Readonly<{ type: 'nichts_offen' }>;
 
-type ActiveCoupling = Readonly<{ ownPersonId: EntityId; couplingId: EntityId; partnerDisplayName: DisplayName }>;
-
-/** Eigene Person, aktive Kopplung und Anzeigename des Partners; `null` solo oder ohne eigene Person. */
-function activeCoupling(tx: ReadContext): ActiveCoupling | null {
-  const own = readOwnPerson(tx);
-  if (own === undefined) return null;
-  const partner = sqliteOf(tx)
-    .select({ couplingId: couplingMember.couplingId, displayName: couplingMember.displayName })
-    .from(couplingMember)
-    .innerJoin(coupling, eq(coupling.id, couplingMember.couplingId))
-    .where(and(eq(coupling.status, 'aktiv'), ne(couplingMember.personId, own.id), isNull(couplingMember.deletedAt)))
-    .get();
-  if (partner === undefined) return null;
-  return { ownPersonId: EntityId.parse(own.id), couplingId: EntityId.parse(partner.couplingId), partnerDisplayName: partner.displayName };
-}
-
 /** Nicht gelöschte Anfeuerungen der aktiven Kopplung, die die eigene Person erhalten (`erhalten`) oder gesendet hat. */
-function encouragementsOf(tx: ReadContext, active: ActiveCoupling, direction: 'erhalten' | 'beide') {
-  const own = active.ownPersonId;
+function encouragementsOf(tx: ReadContext, active: ActivePartner, direction: 'erhalten' | 'beide') {
+  const own = active.personId;
   return sqliteOf(tx)
     .select({
       id: encouragement.id,
@@ -68,7 +56,7 @@ function encouragementsOf(tx: ReadContext, active: ActiveCoupling, direction: 'e
 }
 
 /** Unbedankte erhaltene Anfeuerungen und die neueste erhaltene des lokalen Tags der Ablesung `now`. */
-function receivedOn(tx: ReadContext, active: ActiveCoupling, now: ClockReading) {
+function receivedOn(tx: ReadContext, active: ActivePartner, now: ClockReading) {
   // Der lokale Tag ist der der empfangenden Person: Absendezeitpunkt in ihrer Zone (Spezifikation 5, Abschnitt 3).
   const today = encouragementsOf(tx, active, 'erhalten')
     .filter((row) => readingOf(row.sentAt, now.timeZone).localDate === now.localDate)
@@ -82,7 +70,7 @@ function receivedOn(tx: ReadContext, active: ActiveCoupling, now: ClockReading) 
  * `null`, ebenso ohne aktive Kopplung. Nach „Danke“ oder mit dem Wechsel des lokalen Tags verschwindet sie.
  */
 export function readReceivedToday(tx: ReadContext, now: ClockReading): ReceivedEncouragement | null {
-  const active = activeCoupling(tx);
+  const active = activePartner(tx);
   if (active === null) return null;
   const { newest, unthanked } = receivedOn(tx, active, now);
   const messageKey = EncouragementKey.safeParse(newest?.messageKey);
@@ -96,7 +84,7 @@ export function readReceivedToday(tx: ReadContext, now: ClockReading): ReceivedE
  * der kanonische Datensatz bringt ihn. Kein Push.
  */
 export function thankEncouragements(tx: TransactionContext, { writer, clock }: Readonly<{ writer: SyncWriter; clock: Clock }>): ThankOutcome {
-  const active = activeCoupling(tx);
+  const active = activePartner(tx);
   if (active === null) return { type: 'nichts_offen' };
   const now = clock.read();
   const { unthanked } = receivedOn(tx, active, now);
@@ -139,28 +127,48 @@ export const thankEncouragementsCommand: LocalCommand<ThankEncouragements> = {
 /**
  * Ein Anfeuern-Ereignis für „Neu bei euch“ (Spezifikation 5, Abschnitt 2): „Anna feuert dich an“ und „Du hast Anna
  * angefeuert“ je mit Botschaft, „Anna sagt Danke ❤️“ einmal je Danke-Befehl. Ein Danke-Befehl setzt für alle seine
- * Anfeuerungen denselben Zeitpunkt; daran erkennt die App ihn.
+ * Anfeuerungen denselben Zeitpunkt; daran erkennt die App ihn. Der Server nimmt diesen Zeitpunkt einmal je
+ * Push-Anfrage (`push` in `apps/backend/src/sync/sync.ts`). Zwei Danke-Befehle derselben Anfrage zählen deshalb als ein
+ * Ereignis; dafür müsste ein zweites Danke entstehen, bevor das erste gesendet ist, für eine erst danach erhaltene
+ * Anfeuerung.
  */
 export type EncouragementEvent =
   | Readonly<{ type: 'erhalten' | 'gesendet'; id: string; at: Instant; messageKey: EncouragementKey }>
   | Readonly<{ type: 'danke'; id: string; at: Instant }>;
 
-/** Die Anfeuern-Ereignisse der aktiven Kopplung samt Anzeigename des Partners; solo keine. */
-export function readEncouragementEvents(tx: ReadContext): Readonly<{ partnerDisplayName: DisplayName | null; events: readonly EncouragementEvent[] }> {
-  const active = activeCoupling(tx);
-  if (active === null) return { partnerDisplayName: null, events: [] };
+/** Die Anfeuern-Ereignisse der aktiven Kopplung samt Anzeigename des Partners; solo ohne Namen und Ereignisse. */
+export type EncouragementEvents = Readonly<{ partnerDisplayName: DisplayName | null; events: readonly EncouragementEvent[] }>;
+
+export const noEncouragementEvents: EncouragementEvents = { partnerDisplayName: null, events: [] };
+
+/** Liest die Anfeuern-Ereignisse der aktiven Kopplung. */
+export function readEncouragementEvents(tx: ReadContext): EncouragementEvents {
+  const active = activePartner(tx);
+  if (active === null) return noEncouragementEvents;
   const events: EncouragementEvent[] = [];
   const thanks = new Set<Instant>();
   for (const row of encouragementsOf(tx, active, 'beide')) {
     const messageKey = EncouragementKey.safeParse(row.messageKey);
     if (!messageKey.success) continue;
-    const sent = row.senderPersonId === active.ownPersonId;
+    const sent = row.senderPersonId === active.personId;
     events.push({ type: sent ? 'gesendet' : 'erhalten', id: row.id, at: row.sentAt, messageKey: messageKey.data });
     // Nur das Danke des Partners ist ein Ereignis, das eigene nicht.
     if (sent && row.thankedAt !== null) thanks.add(row.thankedAt);
   }
   for (const at of thanks) events.push({ type: 'danke', id: `danke:${at}`, at });
   return { partnerDisplayName: active.partnerDisplayName, events };
+}
+
+/** Die Anfeuern-Ereignisse als gemeinsame Ereignisse für „Neu bei euch“ (`wir-events.ts`), mit dem Namen des Partners. */
+export function encouragementWirEvents({ partnerDisplayName: name, events }: EncouragementEvents): WirEvent[] {
+  if (name === null) return [];
+  return events.map((event) => {
+    const text =
+      event.type === 'danke'
+        ? encouragementEventTexts.thanked(name)
+        : encouragementEventTexts[event.type === 'erhalten' ? 'received' : 'sent'](name, encouragementMessages[event.messageKey]);
+    return { id: `anfeuern:${event.id}`, occurredAt: event.at, icon: 'heart', text };
+  });
 }
 
 /** Schlüssel des Einmal-Flags im Gerätezustand der Kontodatenbank. */
@@ -173,7 +181,7 @@ const permissionHintKey = 'partner.anfeuern_mitteilungshinweis';
  */
 export function readPermissionHintPending(tx: ReadContext): boolean {
   if (readDeviceState(tx, permissionHintKey) !== undefined) return false;
-  const active = activeCoupling(tx);
+  const active = activePartner(tx);
   return active !== null && encouragementsOf(tx, active, 'erhalten').length > 0;
 }
 

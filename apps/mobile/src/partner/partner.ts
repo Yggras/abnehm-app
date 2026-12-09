@@ -16,15 +16,17 @@ import { readEncourageSheet, sendEncouragement, type EncourageOutcome, type Enco
 import type { PartnerPhotos } from './partner-photos';
 import { partnerCardOf, wirPartnerOf, type PartnerReading, type WirPartner } from './partner-view';
 import {
+  encouragementWirEvents,
   markPermissionHintDecided,
+  noEncouragementEvents,
   readEncouragementEvents,
   readPermissionHintPending,
   readReceivedToday,
   thankEncouragements,
+  type EncouragementEvents,
   type ReceivedEncouragement,
   type ThankOutcome,
 } from './received-encouragements';
-import { encouragementWirEvents } from './wir-events';
 import { changeSharing, readSharing, type Sharing, type SharingChange, type SharingOutcome } from './sharing';
 import { wirSharedOf, type WirShared } from './wir-shared';
 
@@ -170,7 +172,7 @@ function followedShared({ wirContributions, database, clock, refresh }: Pick<Par
     subscribe(listener) {
       let state: { value: WirContributionsSlot } | undefined;
       // Die Anfeuern-Ereignisse (#126) liest die Kontodatenbank; bis zur ersten Lesung gibt es keine.
-      let encouragements: ReturnType<typeof readEncouragementEvents> = { partnerDisplayName: null, events: [] };
+      let encouragements: EncouragementEvents = noEncouragementEvents;
       const emit = () => {
         if (state !== undefined) listener(wirSharedOf(state.value, encouragementWirEvents(encouragements), clock.read()));
       };

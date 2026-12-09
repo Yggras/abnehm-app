@@ -147,7 +147,9 @@ export const thankEncouragementsCommand: ServerCommand<ThankEncouragements> = {
     const ids = payload.encouragementIds;
     if (businessKey !== thankEncouragementsKey(ids)) throw new CommandRejection('invalid_payload');
     // Die Sperre ordnet gleichzeitige Danke derselben Person; `thanked_at` entsteht genau einmal, eine schon
-    // bedankte Anfeuerung bleibt unverändert. Kein `NotificationIntent`.
+    // bedankte Anfeuerung bleibt unverändert. Kein `NotificationIntent`. Alle Anfeuerungen eines Befehls erhalten
+    // dasselbe `at`; daran erkennt die App ein Danke-Ereignis (`readEncouragementEvents`). `at` gilt je Push-Anfrage,
+    // zwei Danke-Befehle derselben Anfrage teilen es also.
     const open = await tx
       .select({ id: encouragement.id, couplingId: encouragement.couplingId })
       .from(encouragement)
@@ -165,21 +167,25 @@ export const thankEncouragementsCommand: ServerCommand<ThankEncouragements> = {
   },
 };
 
-/** Aufbewahrung einer Anfeuerung ab ihrem `createdAt` auf dem Server (Spezifikation 5, Abschnitt 4; #36). */
+/**
+ * Aufbewahrung einer Anfeuerung ab ihrem `createdAt` (Spezifikation 5, Abschnitt 4; #36). Das ist der Zeitpunkt auf dem
+ * Gerät des Absenders (Abschnitt 10), gespeichert in `sent_at`, nicht der Eingang auf dem Server (`created_at`): Eine
+ * offline gesendete Anfeuerung verschwindet sonst später als 30 Tage nach dem Senden.
+ */
 export const encouragementRetentionMs = 30 * 24 * 60 * 60_000;
 
 /** Abstand der Läufe des Aufbewahrungsjobs: täglich (Spezifikation 5, Abschnitt 4). */
 const RETENTION_INTERVAL_MS = 24 * 60 * 60_000;
 
 /**
- * Täglicher Job (Spezifikation 5, Abschnitt 4): setzt jede Anfeuerung, deren `createdAt` älter als 30 Tage ist, auf
+ * Täglicher Job (Spezifikation 5, Abschnitt 4): setzt jede Anfeuerung, deren `createdAt` (`sent_at`) älter als 30 Tage ist, auf
  * Tombstone. Die Geräte beider Mitglieder entfernen sie beim nächsten Pull; die Tombstones bleiben nach den Regeln
  * von Spezifikation 0 erhalten. Je Anfeuerung eine Transaktion; idempotent, weil er nur nicht gelöschte Zeilen wählt.
  */
 export function encouragementRetentionJob({ database, clock }: { database: Database; clock: Clock }): Job {
   async function run() {
     const at = new Date(clock.read().instant);
-    const expired = (cutoff: Date) => and(isNull(encouragement.deletedAt), lt(encouragement.createdAt, cutoff));
+    const expired = (cutoff: Date) => and(isNull(encouragement.deletedAt), lt(encouragement.sentAt, cutoff));
     const cutoff = new Date(at.getTime() - encouragementRetentionMs);
     const due = await database.db.select({ id: encouragement.id }).from(encouragement).where(expired(cutoff)).orderBy(asc(encouragement.id));
     for (const { id } of due) {

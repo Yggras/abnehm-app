@@ -318,7 +318,7 @@ export const sharedEventTexts: Readonly<Record<`neu_bei_euch.${SharedEventType}`
  * Spezifikation, die Botschaft nach einem Mittelpunkt wie im Hinweis auf „Heute“.
  */
 export const encouragementEventTexts = {
-  received: (name: string, message: string) => `${name} feuert dich an · ${message}`,
+  received: (name: string, message: string) => `${partnerTexts.received(name)} · ${message}`,
   sent: (name: string, message: string) => `Du hast ${name} angefeuert · ${message}`,
   thanked: (name: string) => `${name} sagt Danke ❤️`,
 } as const;

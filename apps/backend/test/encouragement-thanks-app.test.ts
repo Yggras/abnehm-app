@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 
-import { EntityId } from '@abnehm/contracts/base';
+import { EntityId, Instant } from '@abnehm/contracts/base';
 
 import { changeLog, encouragement, notificationIntent } from '../src/db/schema/index.ts';
 import { authorizationCases } from './support/authorization.ts';
@@ -19,9 +19,12 @@ const DAY = 24 * 60 * 60_000;
 const rowOf = async (world: CoupledWorld, id: string) =>
   (await world.backend.database.db.select().from(encouragement).where(eq(encouragement.id, id)))[0]!;
 
-/** Philipp feuert Anna über den echten Befehl an; liefert die IDs. */
-async function sent(world: CoupledWorld, count: number): Promise<string[]> {
-  const operations = Array.from({ length: count }, () => sendOp());
+/**
+ * Philipp feuert Anna über den echten Befehl an; liefert die IDs. `createdAt` ist der Zeitpunkt auf Philipps Gerät,
+ * standardmäßig jetzt; ein früherer Wert bildet eine offline gesendete Anfeuerung nach, die erst jetzt ankommt.
+ */
+async function sent(world: CoupledWorld, count: number, createdAt = world.clock.read().instant): Promise<string[]> {
+  const operations = Array.from({ length: count }, () => sendOp({ createdAt: Instant.parse(createdAt) }));
   const results = await push(world.backend, world.philipp.device, operations);
   if (results.some((result) => result.type !== 'applied')) throw new Error(`Anfeuern fehlgeschlagen: ${JSON.stringify(results)}`);
   return operations.map((operation) => operation.payload.encouragementId);
@@ -163,6 +166,18 @@ describe('Aufbewahrung', () => {
         expect.objectContaining({ type: 'tombstone', entityId: EntityId.parse(old!) }),
       ]);
     }
+  });
+
+  it('misst die 30 Tage am createdAt des Absenders, nicht am Eingang: Offline gesendet und 5 Tage später angekommen', async () => {
+    const world = await coupledWorld();
+    const sentOffline = world.clock.read().instant;
+    world.clock.advanceBy(5 * DAY);
+    const [late] = await sent(world, 1, sentOffline);
+
+    world.clock.advanceBy(25 * DAY + 1);
+    await world.backend.jobs.runDue();
+
+    expect((await rowOf(world, late!)).deletedAt?.toISOString()).toBe(world.clock.read().instant);
   });
 
   it('ist idempotent: Ein weiterer Lauf ändert nichts mehr', async () => {

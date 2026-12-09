@@ -106,9 +106,9 @@ function Coupled({ partner, shared, photos, onEncourageLayout }: {
   onEncourageLayout: (top: number) => void;
 }) {
   const stand = partner.age === null ? null : standText(partner.age, partner.stale);
-  const module = usePartner();
-  const received = useReceivedEncouragement(module);
-  const permissionHint = usePermissionHint(module, received);
+  const partnerArea = usePartner();
+  const received = useReceivedEncouragement(partnerArea);
+  const permissionHint = usePermissionHint(partnerArea, received);
   return (
     <>
       <Responses shared={shared} partnerName={partner.displayName} />
@@ -119,7 +119,7 @@ function Coupled({ partner, shared, photos, onEncourageLayout }: {
           partnerName={partner.displayName}
           received={received.type === 'ready' ? received.received : null}
           permissionHint={permissionHint}
-          onThank={() => module?.thank()}
+          onThank={() => partnerArea?.thank()}
         />
       </View>
       <SharedSections shared={shared} />

@@ -40,10 +40,13 @@ export type EncourageOutcome = Readonly<{ type: 'gesendet' }> | Readonly<{ type:
 
 export type EncourageDependencies = Readonly<{ writer: SyncWriter; newId: () => EntityId; clock: Clock }>;
 
-type ActivePartner = Readonly<{ personId: EntityId; couplingId: EntityId; partnerPersonId: EntityId; partnerDisplayName: DisplayName }>;
+export type ActivePartner = Readonly<{ personId: EntityId; couplingId: EntityId; partnerPersonId: EntityId; partnerDisplayName: DisplayName }>;
 
-/** Eigene Person und Partner der aktiven Kopplung; `null` solo oder ohne eigene Person. */
-function activePartner(tx: ReadContext): ActivePartner | null {
+/**
+ * Eigene Person und Partner der aktiven Kopplung; `null` solo oder ohne eigene Person. Auch die erhaltenen
+ * Anfeuerungen lesen damit (`received-encouragements.ts`, #126).
+ */
+export function activePartner(tx: ReadContext): ActivePartner | null {
   const own = readOwnPerson(tx);
   if (own === undefined) return null;
   const db = sqliteOf(tx);
