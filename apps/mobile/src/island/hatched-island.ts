@@ -21,6 +21,7 @@ import { islandProgressOf } from './island-entities';
 import { readProjects, type IslandProject } from './community-project';
 import { readIslandEvents, type IslandEvents } from './island-events';
 import { readWardrobe, type Wardrobe } from './momo-wardrobe';
+import { readRoleSwap, type RoleSwap } from './role-swap';
 
 // Die geschlüpfte Insel aus den lokalen Daten (Spezifikation 4, Abschnitte 2.1, 6, 7 und 11; #184, #191):
 // Rollen, Felder mit Besitzer, Objekte auf den Feldern, das eigene Lager (#194), freigeschaltete Gebiete, Inselfortschritt samt
@@ -84,6 +85,8 @@ export type HatchedIsland = Readonly<{
   project: IslandProject;
   /** Die Wahrzeichen der fertigen Projekte auf ihren Bauplätzen (#208). */
   landmarks: readonly Landmark[];
+  /** Der offene Rollentausch samt vorgemerkter Befehle (#196). */
+  roleSwap: RoleSwap | null;
 }>;
 
 /**
@@ -179,6 +182,7 @@ export function readHatchedIsland(tx: ReadContext, { couplingId, personId, energ
       })),
     events: readIslandEvents(tx, { islandId, personId }),
     ...projects,
+    roleSwap: readRoleSwap(tx, { couplingId, personId }),
   };
 }
 

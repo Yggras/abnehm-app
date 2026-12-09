@@ -58,6 +58,7 @@ export function hatchedStage(): Extract<IslandStage, { type: 'geschluepft' }> {
         stage: 'gestartet',
       },
       landmarks: [],
+      roleSwap: null,
     },
   };
 }
