@@ -1,4 +1,4 @@
-import type { BausteinKey, LocalDate, Weekday } from '@abnehm/contracts/base';
+import { localDateAfter, weekdayOf, type BausteinKey, type LocalDate, type Weekday } from '@abnehm/contracts/base';
 import type { OnboardingStepKey } from '@abnehm/contracts/onboarding';
 import type { ActivityType } from '@abnehm/contracts/trackers';
 import type { RouteName, RouteTarget } from '@abnehm/contracts/routes';
@@ -38,6 +38,14 @@ export const weekdayNames: Readonly<Record<Weekday, string>> = {
 export const weekdayShortNames: Readonly<Record<Weekday, string>> = {
   montag: 'Mo', dienstag: 'Di', mittwoch: 'Mi', donnerstag: 'Do', freitag: 'Fr', samstag: 'Sa', sonntag: 'So',
 };
+
+/** „heute“, „gestern“ oder Wochentag und Datum, etwa „Mo, 12.10.“; klein, wie mitten im Satz. */
+export function dayText(localDate: LocalDate, today: LocalDate): string {
+  if (localDate === today) return 'heute';
+  if (localDateAfter(localDate, 1) === today) return 'gestern';
+  const [, month, day] = localDate.split('-');
+  return `${weekdayShortNames[weekdayOf(localDate)]}, ${day}.${month}.`;
+}
 
 /** Namen der Tagesziel-Bausteine, auf „Heute“ und in „‹Baustein› erfüllt · +1 Energie“. */
 export const bausteinNames: Readonly<Record<BausteinKey, string>> = {

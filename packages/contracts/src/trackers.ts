@@ -56,13 +56,24 @@ export const WaterMessageValues = z.strictObject({ ml: WaterMl });
 export type WaterMessageValues = z.infer<typeof WaterMessageValues>;
 
 /**
- * Ergebnis von `addWater` und damit auch von `water.quick_add`: Meldung samt typisierten Werten und
- * flüchtigem, nie synchronisiertem Undo-Token.
+ * Werte der Meldung nach dem Nachtragen an einem früheren Tag, etwa „+250 ml Wasser für gestern · Rückgängig“
+ * (#362): die Menge, der gebuchte Tag und der lokale Tag beim Buchen, an dem „gestern“ gemessen wird. Der
+ * gebuchte Tag liegt immer vor dem Tag beim Buchen.
  */
-export const WaterAddedOutcome = QuickCommandOutcome.extend({
-  messageKey: z.literal('wasser.hinzugefuegt'),
-  values: WaterMessageValues,
-});
+export const WaterBackfilledMessageValues = z
+  .strictObject({ ml: WaterMl, localDate: LocalDate, today: LocalDate })
+  .refine((values) => values.localDate < values.today, { message: 'Nachgetragen wird nur an einem früheren Tag', path: ['localDate'] });
+export type WaterBackfilledMessageValues = z.infer<typeof WaterBackfilledMessageValues>;
+
+/**
+ * Ergebnis von `addWater`: Meldung samt typisierten Werten und flüchtigem, nie synchronisiertem Undo-Token.
+ * Heute meldet es „+250 ml Wasser“ (`wasser.hinzugefuegt`, auch `water.quick_add`), an einem früheren Tag
+ * nennt die Meldung den Tag (`wasser.nachgetragen`; #362).
+ */
+export const WaterAddedOutcome = z.discriminatedUnion('messageKey', [
+  QuickCommandOutcome.extend({ messageKey: z.literal('wasser.hinzugefuegt'), values: WaterMessageValues }),
+  QuickCommandOutcome.extend({ messageKey: z.literal('wasser.nachgetragen'), values: WaterBackfilledMessageValues }),
+]);
 export type WaterAddedOutcome = z.infer<typeof WaterAddedOutcome>;
 
 /**

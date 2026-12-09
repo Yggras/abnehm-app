@@ -1,11 +1,11 @@
 import { BausteinKey, DisplayName, type MealKey } from '@abnehm/contracts/base';
 import { NutritionEntryAddedValues } from '@abnehm/contracts/nutrition';
 import { QuickCommandKey } from '@abnehm/contracts/today';
-import { ActivityTypeOverriddenValues, ImportedSportMessageValues, ImportedWeightMessageValues, SportMessageValues, WaterMessageValues, WeightMessageValues } from '@abnehm/contracts/trackers';
+import { ActivityTypeOverriddenValues, ImportedSportMessageValues, ImportedWeightMessageValues, SportMessageValues, WaterBackfilledMessageValues, WaterMessageValues, WeightMessageValues } from '@abnehm/contracts/trackers';
 import { z } from 'zod';
 
 import type { ToastLine } from '../design';
-import { activityNames, bausteinNames, germanList, quickCommandOwnerName, shellTexts, thousandthsWithOneDecimal } from './texts';
+import { activityNames, bausteinNames, dayText, germanList, quickCommandOwnerName, shellTexts, thousandthsWithOneDecimal } from './texts';
 
 // Texte des Meldungs-Hosts: Die sichtbare Zeile entsteht in der App aus `messageKey` und
 // typisierten Werten (Spezifikation 0, Abschnitt 2). Bereiche tragen ihre Meldungen hier ein,
@@ -89,6 +89,14 @@ export const messageTexts: Readonly<Record<string, MessageTextEntry>> = {
   'shell.nicht_geklappt': messageText(z.strictObject({}), () => ({ text: 'Das hat nicht geklappt. Versuch es bitte noch einmal.' })),
   /** Spezifikation 3: Wasser gebucht; „Rückgängig“ ergänzt der Meldungs-Host („+250 ml Wasser · Rückgängig“). */
   'wasser.hinzugefuegt': messageText(WaterMessageValues, ({ ml }) => ({ text: shellTexts.quickAddWater(ml) })),
+  /**
+   * Spezifikation 3: Wasser an einem früheren Tag nachgetragen; die Meldung nennt den Tag, damit niemand
+   * unbemerkt auf einen früheren Tag bucht („+250 ml Wasser für gestern · Rückgängig“, „+500 ml Wasser für Mo,
+   * 12.10.“; #362). Der Wortlaut folgt dem Vorschlag aus #362, nicht belegt.
+   */
+  'wasser.nachgetragen': messageText(WaterBackfilledMessageValues, ({ ml, localDate, today }) => ({
+    text: `${shellTexts.quickAddWater(ml)} für ${dayText(localDate, today)}`,
+  })),
   /** Spezifikation 3: Menge, Uhrzeit oder Tag eines Wassereintrags geändert („500 ml Wasser gespeichert · Rückgängig“; #172). */
   'wasser.geaendert': messageText(WaterMessageValues, ({ ml }) => ({ text: `${ml} ml Wasser gespeichert` })),
   /** Spezifikation 3: Wassereintrag ohne Bestätigungsdialog gelöscht („250 ml Wasser gelöscht · Rückgängig“; #172). */

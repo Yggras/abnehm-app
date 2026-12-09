@@ -2,7 +2,7 @@ import { instantAtWallClock, minutesOfDay, readingOf } from '@abnehm/clock';
 import { EntityId, Instant, LocalDate } from '@abnehm/contracts/base';
 import type { DailyGoalCause } from '@abnehm/contracts/daily-goals';
 import { isInFuture, isValidWaterAmount, waterAmountMl, waterOrigin } from '@abnehm/contracts/tracker-rules';
-import { WaterEntryUpsert, type WaterMessageValues } from '@abnehm/contracts/trackers';
+import { WaterEntryUpsert, type WaterBackfilledMessageValues, type WaterMessageValues } from '@abnehm/contracts/trackers';
 
 import type { ReadContext, TransactionContext } from '../local-db';
 import { requireOwnPerson } from '../local-db/person-header';
@@ -31,24 +31,31 @@ export type WaterUndo =
   | Readonly<{ type: 'water_deleted'; deleted: DeletedWater }>;
 
 /** Ergebnis eines Wasserbefehls in der Transaktion: Meldung, Werte und Undo. */
-export type WaterChanged<K extends string> = Readonly<{ messageKey: K; values: WaterMessageValues; undo: WaterUndo }>;
-export type WaterAdded = WaterChanged<'wasser.hinzugefuegt'>;
+export type WaterChanged<K extends string, V = WaterMessageValues> = Readonly<{ messageKey: K; values: V; undo: WaterUndo }>;
+/** Gebucht: heute „+250 ml Wasser“, an einem früheren Tag mit dem Tag, etwa „+250 ml Wasser für gestern“ (#362). */
+export type WaterAdded = WaterChanged<'wasser.hinzugefuegt'> | WaterChanged<'wasser.nachgetragen', WaterBackfilledMessageValues>;
 
 type Dependencies = Pick<TrackerDependencies, 'clock' | 'writer' | 'persistence' | 'newId'>;
 
 /**
  * Bucht Wasser jetzt oder an einem früheren Tag zur Uhrzeit von jetzt; an einem Tag der Zeitumstellung
  * gilt dieselbe Ortszeit (`instantAtWallClock`). Lokaler Tag, Zone und Offset gehören zum gebuchten
- * Zeitpunkt in der Zone der Uhr. Wirft `InvalidTrackerInputError` vor dem ersten Schreibzugriff außerhalb
- * von 1–3000 ml und für einen Tag nach heute.
+ * Zeitpunkt in der Zone der Uhr. An einem früheren Tag nennt die Meldung den Tag, gemessen an heute (#362).
+ * Wirft `InvalidTrackerInputError` vor dem ersten Schreibzugriff außerhalb von 1–3000 ml und für einen Tag
+ * nach heute.
  */
 export function addWaterEntry(tx: TransactionContext, dependencies: Dependencies, { ml, localDate }: WaterBooking): WaterAdded {
   const now = dependencies.clock.read();
-  if (localDate !== undefined && localDate > now.localDate) throw new InvalidTrackerInputError(`Tag ${localDate} liegt in der Zukunft`);
-  const loggedAt = localDate === undefined || localDate === now.localDate ? now.instant : instantAtWallClock(localDate, minutesOfDay(now), now.timeZone);
+  const today = LocalDate.parse(now.localDate);
+  if (localDate !== undefined && localDate > today) throw new InvalidTrackerInputError(`Tag ${localDate} liegt in der Zukunft`);
+  const earlierDay = localDate !== undefined && localDate < today ? localDate : undefined;
+  const loggedAt = earlierDay === undefined ? now.instant : instantAtWallClock(earlierDay, minutesOfDay(now), now.timeZone);
   const entryId = dependencies.newId();
   writeWater(tx, dependencies, entryId, undefined, { ml, loggedAt }, 'eingabe');
-  return { messageKey: 'wasser.hinzugefuegt', values: { ml }, undo: { type: 'water_added', entryId } };
+  const undo = { type: 'water_added', entryId } as const;
+  return earlierDay === undefined
+    ? { messageKey: 'wasser.hinzugefuegt', values: { ml }, undo }
+    : { messageKey: 'wasser.nachgetragen', values: { ml, localDate: earlierDay, today }, undo };
 }
 
 /**

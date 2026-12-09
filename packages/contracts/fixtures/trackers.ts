@@ -16,6 +16,7 @@ import {
   SportRecordedOutcome,
   SportUpdatedOutcome,
   WaterAddedOutcome,
+  WaterBackfilledMessageValues,
   WaterDeletedOutcome,
   WaterEntryRecord,
   WaterEntryUpsert,
@@ -102,9 +103,28 @@ export const trackerFixtures = {
     valid: { '+250 ml': { ml: 250 }, 'Flasche': { ml: 500 } },
     invalid: { 'ohne Menge': {}, 'mit Tagessumme': { ml: 250, countedMl: 1500 } },
   }),
-  WaterAddedOutcome: fixtures(WaterAddedOutcome, {
-    valid: { '+250 ml Wasser': { messageKey: 'wasser.hinzugefuegt', values: { ml: 250 }, undoToken: 'undo-7f3a' } },
+  WaterBackfilledMessageValues: fixtures(WaterBackfilledMessageValues, {
+    valid: {
+      'gestern': { ml: 250, localDate: '2026-10-13', today },
+      'vor einer Woche': { ml: 500, localDate: '2026-10-07', today },
+    },
     invalid: {
+      'heute': { ml: 250, localDate: today, today },
+      'morgen': { ml: 250, localDate: '2026-10-15', today },
+      'ohne Tag beim Buchen': { ml: 250, localDate: '2026-10-13' },
+      'fertiger Tagestext': { ml: 250, localDate: '2026-10-13', today, day: 'gestern' },
+      'über 3000 ml': { ml: 3001, localDate: '2026-10-13', today },
+    },
+  }),
+  WaterAddedOutcome: fixtures(WaterAddedOutcome, {
+    valid: {
+      '+250 ml Wasser': { messageKey: 'wasser.hinzugefuegt', values: { ml: 250 }, undoToken: 'undo-7f3a' },
+      '+250 ml Wasser für gestern': { messageKey: 'wasser.nachgetragen', values: { ml: 250, localDate: '2026-10-13', today }, undoToken: 'undo-7f3a' },
+    },
+    invalid: {
+      'heute nachgetragen': { messageKey: 'wasser.nachgetragen', values: { ml: 250, localDate: today, today }, undoToken: 'undo-7f3a' },
+      'nachgetragen ohne Tag': { messageKey: 'wasser.nachgetragen', values: { ml: 250 }, undoToken: 'undo-7f3a' },
+      'heute mit Tag': { messageKey: 'wasser.hinzugefuegt', values: { ml: 250, localDate: '2026-10-13', today }, undoToken: 'undo-7f3a' },
       'ohne Rückgängig': { messageKey: 'wasser.hinzugefuegt', values: { ml: 250 } },
       'fremde Meldung': { messageKey: 'shell.nicht_geklappt', values: { ml: 250 }, undoToken: 'undo-7f3a' },
       'fertiger Text': { messageKey: 'wasser.hinzugefuegt', values: { ml: 250, text: '+250 ml Wasser' }, undoToken: 'undo-7f3a' },

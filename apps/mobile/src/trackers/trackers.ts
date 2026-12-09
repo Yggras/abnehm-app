@@ -227,7 +227,7 @@ export function createTrackers(dependencies: TrackerDependencies): Trackers {
     undoToken: tokens.issue(database, (tx) => undoSport(tx, dependencies, undo)),
   });
   /** Ergebnis eines Wasserbefehls nach seiner Transaktion: Meldung und Werte samt Undo-Token. */
-  const waterOutcome = <K extends string>({ messageKey, values, undo }: WaterChanged<K>) => ({
+  const waterOutcome = <K extends string, V>({ messageKey, values, undo }: WaterChanged<K, V>) => ({
     messageKey,
     values,
     undoToken: tokens.issue(database, (tx) => undoWater(tx, dependencies, undo)),
@@ -236,7 +236,11 @@ export function createTrackers(dependencies: TrackerDependencies): Trackers {
   const importedUndoToken = (undo: ImportedUndo) => tokens.issue(database, (tx) => undoImported(tx, dependencies, undo));
 
   return {
-    addWater: (input) => waterOutcome(database.transaction((tx) => addWaterEntry(tx, dependencies, input))),
+    addWater(input) {
+      const added = database.transaction((tx) => addWaterEntry(tx, dependencies, input));
+      // Je Meldung einzeln, damit Schlüssel und Werte im Ergebnis zusammen typisiert bleiben.
+      return added.messageKey === 'wasser.hinzugefuegt' ? waterOutcome(added) : waterOutcome(added);
+    },
     updateWater: (entryId, input) => waterOutcome(database.transaction((tx) => updateWaterEntry(tx, dependencies, entryId, input))),
     deleteWater: (entryId) => waterOutcome(database.transaction((tx) => deleteWaterEntry(tx, dependencies, entryId))),
     recordWeight: (input) => weightOutcome(database.transaction((tx) => recordWeightEntry(tx, dependencies, dependencies.newId(), input))),
