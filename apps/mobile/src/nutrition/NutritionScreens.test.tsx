@@ -214,7 +214,9 @@ describe('Hinzufügen und Mengenprüfung', () => {
     expect(within(sheet).getByText('Max Rubner-Institut (2025): Bundeslebensmittelschlüssel (BLS), Version 4.0')).toBeOnTheScreen();
     // `solo` hat heute 60 g Hafer Flocken zum Frühstück.
     expect(within(sheet).getByLabelText('Menge')).toHaveDisplayValue('60');
-    expect(within(sheet).getByRole('radio', { name: 'g' })).toBeChecked();
+    // Nur g bekannt: Das Feld nennt die Einheit, ein einzelner Chip böte keine Wahl (#350).
+    expect(within(sheet).getByText('g')).toBeOnTheScreen();
+    expect(within(sheet).queryByTestId('einheiten')).not.toBeOnTheScreen();
     expect(within(sheet).getByText('209 kcal')).toBeOnTheScreen();
     expect(within(sheet).getByText('Eiweiß 7,9 g · Kohlenhydrate 32 g · Fett 4,0 g')).toBeOnTheScreen();
 
@@ -390,7 +392,7 @@ describe('Eigene Lebensmittel und Portionsumrechnungen (#157)', () => {
     expect(screen.getByLabelText('Lebensmittel suchen')).toHaveDisplayValue('Zimtschnecke ');
   });
 
-  it('zeigt Stück und Portion nur bei bekannter Umrechnung', async () => {
+  it('zeigt Stück und Portion nur bei bekannter Umrechnung, Einheiten-Chips erst ab zwei Einheiten (#350)', async () => {
     await openCapture();
 
     await search('Bircher');
@@ -400,9 +402,16 @@ describe('Eigene Lebensmittel und Portionsumrechnungen (#157)', () => {
     expect(within(sheet()).getByRole('button', { name: 'Stück eintragen' })).toBeOnTheScreen();
     await user.press(within(sheet()).getByRole('button', { name: 'Schließen' }));
 
+    // Der korrigierte Apfel aus `solo` kennt „1 mittelgroßer“: Stück bietet die Wahl wie Portion.
+    await search('Apfel roh');
+    await user.press(screen.getAllByRole('button', { name: /^Apfel roh, 58 kcal je 100 g/ })[0]!);
+    expect(within(sheet()).getAllByRole('radio').map((chip) => chip.props.accessibilityLabel)).toEqual(['g', '1 mittelgroßer']);
+    await user.press(within(sheet()).getByRole('button', { name: 'Schließen' }));
+
     await search('Haferflocken');
     await user.press(screen.getByRole('button', { name: 'Hafer Flocken, 348 kcal je 100 g, BLS' }));
-    expect(within(sheet()).getAllByRole('radio').map((chip) => chip.props.accessibilityLabel)).toEqual(['g']);
+    expect(within(sheet()).queryByTestId('einheiten')).not.toBeOnTheScreen();
+    expect(within(sheet()).queryAllByRole('radio')).toEqual([]);
     expect(within(sheet()).getByRole('button', { name: 'Stück oder Portion eintragen' })).toBeOnTheScreen();
   });
 
@@ -759,7 +768,8 @@ describe('Tagesnavigation, Bearbeiten und Löschen (#156)', () => {
     expect(within(sheet()).getByRole('header', { name: 'Hafer Flocken' })).toBeOnTheScreen();
     expect(within(sheet()).getByText('Frühstück · Heute')).toBeOnTheScreen();
     expect(within(sheet()).getByLabelText('Menge')).toHaveDisplayValue('60');
-    expect(within(within(sheet()).getByTestId('einheiten')).getByRole('radio', { name: 'g' })).toBeChecked();
+    // Nur g bekannt: keine Einheiten-Chips (#350).
+    expect(within(sheet()).queryByTestId('einheiten')).not.toBeOnTheScreen();
     expect(within(within(sheet()).getByTestId('mahlzeiten')).getAllByRole('radio').map((chip) => chip.props.accessibilityLabel)).toEqual([
       'Frühstück', 'Mittagessen', 'Abendessen', 'Snacks',
     ]);
@@ -808,6 +818,24 @@ describe('Tagesnavigation, Bearbeiten und Löschen (#156)', () => {
 
     await user.press(screen.getByRole('button', { name: 'Rückgängig' }));
     expect(await within(meal('fruehstueck')).findByLabelText(oats)).toBeOnTheScreen();
+  });
+
+  it('bietet beim Bearbeiten die Einheiten-Chips, wenn der Eintrag Portion oder Stück kennt (#350)', async () => {
+    const { entries } = await openLog();
+    await user.press(screen.getByRole('button', { name: 'Abendessen hinzufügen' }));
+    await user.press(await screen.findByRole('button', { name: 'Bircher-Müsli, selbst gemacht, 1 Portion, 375 kcal' }));
+    await user.press(within(sheet()).getByRole('button', { name: 'Hinzufügen' }));
+    await user.press(await screen.findByRole('button', { name: 'Abendessen: Bircher-Müsli, selbst gemacht, 1 Portion, 375 kcal' }));
+
+    const units = within(within(sheet()).getByTestId('einheiten')).getAllByRole('radio');
+    expect(units.map((chip) => chip.props.accessibilityLabel)).toEqual(['g', '1 Glas']);
+    expect(within(sheet()).getByRole('radio', { name: '1 Glas' })).toBeChecked();
+    await user.press(within(sheet()).getByRole('radio', { name: 'g' }));
+    await user.clear(within(sheet()).getByLabelText('Menge'));
+    await user.type(within(sheet()).getByLabelText('Menge'), '200');
+    await user.press(within(sheet()).getByRole('button', { name: 'Speichern' }));
+
+    expect(entries().find((entry) => entry.meal === 'abendessen')).toMatchObject({ displayUnit: 'g', displayAmountMilli: 200_000, totalMilliKcal: 300_000 });
   });
 
   it('zeigt bei einer ungültigen Menge den Lösungsweg und speichert nichts', async () => {

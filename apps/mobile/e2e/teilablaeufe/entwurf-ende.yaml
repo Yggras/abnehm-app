@@ -1,0 +1,12 @@
+# Teilablauf: scrollt den Fotoentwurf bis ans Ende, sodass „Verwerfen“ über dem festen Fußbereich steht (#350).
+# Der Fußbereich mit Summe und „Mahlzeit hinzufügen“ liegt über dem unteren Rand der Liste. Liegt der Rahmen von
+# „Verwerfen“ schon im Bildschirm, aber noch hinter dem Fußbereich, hält Maestro ihn für sichtbar, und ein Tipp
+# trifft den Fußbereich (iPhone-SE-Simulator, 09.12.2026). Deshalb nach `scrollUntilVisible` bis zum Ende
+# weiterscrollen; am Ende der Liste bewegt ein weiterer `scroll` nichts mehr.
+appId: ${APP_ID}
+---
+- scrollUntilVisible:
+    element: "Verwerfen"
+    direction: DOWN
+- scroll
+- scroll

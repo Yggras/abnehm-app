@@ -7,7 +7,7 @@ import type { MealVisionAnalyzer, MealVisionImage, MealVisionOutcome } from '../
 // kopiert diesen Ordner nicht, und das produktive Backend baut seinen Analyzer nur aus dem Claude-Adapter.
 
 /** Was der Fake auf die nächste Analyse antwortet. */
-export const FakeMealVisionBehavior = z.enum(['erfolg', 'leer', 'refusal', 'schemaverstoss', 'zeitueberschreitung']);
+export const FakeMealVisionBehavior = z.enum(['erfolg', 'viele', 'leer', 'refusal', 'schemaverstoss', 'zeitueberschreitung']);
 export type FakeMealVisionBehavior = z.infer<typeof FakeMealVisionBehavior>;
 
 /** Body der Route `POST /dev/fotoanalyse` des Development-Backends. */
@@ -22,10 +22,22 @@ export const fakeMealVisionAnalysis = {
   ],
 } as const;
 
+/**
+ * Schätzung von `viele`: ein Brunch mit 15 Bestandteilen, für Gerätelauf und Kritik eines langen Fotoentwurfs auf
+ * kleinen Bildschirmen (#350). Die Werte sind Platzhalter des Fakes, keine Nährwertangaben.
+ */
+export const fakeMealVisionMany = {
+  components: [
+    'Brötchen', 'Butter', 'Gouda', 'Kochschinken', 'Rührei', 'Tomate', 'Gurke', 'Naturjoghurt',
+    'Erdbeeren', 'Honig', 'Orangensaft', 'Croissant', 'Frischkäse', 'Lachs', 'Kaffee mit Milch',
+  ].map((name) => ({ name, amount: 50, unit: 'g' as const, kcal: 100, proteinG: 4, carbsG: 10, fatG: 5 })),
+} as const;
+
 const usage = { inputTokens: 1_250, outputTokens: 420 } as const;
 
 const outcomes: Readonly<Record<FakeMealVisionBehavior, MealVisionOutcome>> = {
   erfolg: { type: 'analysiert', analysis: { components: fakeMealVisionAnalysis.components.map((component) => ({ ...component })) }, usage },
+  viele: { type: 'analysiert', analysis: { components: fakeMealVisionMany.components.map((component) => ({ ...component })) }, usage },
   leer: { type: 'analysiert', analysis: { components: [] }, usage },
   // Der Claude-Adapter bildet Refusal und Schemaverstoß gleich ab; nur beim Refusal kennt er die Tokens.
   refusal: { type: 'fehlgeschlagen', usage },
