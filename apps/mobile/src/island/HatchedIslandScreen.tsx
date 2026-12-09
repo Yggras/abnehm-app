@@ -4,7 +4,7 @@ import type { RouteTarget } from '@abnehm/contracts/routes';
 import { indexCatalog } from '@abnehm/game-rules/catalog';
 import { gameCatalog } from '@abnehm/game-rules/content';
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { BackHandler, StyleSheet, View } from 'react-native';
 
 import { Button, Sheet, space, Text } from '../design';
@@ -26,6 +26,8 @@ import { objectOptions, type StorageItem } from './object-options';
 import { ObjectSheet } from './ObjectSheet';
 import { ProjectSheet } from './ProjectSheet';
 import type { DressOutcome, Wardrobe, WardrobeItem } from './momo-wardrobe';
+import type { RoleSwapOutcome } from './role-swap';
+import { RoleSwapSection } from './RoleSwapSection';
 import type { IslandSceneInput, SceneHit } from './scene-model';
 import { StorageSheet } from './StorageSheet';
 import { buildTexts, momoSheetTexts, objectTexts } from './texts';
@@ -80,6 +82,8 @@ export type HatchedIslandScreenProps = Readonly<{
   claimEventReward(stateId: EntityId): ClaimOutcome;
   /** Legt Momo ein Accessoire an oder ab (`GameService.dress`, #206). */
   dress(slot: MomoSlot, accessoryKey: string | null): DressOutcome;
+  /** Befehle des Rollentauschs im Momo-Sheet (`GameService.proposeRoleSwap` usw., #196). */
+  roleSwap: RoleSwapCommands;
   onOpen(view: Exclude<IslandEntry, SheetView>): void;
   /**
    * Einstieg zu den gemeinsamen Challenges im Momo-Sheet (#210, Nutzerentscheidung vom 19.11.2026):
@@ -94,6 +98,14 @@ export type HatchedIslandScreenProps = Readonly<{
   requestedView?: TargetOf<'momo'>['view'];
   onViewHandled?(): void;
   bottomInset: number;
+}>;
+
+/** Befehle des Rollentauschs; `nicht_moeglich`, wenn der lokale Stand sie nicht zulässt. */
+export type RoleSwapCommands = Readonly<{
+  propose(): RoleSwapOutcome;
+  accept(actionId: EntityId): RoleSwapOutcome;
+  decline(actionId: EntityId): RoleSwapOutcome;
+  withdraw(actionId: EntityId): RoleSwapOutcome;
 }>;
 
 type SheetContent =
@@ -111,8 +123,12 @@ type Placing =
   | Readonly<{ type: 'bauen'; option: BlueprintOption }>
   | Readonly<{ type: 'umstellen'; objectId: EntityId; name: string; from: 'insel' | 'lager' }>;
 
-/** Routen-Ansichten und Einstiege der Leiste, die dieser Bildschirm selbst als Sheet öffnet. */
+/**
+ * Routen-Ansichten und Einstiege der Leiste, die dieser Bildschirm selbst als Sheet öffnet. Nach dem Schlüpfen
+ * führt `rollenwahl` zum Rollentausch im Momo-Sheet (#196), etwa von der Karte auf „Wir“.
+ */
 const sheetForView = {
+  rollenwahl: { type: 'momo' },
   bauen: { type: 'bauen', field: null },
   lager: { type: 'lager' },
   projekt: { type: 'projekt' },
@@ -129,7 +145,7 @@ function placingTitleOf(placing: Placing): string {
   return placing.from === 'insel' ? objectTexts.moving(placing.name) : objectTexts.placing(placing.name);
 }
 
-export function HatchedIslandScreen({ island, takeGrowthIntro, takeTransformation, build, upgrade, place, contribute, markEventsSeen, claimEventReward, dress, onOpen, challengeEntry = null, requestedView, onViewHandled, bottomInset }: HatchedIslandScreenProps) {
+export function HatchedIslandScreen({ island, takeGrowthIntro, takeTransformation, build, upgrade, place, contribute, markEventsSeen, claimEventReward, dress, roleSwap, onOpen, challengeEntry = null, requestedView, onViewHandled, bottomInset }: HatchedIslandScreenProps) {
   const [sheet, setSheet] = useState<SheetContent | null>(null);
   const [placing, setPlacing] = useState<Placing | null>(null);
   const [appearing, setAppearing] = useState<string | null>(null);
@@ -311,6 +327,19 @@ export function HatchedIslandScreen({ island, takeGrowthIntro, takeTransformatio
             partnerName={island.partnerDisplayName}
             onDress={(item) => void dress(item.slot, item.worn ? null : item.key)}
             onGrowth={() => setSheet({ type: 'wachstum' })}
+            roleSwap={
+              <RoleSwapSection
+                ownRole={island.ownRole}
+                partnerName={island.partnerDisplayName}
+                swap={island.roleSwap}
+                actions={{
+                  propose: () => void (roleSwap.propose() === 'vorgemerkt' || notDone()),
+                  accept: (actionId) => void (roleSwap.accept(actionId) === 'vorgemerkt' || notDone()),
+                  decline: (actionId) => void (roleSwap.decline(actionId) === 'vorgemerkt' || notDone()),
+                  withdraw: (actionId) => void (roleSwap.withdraw(actionId) === 'vorgemerkt' || notDone()),
+                }}
+              />
+            }
             challenge={
               challengeEntry === null
                 ? null
@@ -362,8 +391,8 @@ export function HatchedIslandScreen({ island, takeGrowthIntro, takeTransformatio
 }
 
 /**
- * Momo-Sheet: Form und Level, der gemeinsame Schrank (#206), die Erklärung zum erneuten Öffnen und der Einstieg
- * zu den gemeinsamen Challenges (#210). Die Figur oben zeigt sofort, was Momo trägt.
+ * Momo-Sheet: Form und Level, der gemeinsame Schrank (#206), der Rollentausch (#196), die Erklärung zum erneuten
+ * Öffnen und der Einstieg zu den gemeinsamen Challenges (#210). Die Figur oben zeigt sofort, was Momo trägt.
  */
 function MomoSheet({
   appearance,
@@ -372,6 +401,7 @@ function MomoSheet({
   partnerName,
   onDress,
   onGrowth,
+  roleSwap,
   challenge,
 }: {
   appearance: MomoAppearance;
@@ -380,6 +410,8 @@ function MomoSheet({
   partnerName: string;
   onDress(item: WardrobeItem): void;
   onGrowth(): void;
+  /** Der Rollentausch (#196) unter dem Schrank. */
+  roleSwap: ReactNode;
   challenge: Readonly<{ label: string; open(): void }> | null;
 }) {
   return (
@@ -394,6 +426,7 @@ function MomoSheet({
         </View>
       </View>
       <WardrobeSection wardrobe={wardrobe} partnerName={partnerName} onDress={onDress} />
+      {roleSwap}
       {challenge === null ? null : <Button block variant="secondary" label={challenge.label} onPress={challenge.open} />}
       <Button block variant="secondary" label={momoSheetTexts.growth} onPress={onGrowth} />
     </View>

@@ -89,6 +89,8 @@ export type LaichkugelWorld = Readonly<{
   hatch(options?: Readonly<{ progress?: boolean }>): void;
   /** Ein vom Server bestätigter offener Vorschlag. */
   proposeOnServer(by: 'philipp' | 'anna', proposerRole: IslandRole): EntityId;
+  /** Ein vom Server bestätigter offener Rollentausch auf der geschlüpften Insel (#196). */
+  roleSwapOnServer(by: 'philipp' | 'anna'): EntityId;
   /**
    * Ein vom Server bestätigter Challenge-Vorschlag, wie der Pull ihn ablegt (#210): heute um 12:00 Uhr UTC
    * vorgeschlagen, Verfall 48 Stunden später. Setzt `couple()` voraus.
@@ -221,6 +223,16 @@ export async function createLaichkugelWorld(
         sqliteOf(tx)
           .insert(sharedAction)
           .values({ id, couplingId, kind: 'rollenwahl', requesterPersonId: by === 'philipp' ? philipp : anna, payload: { proposerRole }, status: 'offen', ...synced })
+          .run(),
+      );
+      return id;
+    },
+    roleSwapOnServer(by) {
+      const id = newId();
+      database.transaction((tx) =>
+        sqliteOf(tx)
+          .insert(sharedAction)
+          .values({ id, couplingId, kind: 'rollentausch', requesterPersonId: by === 'philipp' ? philipp : anna, payload: {}, status: 'offen', ...synced })
           .run(),
       );
       return id;

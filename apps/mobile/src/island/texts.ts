@@ -81,6 +81,27 @@ export const momoSheetTexts = {
 };
 
 /**
+ * Texte des Rollentauschs im Momo-Sheet (#196). „Rollen tauschen“, „Vorschlag gesendet“, „Zurückziehen“ und
+ * „‹Name› möchte die Rollen tauschen“ stehen im Ticket bzw. in Spezifikation 4, Abschnitte 7 und 12; dass
+ * Gebautes stehen bleibt, sagt Abschnitt 7. Die übrigen Sätze sind Designwerte dieses Tickets (nicht belegt).
+ */
+export const roleSwapTexts = {
+  title: 'Rollen',
+  split: laichkugelTexts.split,
+  keeps: 'Was ihr gebaut habt, bleibt stehen.',
+  propose: 'Rollen tauschen',
+  sent: 'Vorschlag gesendet',
+  decidesInWir: (partner: string) => `${partner} entscheidet in „Wir“.`,
+  withdraw: 'Zurückziehen',
+  proposedBy: (partner: string) => `${partner} möchte die Rollen tauschen`,
+  afterwards: (role: IslandRole) => `Danach hast du ${laichkugelTexts.role[role]}. Was ihr gebaut habt, bleibt stehen.`,
+  accept: 'Annehmen',
+  decline: 'Ablehnen',
+  accepted: 'Angenommen',
+  acceptedHint: 'Ihr tauscht, sobald deine Antwort gesichert ist.',
+};
+
+/**
  * Texte von Bau-Sheet und Bau-Modus (#192). „Noch ‹n› Energie“ steht in Spezifikation 4, Abschnitt 7; die
  * übrigen Sätze sind Designwerte dieses Tickets (nicht belegt).
  */

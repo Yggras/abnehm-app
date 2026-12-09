@@ -15,7 +15,8 @@ import { challengeTexts, islandTexts } from './texts';
  * den lokalen Daten (#184). Die Leiste öffnet ihre Ansichten über die Route `momo` mit `view`, denselben
  * Weg wie Aktionen auf „Wir“; die Ansichten selbst liefern spätere Tickets. „Bauen“ öffnet das Bau-Sheet
  * direkt, auch über die Route mit `view: 'bauen'` (#192), ebenso „Lager“ das Lager-Sheet (#194) und
- * „Ereignisse“ das Sheet „Ereignisse“ (#202).
+ * „Ereignisse“ das Sheet „Ereignisse“ (#202). Nach dem Schlüpfen öffnet `view: 'rollenwahl'` das Momo-Sheet mit
+ * dem Rollentausch (#196).
  */
 export function MomoTab({ target }: RouteScreenProps<'momo'>) {
   const game = useGameService();
@@ -50,6 +51,7 @@ export function MomoTab({ target }: RouteScreenProps<'momo'>) {
       markEventsSeen={game.markEventsSeen}
       claimEventReward={game.claimEventReward}
       dress={game.dress}
+      roleSwap={{ propose: game.proposeRoleSwap, accept: game.acceptRoleSwap, decline: game.declineRoleSwap, withdraw: game.withdrawRoleSwap }}
       onOpen={(view) => openTarget({ type: 'momo', view })}
       challengeEntry={challengeEntryOf(challenge)}
       requestedView={target.view}

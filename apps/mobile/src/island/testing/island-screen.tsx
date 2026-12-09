@@ -7,7 +7,7 @@ import { createGestureController } from 'react-native-gesture-handler/jest-utils
 import type { Clock } from '@abnehm/clock';
 
 import { color } from '../../design';
-import { routeScreen } from '../../navigation';
+import { routeScreen, type TargetOf } from '../../navigation';
 import { MessageHostProvider, MessageSlot } from '../../shell/MessageHost';
 import { appGameService } from '../app-game-service';
 import { MomoTab } from '../MomoTab';
@@ -29,12 +29,13 @@ export const fieldOnScreen = (x: number, y: number) => ({ x: (x - y) * 32 + 184,
 
 /**
  * Öffnet den Tab „Momo“ mit geschlüpfter Insel; Philipp hat `energy` Energie und „So wächst Momo“ schon
- * gesehen. `arrange` legt vor dem Öffnen weitere Daten an, etwa Objekte. Räumt über `cleanups` auf.
+ * gesehen. `arrange` legt vor dem Öffnen weitere Daten an, etwa Objekte; `view` öffnet die Route mit dieser
+ * Ansicht, wie eine Aktion auf „Wir“. Räumt über `cleanups` auf.
  */
 export async function openIslandScreen(
   clock: Clock,
   cleanups: (() => void)[],
-  { energy, arrange }: Readonly<{ energy: number; arrange?: (world: LaichkugelWorld) => void }>,
+  { energy, arrange, view }: Readonly<{ energy: number; arrange?: (world: LaichkugelWorld) => void; view?: TargetOf<'momo'>['view'] }>,
 ): Promise<LaichkugelWorld> {
   const world = await createLaichkugelWorld(clock);
   cleanups.push(() => world.close());
@@ -52,7 +53,7 @@ export async function openIslandScreen(
       </MessageHostProvider>
     </IslandHost>
   );
-  await renderRouter({ _layout: Layout, index: () => null, momo: routeScreen('momo', MomoTab) }, { initialUrl: '/momo' });
+  await renderRouter({ _layout: Layout, index: () => null, momo: routeScreen('momo', MomoTab) }, { initialUrl: view === undefined ? '/momo' : `/momo?view=${view}` });
   await fireEvent(screen.getByTestId('insel'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, ...testScreen } } });
   return world;
 }
