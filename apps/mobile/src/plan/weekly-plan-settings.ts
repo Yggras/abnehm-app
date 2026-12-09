@@ -1,14 +1,14 @@
 import type { Clock } from '@abnehm/clock';
 import { EntityId, LocalDate, localDateAfter, Weekday } from '@abnehm/contracts/base';
 import { sportSessionThreshold } from '@abnehm/contracts/goal-calculator';
-import type { WeeklyPlanDays } from '@abnehm/contracts/plan';
+import { sportDayCountOf, type WeeklyPlanDays } from '@abnehm/contracts/plan';
 
 import type { LocalDatabase, ReadContext } from '../local-db';
 import { readOwnPerson } from '../local-db/person-header';
 import type { Refresh, Source } from '../shell/followed-source';
 import { observeWithRefresh } from '../shell/observed-reading';
 import { readGoalVersionOn, readWeeklyPlanOn } from './plan-repository';
-import { freeWeeklyPlan, type WeeklyPlanDayError, type WeeklyPlanInput } from './weekly-plan';
+import { freeWeeklyPlan, sameWeeklyPlanDay, type WeeklyPlanInput } from './weekly-plan';
 
 // Lesemodell der Einstellungsseite „Wochenplan“ (Spezifikation 1, Abschnitte 3, 4 und 10; #149): der heute
 // gültige Wochenplan, eine bevorstehende Fassung „ab morgen“ samt den Wochentagen, die sie ändert, und der
@@ -29,7 +29,7 @@ export function readWeeklyPlansAround(tx: ReadContext, personId: EntityId, today
   const changedWeekdays =
     next === undefined || next.validFrom <= today
       ? []
-      : Weekday.options.filter((weekday) => current === undefined || !sameBausteine(current.days[weekday], next.days[weekday]));
+      : Weekday.options.filter((weekday) => current === undefined || !sameWeeklyPlanDay(current.days[weekday], next.days[weekday]));
   return {
     current: current === undefined ? null : { validFrom: current.validFrom, days: current.days },
     upcoming: next !== undefined && changedWeekdays.length > 0 ? { validFrom: next.validFrom, days: next.days, changedWeekdays } : null,
@@ -39,21 +39,19 @@ export function readWeeklyPlansAround(tx: ReadContext, personId: EntityId, today
 
 /** Prüfung eines bearbeiteten Wochenplans, wie „Wochenplan ändern“ ihn ab morgen anlegen würde; schreibt nichts. */
 export type WeeklyPlanCheck = Readonly<{
-  /** Wochentage, deren drei Plätze nicht drei verschiedene Bausteine tragen. */
-  errors: readonly WeeklyPlanDayError[];
   /** Wochentage mit Baustein Sporteinheit. */
   sportDayCount: number;
   /** Schwelle der Sporteinheit in Minuten; ohne Sporttag `null`. */
   minimumSessionMinutes: number | null;
+  /** Jeder Wochentag trägt drei verschiedene Bausteine. */
   valid: boolean;
 }>;
 
 export type WeeklyPlanSettings = Readonly<{
-  today: LocalDate;
   /** Der heute gültige Wochenplan; `null`, falls der erste erst ab morgen gilt. */
   current: WeeklyPlanDays | null;
   /** Die Fassung ab morgen, sofern sie Wochentage ändert. */
-  upcoming: Readonly<{ validFrom: LocalDate; changedWeekdays: readonly Weekday[] }> | null;
+  upcoming: Readonly<{ changedWeekdays: readonly Weekday[] }> | null;
   /** Der ab morgen gültige Wochenplan als Ausgangsentwurf für „Wochenplan ändern“. */
   draft: WeeklyPlanDays;
   /** Sportwochenziel der ab morgen gültigen Zielversion in Minuten. */
@@ -87,9 +85,8 @@ export function weeklyPlanSettingsSource(
     return {
       type: 'ready',
       settings: {
-        today,
         current: plans.current?.days ?? null,
-        upcoming: plans.upcoming === null ? null : { validFrom: plans.upcoming.validFrom, changedWeekdays: plans.upcoming.changedWeekdays },
+        upcoming: plans.upcoming === null ? null : { changedWeekdays: plans.upcoming.changedWeekdays },
         draft: plans.next,
         weeklySportTargetMinutes,
         check: (days) => checkOf(days, weeklySportTargetMinutes),
@@ -100,16 +97,10 @@ export function weeklyPlanSettingsSource(
 }
 
 function checkOf(days: WeeklyPlanInput, weeklySportTargetMinutes: number): WeeklyPlanCheck {
-  const week = freeWeeklyPlan(days);
-  const sportDayCount = Weekday.options.filter((weekday) => days[weekday].includes('sporteinheit')).length;
+  const sportDayCount = sportDayCountOf(days);
   return {
-    errors: week.type === 'ungueltig' ? week.errors : [],
     sportDayCount,
     minimumSessionMinutes: sportSessionThreshold(weeklySportTargetMinutes, sportDayCount),
-    valid: week.type === 'gueltig',
+    valid: freeWeeklyPlan(days).type === 'gueltig',
   };
-}
-
-function sameBausteine(a: readonly string[], b: readonly string[]): boolean {
-  return a.length === b.length && a.every((baustein, index) => baustein === b[index]);
 }

@@ -5,7 +5,7 @@ import { BausteinKey, Weekday } from '@abnehm/contracts/base';
 
 import { Button, ListGroup, ListRow, Notice, Sheet, Skeleton, size, space, Text } from '../design';
 import type { RouteScreenProps } from '../navigation';
-import { useAppPlan, useWeeklyPlanSettings, type WeeklyPlanInput, type WeeklyPlanSettings } from '../plan';
+import { sameWeeklyPlan, sameWeeklyPlanDay, useAppPlan, useWeeklyPlanSettings, type WeeklyPlanInput, type WeeklyPlanSettings } from '../plan';
 import { SectionTitle } from '../settings/SectionTitle';
 import { useMessageHost } from '../shell/MessageHost';
 import { ScreenFrame } from '../shell/ScreenFrame';
@@ -48,7 +48,7 @@ function Editor({ settings }: { settings: WeeklyPlanSettings }) {
   const [edited, setEdited] = useState<WeeklyPlanInput | null>(null);
   const [picking, setPicking] = useState<Place | null>(null);
   const days = edited ?? settings.draft;
-  const changed = edited !== null && !samePlan(edited, settings.draft);
+  const changed = edited !== null && !sameWeeklyPlan(edited, settings.draft);
   const check = settings.check(days);
 
   /** Legt die Fassung ab morgen an; liefert, ob das gelang. */
@@ -95,7 +95,7 @@ function Editor({ settings }: { settings: WeeklyPlanSettings }) {
                 />
               ))}
             </ListGroup>
-            {before === undefined || sameBausteine(before, days[weekday]) ? null : (
+            {before === undefined || sameWeeklyPlanDay(before, days[weekday]) ? null : (
               <Text variant="caption" tone="inkMuted" style={styles.previously}>
                 {texts.previously(before)}
               </Text>
@@ -110,10 +110,18 @@ function Editor({ settings }: { settings: WeeklyPlanSettings }) {
       </View>
 
       <Sheet visible={picking !== null} onClose={() => setPicking(null)}>
-        {picking === null ? null : <Choices settings={settings} days={days} place={picking} onChoose={(baustein) => assign(picking, baustein)} />}
+        {picking === null ? null : (
+          <Choices
+            settings={settings}
+            days={days}
+            threshold={check.minimumSessionMinutes}
+            place={picking}
+            onChoose={(baustein) => assign(picking, baustein)}
+          />
+        )}
       </Sheet>
 
-      <LeaveGuard changed={changed} valid={check.valid} onSave={save} text={texts.leave.text} />
+      <LeaveGuard changed={changed} valid={check.valid} onSave={save} text={texts.leaveText} />
     </>
   );
 }
@@ -123,10 +131,22 @@ function Editor({ settings }: { settings: WeeklyPlanSettings }) {
  * anderen Platz, ist er gesperrt und sagt, wo er liegt. Ändert eine Wahl die Schwelle der Sporteinheit, steht
  * die neue Schwelle darunter, bevor die Person wählt.
  */
-function Choices({ settings, days, place, onChoose }: { settings: WeeklyPlanSettings; days: WeeklyPlanInput; place: Place; onChoose: (baustein: BausteinKey) => void }) {
+function Choices({
+  settings,
+  days,
+  threshold,
+  place,
+  onChoose,
+}: {
+  settings: WeeklyPlanSettings;
+  days: WeeklyPlanInput;
+  /** Die Schwelle der Sporteinheit mit dem Plan, wie er gerade steht. */
+  threshold: number | null;
+  place: Place;
+  onChoose: (baustein: BausteinKey) => void;
+}) {
   const bausteine = days[place.weekday];
   const current = bausteine[place.index];
-  const threshold = settings.check(days).minimumSessionMinutes;
   return (
     <View style={styles.sheet}>
       <Text variant="title" accessibilityRole="header">
@@ -159,14 +179,6 @@ function withBaustein(days: WeeklyPlanInput, { weekday, index }: Place, baustein
   const next = [...days[weekday]] as [BausteinKey, BausteinKey, BausteinKey];
   next[index] = baustein;
   return { ...days, [weekday]: next };
-}
-
-function sameBausteine(a: readonly BausteinKey[], b: readonly BausteinKey[]): boolean {
-  return a.length === b.length && a.every((baustein, index) => baustein === b[index]);
-}
-
-function samePlan(a: WeeklyPlanInput, b: WeeklyPlanInput): boolean {
-  return Weekday.options.every((weekday) => sameBausteine(a[weekday], b[weekday]));
 }
 
 const styles = StyleSheet.create({

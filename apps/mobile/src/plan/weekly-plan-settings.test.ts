@@ -67,7 +67,7 @@ describe('Zustände', () => {
   test('mit Plan: der heute gültige Wochenplan, der Ausgangsentwurf ab morgen und keine bevorstehende Fassung', async () => {
     await open();
 
-    expect(latest()).toMatchObject({ today: '2026-10-14', current: standard, draft: standard, upcoming: null, weeklySportTargetMinutes: 150 });
+    expect(latest()).toMatchObject({ current: standard, draft: standard, upcoming: null, weeklySportTargetMinutes: 150 });
   });
 });
 
@@ -84,7 +84,7 @@ describe('Live-Schwelle der Sporteinheit', () => {
     await open();
     const sportDays = Weekday.options.slice(0, count);
 
-    expect(latest().check(withSportOn(sportDays))).toEqual({ errors: [], sportDayCount: count, minimumSessionMinutes: minutes, valid: true });
+    expect(latest().check(withSportOn(sportDays))).toEqual({ sportDayCount: count, minimumSessionMinutes: minutes, valid: true });
   });
 
   test('rechnet mit dem Sportwochenziel, das ab morgen gilt', async () => {
@@ -95,11 +95,10 @@ describe('Live-Schwelle der Sporteinheit', () => {
     expect(latest().check(standard).minimumSessionMinutes).toBe(67);
   });
 
-  test('ein Tag mit doppeltem Baustein ist ungültig und nennt den Wochentag', async () => {
+  test('ein Tag mit doppeltem Baustein ist ungültig', async () => {
     await open();
 
     expect(latest().check({ ...standard, freitag: ['gewogen', 'wasserziel', 'gewogen'] })).toEqual({
-      errors: [{ weekday: 'freitag', error: 'bausteine_not_distinct' }],
       sportDayCount: 3,
       minimumSessionMinutes: 50,
       valid: false,
@@ -114,7 +113,7 @@ describe('Speichern ab morgen', () => {
     await open();
     world.plan.changeWeeklyPlan(twoWeighDays);
 
-    expect(latest()).toMatchObject({ current: standard, draft: twoWeighDays, upcoming: { validFrom: '2026-10-15', changedWeekdays: ['freitag'] } });
+    expect(latest()).toMatchObject({ current: standard, draft: twoWeighDays, upcoming: { changedWeekdays: ['freitag'] } });
   });
 
   test('ein erneutes Ändern am selben Tag ersetzt die bevorstehende Fassung; zurück zum heutigen Plan gibt es keine mehr', async () => {
@@ -135,6 +134,6 @@ describe('Speichern ab morgen', () => {
     clock.advanceBy(24 * 60 * 60 * 1_000);
     for (const refresh of refreshes) refresh();
 
-    expect(latest()).toMatchObject({ today: '2026-10-15', current: twoWeighDays, draft: twoWeighDays, upcoming: null });
+    expect(latest()).toMatchObject({ current: twoWeighDays, draft: twoWeighDays, upcoming: null });
   });
 });

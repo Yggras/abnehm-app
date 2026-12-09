@@ -26,6 +26,8 @@ export { planReaderOf } from './plan-reader';
 export type { DailyGoalEvaluator, PlanToday } from './today-contributions';
 export {
   preselectedWeekChoice,
+  sameWeeklyPlan,
+  sameWeeklyPlanDay,
   standardWeeklyPlan,
   type WeekChoice,
   type WeekChoiceError,

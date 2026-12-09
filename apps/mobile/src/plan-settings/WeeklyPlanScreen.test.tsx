@@ -63,7 +63,7 @@ describe('Anzeige', () => {
     expect(slot('Mittwoch', 3, 'Im Kalorienbudget')).toBeOnTheScreen();
 
     expect(screen.getByText('Eine Sporteinheit zählt ab 50 Minuten: dein Sportziel von 150 Minuten pro Woche, verteilt auf 3 Sporttage.')).toBeOnTheScreen();
-    expect(screen.queryByText(/^Ab morgen ändern sich/)).toBeNull();
+    expect(screen.queryByText(/^Ab morgen ände/)).toBeNull();
     expect(save()).toBeDisabled();
   });
 
@@ -166,7 +166,7 @@ describe('Speichern ab morgen', () => {
     });
     expect(world.outbox().filter((operation) => operation.type === 'createWeeklyPlanVersion')).toHaveLength(2);
     expect(screen.getByText('Wochenplan gespeichert · gilt ab morgen')).toBeOnTheScreen();
-    expect(screen.getByText('Ab morgen ändern sich Freitag. Deine Tagesziele für heute bleiben.')).toBeOnTheScreen();
+    expect(screen.getByText('Ab morgen ändert sich Freitag. Deine Tagesziele für heute bleiben.')).toBeOnTheScreen();
     expect(save()).toBeDisabled();
     // Heute gilt weiter der bisherige Plan.
     expect(world.plan.settings().weeklyPlan.current?.days.freitag).toEqual(['ernaehrung_erfasst', 'wasserziel', 'im_kalorienbudget']);
@@ -200,7 +200,7 @@ describe('Speichern ab morgen', () => {
       world.tick();
     });
 
-    expect(screen.queryByText(/^Ab morgen ändern sich/)).toBeNull();
+    expect(screen.queryByText(/^Ab morgen ände/)).toBeNull();
     expect(slot('Freitag', 3, 'Gewogen')).toBeOnTheScreen();
     expect(screen.queryByText(/^bisher:/)).toBeNull();
   });

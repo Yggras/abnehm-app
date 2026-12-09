@@ -330,6 +330,15 @@ export type DailyGoalDayInput = Readonly<{
 }>;
 
 /**
+ * Zahl der Sporttage eines Wochenplans: Wochentage mit Baustein Sporteinheit (Spezifikation 1, Abschnitt 4).
+ * Sie teilt das Sportwochenziel zur Schwelle der Sporteinheit (`sportSessionThreshold`); Snapshot und die
+ * Live-Anzeige der Einstellungsseite „Wochenplan“ zählen beide hiermit.
+ */
+export function sportDayCountOf(days: Readonly<Record<Weekday, readonly BausteinKey[]>>): number {
+  return Weekday.options.filter((weekday) => days[weekday].includes('sporteinheit')).length;
+}
+
+/**
  * Die drei Snapshots eines Tags nach Platz (Spezifikation 1, Abschnitt 5): Bausteine aus dem Wochentag
  * der gültigen Wochenplanversion, Schwellen aus der gültigen Zielversion, die Schwelle der Sporteinheit
  * aus dem Sportwochenziel und den Sporttagen dieser Wochenplanversion. Kalorien stehen im Snapshot in
@@ -345,7 +354,7 @@ export function dailyGoalSnapshotsOf({
   goal,
   days,
 }: DailyGoalDayInput): [DailyGoalSnapshot, DailyGoalSnapshot, DailyGoalSnapshot] {
-  const sportDayCount = Weekday.options.filter((weekday) => days[weekday].includes('sporteinheit')).length;
+  const sportDayCount = sportDayCountOf(days);
   const snapshotOf = (baustein: BausteinKey, index: number): DailyGoalSnapshot => {
     const base = { personId, localDate, slot: index + 1, timeZone, dayEndsAt };
     switch (baustein) {

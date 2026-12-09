@@ -200,7 +200,7 @@ export const weeklyPlanSettingsTexts = {
   intro: 'Momo hat an jedem Wochentag drei Tagesziele. Belege sie so, wie es zu deiner Woche passt. Änderungen gelten ab morgen.',
   /** Eine Fassung ab morgen ist gespeichert; die heutigen Tagesziele bleiben (Abschnitt 4). */
   upcoming: (weekdays: readonly Weekday[]) =>
-    `Ab morgen ändern sich ${germanList(weekdays.map((weekday) => weekdayNames[weekday]))}. Deine Tagesziele für heute bleiben.`,
+    `Ab morgen ${weekdays.length === 1 ? 'ändert' : 'ändern'} sich ${germanList(weekdays.map((weekday) => weekdayNames[weekday]))}. Deine Tagesziele für heute bleiben.`,
   /** Schwelle der Sporteinheit = Sportwochenziel ÷ Sporttage, aufgerundet (Abschnitt 3). */
   minimumSession: (minutes: number, weeklyMinutes: number, sportDays: number) =>
     `Eine Sporteinheit zählt ab ${minutes} Minuten: dein Sportziel von ${weeklyMinutes} Minuten pro Woche, verteilt auf ${sportDays} ${sportDays === 1 ? 'Sporttag' : 'Sporttage'}.`,
@@ -220,7 +220,8 @@ export const weeklyPlanSettingsTexts = {
   choiceLabel: (baustein: BausteinKey, detail: string | null) => (detail === null ? bausteinNames[baustein] : `${bausteinNames[baustein]}, ${detail}`),
   save: goalTexts.save,
   discard: 'Änderungen verwerfen',
-  leave: { ...goalTexts.leave, text: 'Du hast deinen Wochenplan geändert, aber noch nicht übernommen.' },
+  /** Satz der Rückfrage beim Verlassen; Titel und Aktionen teilt sie mit der Seite „Ziele“. */
+  leaveText: 'Du hast deinen Wochenplan geändert, aber noch nicht übernommen.',
 } as const;
 
 /** Zugänglicher Name einer Wertzeile: „Titel: Wert, Unterzeile“. */
