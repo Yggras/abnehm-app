@@ -124,8 +124,8 @@ function PermissionHintNotice({ permission, partnerName }: { permission: Exclude
   const notifications = useNotifications();
   const action =
     permission === 'undetermined'
-      ? { label: partnerTexts.allowNotifications, onPress: () => openTarget({ type: 'notifications.permission' }) }
-      : { label: partnerTexts.allowInSystemSettings, onPress: () => void notifications.openSettings() };
+      ? { label: partnerTexts.allowNotifications, onPress: () => openTarget({ type: 'notifications.permission' }), below: true }
+      : { label: partnerTexts.allowInSystemSettings, onPress: () => void notifications.openSettings(), below: true };
   return (
     <View testID="wir-mitteilungshinweis">
       <Notice tone="hint" icon="bell" text={partnerTexts.permissionHint(partnerName)} action={action} />

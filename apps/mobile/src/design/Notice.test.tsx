@@ -31,6 +31,23 @@ test('bietet höchstens eine Aktion an', async () => {
   expect(onPress).toHaveBeenCalledTimes(1);
 });
 
+test('eine lange Aktion steht unter dem Satz und bleibt bedienbar', async () => {
+  const onPress = jest.fn();
+  await render(
+    <Notice
+      tone="hint"
+      icon="bell"
+      text="Erlaube Mitteilungen, damit dich Anfeuerungen von Anna auch bei geschlossener App erreichen."
+      action={{ label: 'In den Systemeinstellungen erlauben', onPress, below: true }}
+    />,
+  );
+
+  await userEvent.press(screen.getByRole('button', { name: 'In den Systemeinstellungen erlauben' }));
+
+  expect(onPress).toHaveBeenCalledTimes(1);
+  expect(screen.getByText(/Erlaube Mitteilungen/)).toBeOnTheScreen();
+});
+
 test('„problem“ verlangt seinen Anlass: Technik oder ungültige Eingabe', () => {
   // @ts-expect-error – ohne Anlass ist `problem` kein gültiger Hinweis (nie für Ziele oder Gewicht).
   const withoutCause: NoticeProps = { tone: 'problem', text: 'Kein Anlass' };
