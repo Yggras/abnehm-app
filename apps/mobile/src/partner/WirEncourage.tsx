@@ -59,13 +59,14 @@ export function EncourageCard({ partnerName, received, permissionHint, onThank }
         <Text variant="headline" accessibilityRole="header">
           {partnerTexts.encourage}
         </Text>
-        <Text>{partnerTexts.encourageBody(partnerName)}</Text>
-        <Button label={partnerTexts.encourage} onPress={() => openTarget(partnerActions.encourage.target)} />
+        {/* Die erhaltene Anfeuerung steht vor dem eigenen Anfeuern: Der Hinweis auf „Heute“ führt zu ihr (Impeccable-Kritik, #126). */}
         {received !== null ? (
           <ReceivedRow partnerName={partnerName} received={received} onThank={thank} />
         ) : thanked ? (
           <ThankedRow partnerName={partnerName} motion={motion} />
         ) : null}
+        <Text>{partnerTexts.encourageBody(partnerName)}</Text>
+        <Button label={partnerTexts.encourage} onPress={() => openTarget(partnerActions.encourage.target)} />
         {permissionHint === null ? null : <PermissionHintNotice permission={permissionHint} partnerName={partnerName} />}
       </View>
     </Card>
