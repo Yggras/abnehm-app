@@ -1,7 +1,7 @@
 import type { Stage } from '@abnehm/game-rules/catalog';
 
 import { opacity, size } from '../design';
-import { ball, box, dome, dot, pennant, post, pyramidRoof, rect, shadeRect, shadow, wallPatch, type ArtPrimitive, type Motif } from './art-shapes';
+import { ball, box, dome, dot, openings, pennant, post, pyramidRoof, rect, shadeRect, shadow, wallPatch, type ArtPrimitive, type Motif } from './art-shapes';
 
 // Grafiken der Level-Baupläne der Rolle Bauen, Level 2–20 (#214; Katalog: `packages/game-rules/content/levels-bauen.ts`).
 // Kleine Bauwerke aus Holz und Stein im Stil des Design-Systems › Insel: flächig, Licht von links oben, mittig auf dem
@@ -9,9 +9,6 @@ import { ball, box, dome, dot, pennant, post, pyramidRoof, rect, shadeRect, shad
 // Motive und Maße sind Designwerte aus #214, nicht belegt.
 
 const tile = size.islandTile;
-
-/** Deckkraft von Öffnungen: dunkle Schuppentür und Ofenloch, helle Glastür des Gewächshauses. */
-const openings = { door: 0.3, ovenMouth: 0.6, glassDoor: 0.7 } as const;
 
 /** Gartenzaun: Latten entlang der Felddiagonale; Stufe 2 länger mit zweitem Riegel, Stufe 3 mit Rankblüten. */
 function gartenzaun(stage: Stage): ArtPrimitive[] {
@@ -300,7 +297,7 @@ function backofen(stage: Stage): ArtPrimitive[] {
   drawing.push(
     { type: 'flaeche', points: dome(0, base, 13, 15), tone: 'islandEarth' },
     { type: 'flaeche', points: [...dome(0, base, 13, 15, 0.5, 1), { x: 0, y: base }], tone: 'ink', opacity: opacity.shadeRight },
-    { type: 'flaeche', points: dome(-5, base, 4.5, 7), tone: 'ink', opacity: openings.ovenMouth },
+    { type: 'flaeche', points: dome(-5, base, 4.5, 7), tone: 'ink', opacity: openings.deep },
   );
   if (stage >= 2) drawing.push(...box({ x: 16, y: 5 }, 5, 4, 'islandEarth', 'islandWood'), ...box({ x: 16, y: 1 }, 4, 3, 'islandEarth', 'islandWood'));
   if (stage >= 3) drawing.push(dot(8, -32, 3, 'surfaceCard'), dot(11, -36, 2.5, 'surfaceCard'));

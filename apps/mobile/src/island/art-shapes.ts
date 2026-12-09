@@ -23,6 +23,12 @@ export type ArtPrimitive =
 /** Motiv eines Bauplans: Zeichnung je Stufe und, falls es abends leuchtet, wo (Stufe 1, vor dem Skalieren). */
 export type Motif = Readonly<{ draw: (stage: Stage) => ArtPrimitive[]; light: ArtPoint | null }>;
 
+/**
+ * Deckkraft von Öffnungen in `ink` bzw. hellem Glas: Schuppentür (`door`), tiefe Öffnungen wie Ofenloch und Flugloch
+ * (`deep`), Glastür des Gewächshauses (`glassDoor`). Designwerte aus #214, nicht belegt.
+ */
+export const openings = { door: 0.3, deep: 0.6, glassDoor: 0.7 } as const;
+
 /** Schlagschatten nach rechts unten um die Feldmitte; auch Momo steht darauf (`IslandArt.tsx`). */
 export function shadow(width: number): ArtPrimitive {
   return { type: 'oval', x: -width / 2 + 4, y: -2, width, height: width / 2.4, tone: 'ink', opacity: opacity.castShadow };
@@ -83,6 +89,38 @@ export function ball(x: number, y: number, r: number, tone: ArtTone): ArtPrimiti
   return [
     { type: 'kreis', x, y, r, tone },
     { type: 'halbkreis', x, y, r, tone: 'ink', opacity: opacity.shadeRight },
+  ];
+}
+
+/** Eine Fläche und dieselbe Fläche in `ink` mit `opacity-shade-right` darüber: die Schattenseite. */
+export function shadedFace(points: readonly ArtPoint[], tone: ArtTone): ArtPrimitive[] {
+  return [
+    { type: 'flaeche', points, tone },
+    { type: 'flaeche', points, tone: 'ink', opacity: opacity.shadeRight },
+  ];
+}
+
+/** Liegendes Blatt als Oval um (x, y), standardmäßig im Laub der Jahreszeit. */
+export function leaf(x: number, y: number, width: number, height: number, tone: ArtTone = 'laub'): ArtPrimitive {
+  return { type: 'oval', x: x - width / 2, y: y - height / 2, width, height, tone };
+}
+
+/** Baumstamm mit Fuß in der Feldmitte, `h` hoch und `w` breit, rechte Hälfte im Schatten. */
+export function trunk(h: number, w: number, tone: ArtTone = 'islandEarth'): ArtPrimitive[] {
+  return [rect(-w / 2, -h, w, h, tone), shadeRect(0, -h, w / 2, h)];
+}
+
+/** Flaches Beet als Raute mit halber Breite `a` um die Feldmitte, mit sichtbarer Vorderkante (2 dp). */
+export function bed(a: number, tone: ArtTone): ArtPrimitive[] {
+  const b = a / 2;
+  const edge = 2;
+  const left = [{ x: -a, y: 0 }, { x: 0, y: b }, { x: 0, y: b + edge }, { x: -a, y: edge }];
+  const right = [{ x: 0, y: b }, { x: a, y: 0 }, { x: a, y: edge }, { x: 0, y: b + edge }];
+  return [
+    { type: 'flaeche', points: [{ x: 0, y: -b }, { x: a, y: 0 }, { x: 0, y: b }, { x: -a, y: 0 }], tone },
+    { type: 'flaeche', points: left, tone },
+    { type: 'flaeche', points: left, tone: 'ink', opacity: opacity.shadeLeft },
+    ...shadedFace(right, tone),
   ];
 }
 

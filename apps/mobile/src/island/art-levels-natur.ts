@@ -1,7 +1,7 @@
 import type { Stage } from '@abnehm/game-rules/catalog';
 
 import { opacity, size } from '../design';
-import { ball, box, dome, dot, post, pyramidRoof, rect, shadeRect, shadow, wallPatch, type ArtPoint, type ArtPrimitive, type ArtTone, type Motif } from './art-shapes';
+import { ball, bed, box, dome, dot, leaf, openings, post, pyramidRoof, rect, shadedFace, shadeRect, shadow, trunk, wallPatch, type ArtPoint, type ArtPrimitive, type ArtTone, type Motif } from './art-shapes';
 
 // Grafiken der Level-Baupläne der Rolle Natur, Level 2–20 (#217; Katalog: `packages/game-rules/content/levels-natur.ts`).
 // Beete, Sträucher und Bäume im Stil des Design-Systems › Insel: flächig, Licht von links oben, mittig auf dem Feld und
@@ -14,30 +14,10 @@ const tile = size.islandTile;
 /** Immergrünes Grün: bleibt in jeder Jahreszeit gleich. */
 const evergreen = 'islandFoliage' satisfies ArtTone;
 
-/** Deckkraft des Fluglochs im Bienenkorb, wie das Ofenloch des Backofens (#214). */
-const hiveEntrance = 0.6;
+/** Ab wie viel dp nach rechts ein Blatt oder Wedel auf der Schattenseite liegt (Licht von links oben). */
+const rightward = 3;
 
 // --- Bausteine ---------------------------------------------------------------------------------------
-
-/** Flaches Beet als Raute mit halber Breite `a` um die Feldmitte, mit sichtbarer Vorderkante. */
-function bed(a: number, tone: ArtTone): ArtPrimitive[] {
-  const b = a / 2;
-  const edge = 2;
-  const left = [{ x: -a, y: 0 }, { x: 0, y: b }, { x: 0, y: b + edge }, { x: -a, y: edge }];
-  const right = [{ x: 0, y: b }, { x: a, y: 0 }, { x: a, y: edge }, { x: 0, y: b + edge }];
-  return [
-    { type: 'flaeche', points: [{ x: 0, y: -b }, { x: a, y: 0 }, { x: 0, y: b }, { x: -a, y: 0 }], tone },
-    { type: 'flaeche', points: left, tone },
-    { type: 'flaeche', points: left, tone: 'ink', opacity: opacity.shadeLeft },
-    { type: 'flaeche', points: right, tone },
-    { type: 'flaeche', points: right, tone: 'ink', opacity: opacity.shadeRight },
-  ];
-}
-
-/** Liegendes Blatt als Oval um (x, y). */
-function leaf(x: number, y: number, width: number, height: number, tone: ArtTone = 'laub'): ArtPrimitive {
-  return { type: 'oval', x: x - width / 2, y: y - height / 2, width, height, tone };
-}
 
 /** Schmales Blatt von `from` nach `to`, `w` breit an der dicksten Stelle (40 % der Länge). */
 function blade(from: ArtPoint, to: ArtPoint, w: number): ArtPoint[] {
@@ -51,14 +31,7 @@ function blade(from: ArtPoint, to: ArtPoint, w: number): ArtPoint[] {
 /** Ein Blatt aus `blade`; nach rechts weisende liegen zusätzlich im Schatten. */
 function shadedBlade(from: ArtPoint, to: ArtPoint, w: number, tone: ArtTone): ArtPrimitive[] {
   const points = blade(from, to, w);
-  const drawing: ArtPrimitive[] = [{ type: 'flaeche', points, tone }];
-  if (to.x - from.x > 3) drawing.push({ type: 'flaeche', points, tone: 'ink', opacity: opacity.shadeRight });
-  return drawing;
-}
-
-/** Baumstamm mit Fuß in der Feldmitte, `h` hoch und `w` breit, rechte Hälfte im Schatten. */
-function trunk(h: number, w: number, tone: ArtTone = 'islandEarth'): ArtPrimitive[] {
-  return [rect(-w / 2, -h, w, h, tone), shadeRect(0, -h, w / 2, h)];
+  return to.x - from.x > rightward ? shadedFace(points, tone) : [{ type: 'flaeche', points, tone }];
 }
 
 type Bloom = Readonly<{ x: number; y: number; tone: ArtTone }>;
@@ -71,7 +44,7 @@ function backToFront<T extends { y: number }>(items: readonly T[]): T[] {
 // --- Motive ------------------------------------------------------------------------------------------
 
 /** Tulpe mit Fuß bei (x, y), `h` hoch: Stiel, Blatt und Blütenkelch. */
-function tulip({ x, y, tone }: Bloom, h: number): ArtPrimitive[] {
+function tulip({ x, y, tone, h }: Bloom & { h: number }): ArtPrimitive[] {
   const top = y - h;
   return [
     rect(x - 0.6, top, 1.2, h, 'laub'),
@@ -92,8 +65,8 @@ function tulpenbeet(stage: Stage): ArtPrimitive[] {
     { x: 7, y: 1, tone: 'surfaceCard', h: 9 },
   ];
   if (stage >= 2) tulips.push({ x: -13, y: 1, tone: 'islandLamp', h: 9 }, { x: 3, y: 5, tone: 'islandRoof', h: 8 });
-  const drawing: ArtPrimitive[] = [...bed(17, 'islandEarth'), ...backToFront(tulips).flatMap((bloom) => tulip(bloom, bloom.h))];
-  if (stage >= 3) drawing.push(dot(-12, 4.5, 1.6, 'islandStone'), dot(-5, 8, 1.6, 'islandStone'), dot(5, 8, 1.6, 'islandStone'), dot(12, 4.5, 1.6, 'islandStone'));
+  const drawing: ArtPrimitive[] = [...bed(17, 'islandEarth'), ...backToFront(tulips).flatMap(tulip)];
+  if (stage >= 3) drawing.push(...[-12, -5, 5, 12].flatMap((x) => ball(x, Math.abs(x) > 8 ? 4.5 : 8, 2.2, 'islandStone')));
   return drawing;
 }
 
@@ -141,7 +114,7 @@ function erdbeerbeet(stage: Stage): ArtPrimitive[] {
   if (stage >= 2) plants.push({ x: -2, y: 4 }, { x: 12, y: -1 });
   const sorted = backToFront(plants);
   const drawing: ArtPrimitive[] = [...bed(18, 'islandSand'), ...sorted.flatMap(({ x, y }) => strawberry(x, y))];
-  if (stage >= 3) drawing.push(...sorted.map(({ x, y }) => dot(x, y - 4.5, 1.1, 'surfaceCard')));
+  if (stage >= 3) drawing.push(...sorted.flatMap(({ x, y }) => [dot(x, y - 4.5, 1.7, 'surfaceCard'), dot(x, y - 4.5, 0.7, 'islandLamp')]));
   return drawing;
 }
 
@@ -158,7 +131,7 @@ function rosenbusch(stage: Stage): ArtPrimitive[] {
   ];
   if (stage >= 2) roses.push({ x: -1, y: -21, tone: 'islandRoof' }, { x: -6, y: -5, tone: 'surfaceCard' });
   drawing.push(...roses.map(({ x, y, tone }) => dot(x, y, 2.3, tone)));
-  if (stage >= 3) drawing.push(dot(-13, 3, 1, 'islandRoof'), dot(12, 5, 1, 'islandRoof'), dot(3, 6, 1, 'surfaceCard'));
+  if (stage >= 3) drawing.push(...ball(-14, 2, 3.5, 'laub'), dot(-14, 0.5, 2, 'islandRoof'), ...ball(13, 3, 3.5, 'laub'), dot(13, 1.5, 2, 'surfaceCard'));
   return drawing;
 }
 
@@ -265,7 +238,7 @@ function bienenkorb(stage: Stage): ArtPrimitive[] {
     rect(-8, -15.6, 16, 1.2, 'islandEarth'),
     rect(-5, -19.6, 10, 1.2, 'islandEarth'),
     { type: 'flaeche', points: [...dome(0, base, 10, 15, 0.5, 1), { x: 0, y: base }], tone: 'ink', opacity: opacity.shadeRight },
-    { type: 'flaeche', points: dome(-2, base, 2.5, 3), tone: 'ink', opacity: hiveEntrance },
+    { type: 'flaeche', points: dome(-2, base, 2.5, 3), tone: 'ink', opacity: openings.deep },
   );
   if (stage >= 2) {
     drawing.push(
@@ -334,10 +307,10 @@ function kirschbaum(stage: Stage): ArtPrimitive[] {
     ...ball(13, -27, 6, 'laub'),
     ...ball(0, -25, 6, 'laub'),
   ];
-  const blossoms = [[-12, -28], [-5, -34], [3, -30], [11, -25], [-7, -24], [6, -37]];
+  const blossoms: (readonly [number, number])[] = [[-12, -28], [-5, -34], [3, -30], [11, -25], [-7, -24], [6, -37]];
   if (stage >= 2) blossoms.push([0, -24], [-15, -23], [14, -30], [-2, -38]);
-  drawing.push(...blossoms.map(([x, y]) => dot(x!, y!, 1.6, 'surfaceCard')));
-  if (stage >= 3) drawing.push(dot(-12, 4, 1, 'surfaceCard'), dot(10, 5, 1, 'surfaceCard'), dot(2, 7, 1, 'surfaceCard'));
+  drawing.push(...blossoms.map(([x, y]) => dot(x, y, 1.6, 'surfaceCard')));
+  if (stage >= 3) drawing.push(...([[-12, 4], [-7, 6.5], [9, 5], [3, 7.5], [13, 2]] as const).map(([x, y]) => leaf(x, y, 3.5, 1.8, 'surfaceCard')));
   return drawing;
 }
 
@@ -349,9 +322,7 @@ function palmFrond(from: ArtPoint, dx: number, dy: number, lift: number): ArtPri
     { x: from.x + dx, y: from.y + dy },
     { x: from.x + dx * 0.5, y: from.y + dy * 0.5 - lift + 2 },
   ];
-  const drawing: ArtPrimitive[] = [{ type: 'flaeche', points, tone: evergreen }];
-  if (dx > 3) drawing.push({ type: 'flaeche', points, tone: 'ink', opacity: opacity.shadeRight });
-  return drawing;
+  return dx > rightward ? shadedFace(points, evergreen) : [{ type: 'flaeche', points, tone: evergreen }];
 }
 
 /** Palme: schräger Stamm mit Wedeln; Stufe 2 mit Kokosnüssen und einem Wedel mehr, Stufe 3 auf einem Sandhügel. */
@@ -416,9 +387,9 @@ function candle(x: number, y: number): ArtPrimitive {
 /** Kastanie: runde Krone mit weißen Blütenkerzen; Stufe 2 mit mehr Kerzen, Stufe 3 mit Kastanien im Gras. */
 function kastanie(stage: Stage): ArtPrimitive[] {
   const drawing: ArtPrimitive[] = [shadow(tile * 0.45), ...trunk(18, 5), ...ball(0, -31, 9, 'laub'), ...ball(-9, -25, 9, 'laub'), ...ball(9, -25, 9, 'laub')];
-  const candles = [[-11, -27], [-4, -33], [4, -30], [11, -26], [-7, -20], [6, -21]];
+  const candles: (readonly [number, number])[] = [[-11, -27], [-4, -33], [4, -30], [11, -26], [-7, -20], [6, -21]];
   if (stage >= 2) candles.push([0, -37], [-14, -21], [14, -21], [0, -24]);
-  drawing.push(...candles.map(([x, y]) => candle(x!, y!)));
+  drawing.push(...candles.map(([x, y]) => candle(x, y)));
   if (stage >= 3) drawing.push(dot(-11, 4, 1.8, 'islandEarth'), dot(9, 6, 1.8, 'islandEarth'), dot(13, 3, 1.8, 'islandEarth'));
   return drawing;
 }
@@ -440,7 +411,7 @@ function eiche(stage: Stage): ArtPrimitive[] {
     ...ball(-4, -21, 7, 'laub'),
     ...ball(5, -20, 7, 'laub'),
   ];
-  if (stage >= 2) drawing.push(...[[-9, -24], [8, -29], [2, -18], [-3, -34]].flatMap(([x, y]) => acorn(x!, y!)));
+  if (stage >= 2) drawing.push(...([[-9, -24], [8, -29], [2, -18], [-3, -34]] as const).flatMap(([x, y]) => acorn(x, y)));
   if (stage >= 3) drawing.push(rect(-15, -19, 0.8, 13, 'islandSand'), rect(-9, -19, 0.8, 13, 'islandSand'), rect(-16, -6, 8, 2, 'islandWood'));
   return drawing;
 }
