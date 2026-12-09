@@ -8,7 +8,7 @@ import { createTestClock } from '@abnehm/clock/testing';
 import { Instant, TimeZone } from '@abnehm/contracts/base';
 import { PhotoAnalysisError, PhotoAnalysisResult, photoUploadMaxBytes } from '@abnehm/contracts/nutrition';
 
-import { fakeMealVisionAnalysis, type FakeMealVisionBehavior } from '../dev/meal-vision/fake-analyzer.ts';
+import { fakeMealVisionAnalysis, fakeMealVisionBrunch, type FakeMealVisionBehavior } from '../dev/meal-vision/fake-analyzer.ts';
 import { policies } from '../src/authorization/authorization.ts';
 import { photoDraft } from '../src/db/schema/index.ts';
 import type { MealVisionAnalyzer, MealVisionOutcome } from '../src/nutrition/meal-vision.ts';
@@ -96,6 +96,19 @@ describe('Fotoanalyse: Erfolg', () => {
     const [draft] = await drafts(backend);
     expect(draft).toMatchObject({ id: result.draftId, personId: anna.personId, analysisState: 'analysiert', components: result.components, errorCode: null });
     expect(draft!.expiresAt.toISOString()).toBe(result.expiresAt);
+  });
+
+  it('der Fake liefert mit `viele` einen langen Entwurf mit 15 Bestandteilen (#350)', async () => {
+    const { backend, anna } = await world();
+    backend.fakeMealVision.behave('viele');
+
+    const reply = await analyze(backend, anna.device, form(await cameraPhoto(), 'image/jpeg'));
+
+    expect(reply.status).toBe(201);
+    const { components } = PhotoAnalysisResult.parse(reply.body);
+    expect(components).toHaveLength(15);
+    expect(components.map(({ name }) => name)).toEqual(fakeMealVisionBrunch.components.map(({ name }) => name));
+    expect(components[0]).toEqual({ name: 'Brötchen', baseUnit: 'g', baseAmount: 50_000, milliKcal: 100_000, proteinMg: 4_000, carbsMg: 10_000, fatMg: 5_000 });
   });
 
   it('richtet das Bild aus, kodiert es als JPEG neu und speichert es ohne EXIF; der Analyzer erhält genau dieses Bild', async () => {

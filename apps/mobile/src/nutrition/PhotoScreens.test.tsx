@@ -1,5 +1,5 @@
 /// <reference types="expo-router/build/ts-declarations/expect" />
-import { act, screen, userEvent, within } from '@testing-library/react-native';
+import { act, fireEvent, screen, userEvent, within } from '@testing-library/react-native';
 import { renderRouter } from 'expo-router/testing-library';
 import type * as React from 'react';
 import { Dimensions, StyleSheet, type TextStyle, type View } from 'react-native';
@@ -147,6 +147,7 @@ async function openCapture({ analysis = fakePhotoAnalysis(), online = true }: { 
   const dinner = () => database.read((tx) => sqliteOf(tx).select().from(nutritionEntry).all()).filter((row) => row.meal === 'abendessen' && row.deletedAt === null);
   return {
     analysis,
+    nutrition,
     dinner,
     photos: () => database.read((tx) => sqliteOf(tx).select().from(mealPhoto).all()),
   };
@@ -168,6 +169,8 @@ async function openDraft(options?: Parameters<typeof openCapture>[0]) {
 const row = (name: RegExp | string) => screen.getByRole('button', { name });
 const sheet = () => screen.getByTestId('sheet');
 const total = () => screen.getByTestId('fotoentwurf-summe');
+const footer = () => screen.getByTestId('screen-footer');
+const scroll = () => screen.getByTestId('screen-scroll');
 
 describe('KI-Foto: Aufnahme und Analyse (#163)', () => {
   it('„Foto aufnehmen“ öffnet direkt die Kamera, fragt die Freigabe einmal und zeigt während der Analyse ein Skelett ohne Momo', async () => {
@@ -479,6 +482,102 @@ describe('KI-Foto: Fotoentwurf (#163)', () => {
     await openDraft({ analysis: second });
     await user.press(screen.getByRole('button', { name: 'Fertig' }));
     expect(second.discarded).toEqual([fakePhotoDraftId]);
+  });
+});
+
+describe('KI-Foto: Summe und Hauptaktion im Fußbereich (#350)', () => {
+  /** Ein Entwurf mit so vielen Bestandteilen, je 100 g mit 100 kcal. */
+  const draftWith = (count: number) => {
+    const analysis = fakePhotoAnalysis();
+    analysis.respond({
+      type: 'ok',
+      value: {
+        ...fakePhotoAnalysisResult,
+        components: Array.from({ length: count }, (_, index) => ({
+          name: `Bestandteil ${index + 1}`, baseUnit: 'g' as const, baseAmount: 100_000, milliKcal: 100_000, proteinMg: 1_000, carbsMg: 10_000, fatMg: 1_000,
+        })),
+      },
+    });
+    return analysis;
+  };
+
+  it('auch mit 15 Bestandteilen stehen Summe und „Mahlzeit hinzufügen“ fest unter der scrollenden Liste', async () => {
+    await openDraft({ analysis: draftWith(15) });
+
+    expect(within(footer()).getByTestId('fotoentwurf-summe')).toBe(total());
+    expect(within(total()).getByText('1.500 kcal')).toBeOnTheScreen();
+    expect(within(total()).getByText('Eiweiß 15 g · Kohlenhydrate 150 g · Fett 15 g')).toBeOnTheScreen();
+    expect(total()).toHaveProp('accessibilityLabel', 'Gesamt: 1.500 kcal, Eiweiß 15 g · Kohlenhydrate 150 g · Fett 15 g');
+    expect(within(footer()).getByRole('button', { name: 'Mahlzeit hinzufügen' })).toBeOnTheScreen();
+    // Die Liste und die übrigen Aktionen scrollen darüber.
+    expect(within(scroll()).getAllByRole('button', { name: /^Abendessen: Bestandteil \d+, 100 g, 100 kcal/ })).toHaveLength(15);
+    expect(within(scroll()).queryByTestId('fotoentwurf-summe')).not.toBeOnTheScreen();
+    expect(within(scroll()).queryByRole('button', { name: 'Mahlzeit hinzufügen' })).not.toBeOnTheScreen();
+    for (const name of ['Bestandteil hinzufügen', 'Verwerfen']) {
+      expect(within(scroll()).getByRole('button', { name })).toBeOnTheScreen();
+      expect(within(footer()).queryByRole('button', { name })).not.toBeOnTheScreen();
+    }
+  });
+
+  it('der Fußbereich gilt nur für den Entwurf: nicht in den Plätzen, der Suche des Entwurfs und ohne Bestandteile', async () => {
+    await openCapture();
+    expect(screen.queryByTestId('screen-footer')).not.toBeOnTheScreen();
+
+    await takePhoto();
+    await screen.findByText('KI-Schätzung – bitte Mengen und Zutaten prüfen');
+    expect(footer()).toBeOnTheScreen();
+    await user.press(screen.getByRole('button', { name: 'Bestandteil hinzufügen' }));
+    await screen.findByRole('header', { name: 'Bestandteil hinzufügen' });
+    expect(screen.queryByTestId('screen-footer')).not.toBeOnTheScreen();
+    await user.press(screen.getByRole('button', { name: 'Zurück zum Entwurf' }));
+    expect(within(footer()).getByText('463 kcal')).toBeOnTheScreen();
+
+    for (const name of [/^Abendessen: Bratkartoffeln/, /^Abendessen: Spiegelei/, /^Abendessen: Apfelschorle/]) {
+      await user.press(row(name));
+      await user.press(within(sheet()).getByRole('button', { name: 'Löschen' }));
+    }
+    expect(screen.queryByTestId('screen-footer')).not.toBeOnTheScreen();
+
+    await user.press(screen.getByRole('button', { name: 'Verwerfen' }));
+    expect(screen.getByTestId('platz-foto')).toBeOnTheScreen();
+    expect(screen.queryByTestId('screen-footer')).not.toBeOnTheScreen();
+  });
+
+  it('eine Meldung steht über dem Fußbereich und verdeckt die Hauptaktion nicht', async () => {
+    const { nutrition } = await openDraft();
+    fireEvent(footer(), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 375, height: 132 } } });
+    jest.spyOn(nutrition, 'confirmPhotoDraft').mockImplementationOnce(() => {
+      throw new Error('Datenbank gesperrt');
+    });
+    const error = jest.spyOn(console, 'error').mockImplementation(() => {});
+
+    await user.press(within(footer()).getByRole('button', { name: 'Mahlzeit hinzufügen' }));
+
+    expect(error).toHaveBeenCalledWith(new Error('Datenbank gesperrt'));
+    error.mockRestore();
+    const slot = screen.getByTestId('message-slot');
+    expect(within(slot).getByText(/nicht geklappt/)).toBeOnTheScreen();
+    // Ohne sicheren Bereich im Test: space-4 über dem Fußbereich.
+    expect(StyleSheet.flatten(slot.parent!.props.style)).toMatchObject({ bottom: 16 + 132 });
+  });
+});
+
+describe('KI-Foto: Einheiten-Chips nur mit Wahl (#350)', () => {
+  it('ein KI-Bestandteil kennt nur g bzw. ml und zeigt keine Chips; ein Ersatz mit Portion bietet die Wahl', async () => {
+    await openDraft();
+    await user.press(row(/^Abendessen: Bratkartoffeln/));
+    expect(within(sheet()).getByLabelText('Menge').props.value).toBe('180');
+    expect(within(sheet()).getByText('g')).toBeOnTheScreen();
+    expect(within(sheet()).queryByTestId('einheiten')).not.toBeOnTheScreen();
+    expect(within(sheet()).queryAllByRole('radio')).toEqual([]);
+
+    await user.press(within(sheet()).getByRole('button', { name: 'Durch Suchergebnis ersetzen' }));
+    await user.type(await screen.findByLabelText('Lebensmittel suchen'), 'Bircher');
+    await user.press(screen.getByRole('button', { name: 'Bircher-Müsli, selbst gemacht, 150 kcal je 100 g, Favorit' }));
+
+    expect(within(within(sheet()).getByTestId('einheiten')).getAllByRole('radio').map((chip) => chip.props.accessibilityLabel)).toEqual(['g', '1 Glas']);
+    await user.press(within(sheet()).getByRole('radio', { name: '1 Glas' }));
+    expect(within(sheet()).getByText('375 kcal')).toBeOnTheScreen();
   });
 });
 

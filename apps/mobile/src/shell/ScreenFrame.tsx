@@ -1,5 +1,5 @@
 import { useIsFocused } from 'expo-router';
-import { useState, type ReactNode } from 'react';
+import { createContext, useContext, useLayoutEffect, useState, type ReactNode } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets, type Edge } from 'react-native-safe-area-context';
 
@@ -25,6 +25,33 @@ export type ScreenFrameProps = {
  */
 export const screenScrollId = 'screen-scroll';
 
+/** Kennung des festen Fußbereichs eines Bildschirmrahmens (`ScreenFooter`). */
+export const screenFooterId = 'screen-footer';
+
+/** Der Inhalt des Fußbereichs samt dem `ScreenFooter`, der ihn gesetzt hat. */
+type Footer = Readonly<{ owner: object; content: ReactNode }>;
+type PlaceFooter = (update: (current: Footer | null) => Footer | null) => void;
+
+const FooterContext = createContext<PlaceFooter | null>(null);
+
+/**
+ * Fester Fußbereich des umgebenden `ScreenFrame`, etwa für Summe und Hauptaktion eines langen Entwurfs (#350):
+ * Er steht unter der scrollenden Fläche und bleibt sichtbar, während der Inhalt darüber scrollt. Ein Bildschirm
+ * wählt ihn, indem er `ScreenFooter` irgendwo in seinem Inhalt rendert; ohne `ScreenFooter` hat der Rahmen keinen
+ * Fußbereich. So kann auch ein Schritt tief im Inhalt (der Fotoentwurf im Hinzufügen-Bildschirm) ihn setzen.
+ * Der Inhalt wird im Rahmen gerendert, nicht an der Stelle von `ScreenFooter`: Kontexte, die erst der Inhalt des
+ * Rahmens bereitstellt, sieht er nicht. Es gibt höchstens einen Fußbereich; der zuletzt gesetzte gilt.
+ */
+export function ScreenFooter({ children }: { children: ReactNode }) {
+  const place = useContext(FooterContext);
+  if (place === null) throw new Error('Integrationsfehler: ScreenFooter steht außerhalb eines ScreenFrame.');
+  const [owner] = useState(() => ({}));
+  // Vor dem Zeichnen, damit kein Bild ohne Fußbereich entsteht.
+  useLayoutEffect(() => place(() => ({ owner, content: children })), [place, owner, children]);
+  useLayoutEffect(() => () => place((current) => (current?.owner === owner ? null : current)), [place, owner]);
+  return null;
+}
+
 // Tabs enden über der Tab-Leiste, die den unteren sicheren Bereich selbst freihält.
 const edges: Record<Presentation, Edge[]> = {
   tab: ['top', 'left', 'right'],
@@ -36,7 +63,7 @@ const edges: Record<Presentation, Edge[]> = {
 /**
  * Rahmen eines Bildschirms je Darstellung: Tabs mit großem Titel, Seiten mit „Zurück“, modale
  * Abläufe mit „Fertig“, eigenständige Abläufe ohne beides. „Zurück“ und „Fertig“ kehren wie
- * System-Zurück zum Aufrufer zurück.
+ * System-Zurück zum Aufrufer zurück. Auf Wunsch hat er einen festen Fußbereich (`ScreenFooter`).
  * Seiten und modale Abläufe verdecken die Tab-Leiste; solange sie im Fokus sind, steht die
  * Meldung des Meldungs-Hosts deshalb an ihrem unteren Rand.
  */
@@ -46,6 +73,8 @@ export function ScreenFrame({ title, presentation, children, compactTabTitle = f
   const pullToRefresh = onRefresh ?? (presentation === 'tab' || presentation === 'page' ? refresh : null);
   const focused = useIsFocused();
   const insets = useSafeAreaInsets();
+  const [footer, setFooter] = useState<Footer | null>(null);
+  const [footerHeight, setFooterHeight] = useState(0);
   return (
     <SafeAreaView edges={edges[presentation]} style={styles.screen}>
       {/* Auf iOS weicht der Inhalt der Tastatur aus (`automaticallyAdjustKeyboardInsets` gibt es nur dort; #119).
@@ -73,10 +102,16 @@ export function ScreenFrame({ title, presentation, children, compactTabTitle = f
           </View>
         )}
         <SyncWarning />
-        {children}
+        <FooterContext.Provider value={setFooter}>{children}</FooterContext.Provider>
       </ScrollView>
+      {footer === null ? null : (
+        <View testID={screenFooterId} style={styles.footer} onLayout={(event) => setFooterHeight(event.nativeEvent.layout.height)}>
+          {footer.content}
+        </View>
+      )}
+      {/* Die Meldung steht über dem Fußbereich, damit sie seine Hauptaktion nicht verdeckt. */}
       {presentation !== 'tab' && focused ? (
-        <View style={[styles.messages, { bottom: insets.bottom + space[4] }]} pointerEvents="box-none">
+        <View style={[styles.messages, { bottom: insets.bottom + space[4] + (footer === null ? 0 : footerHeight) }]} pointerEvents="box-none">
           <MessageSlot />
         </View>
       ) : null}
@@ -91,5 +126,13 @@ const styles = StyleSheet.create({
   compactTabTitle: { paddingTop: space[2] },
   bar: { flexDirection: 'row', alignItems: 'center', gap: space[3] },
   barTitle: { flex: 1 },
+  footer: {
+    gap: space[3],
+    paddingHorizontal: space[4],
+    paddingVertical: space[3],
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: color.line,
+    backgroundColor: color.surfaceBase,
+  },
   messages: { position: 'absolute', left: 0, right: 0 },
 });

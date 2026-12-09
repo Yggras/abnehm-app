@@ -20,11 +20,13 @@ import {
   type DraftComponent,
   type PhotoDraft,
 } from './photo-draft';
+import { ScreenFooter } from '../shell/ScreenFrame';
 import { SearchHits } from './SearchHits';
 import { amountText, kcalText, macrosText, nutritionTexts, sourceNames } from './texts';
 
 // Fotoentwurf-Bildschirm (Spezifikation 2, Abschnitt 8; #163): der Hinweis „KI-Schätzung – bitte Mengen und
-// Zutaten prüfen“ ohne Konfidenzwerte, die Gesamtsumme mit Makros und die Bestandteile mit Name, Menge und kcal.
+// Zutaten prüfen“ ohne Konfidenzwerte, die Bestandteile mit Name, Menge und kcal und im festen Fußbereich die
+// Gesamtsumme mit Makros samt „Mahlzeit hinzufügen“ (#350).
 // Ein Tipp auf einen Bestandteil öffnet ihn im Sheet: umbenennen, Menge ändern, löschen oder durch ein
 // Suchergebnis ersetzen. „Bestandteil hinzufügen“ öffnet die Suche. Die Summen folgen jeder Änderung sofort.
 // Gespeichert wird erst mit „Mahlzeit hinzufügen“; das übernimmt der Aufrufer (`PhotoCapture`).
@@ -106,15 +108,6 @@ export function PhotoDraftEditor({
           <Notice tone="neutral" text={texts.errors.photo_draft_expired} />
         </View>
       ) : null}
-      <View testID="fotoentwurf-summe" style={styles.total} accessible accessibilityLabel={texts.draft.totalLabel(kcal, macrosText(totals))}>
-        <Text variant="label" tone="inkMuted">
-          {texts.draft.total}
-        </Text>
-        <Text variant="numberXl">{kcalText(kcal)}</Text>
-        <Text variant="label" tone="inkMuted">
-          {macrosText(totals)}
-        </Text>
-      </View>
       <View style={styles.section}>
         <Text variant="headline" accessibilityRole="header">
           {texts.draft.components}
@@ -136,8 +129,24 @@ export function PhotoDraftEditor({
           <Button variant="secondary" icon="plus" label={texts.draft.add} block onPress={() => setPicker({ type: 'ergaenzen' })} />
         )}
       </View>
-      {draft.components.length > 0 ? <Button label={texts.draft.confirm} block onPress={onConfirm} /> : null}
       <Button variant="text" label={texts.draft.discard} block onPress={onDiscard} />
+      {/* Summe und Hauptaktion stehen fest unter der Liste, auch auf kleinen Bildschirmen ohne Scrollen (#350). */}
+      {draft.components.length > 0 ? (
+        <ScreenFooter>
+          <View testID="fotoentwurf-summe" style={styles.total} accessible accessibilityLabel={texts.draft.totalLabel(kcal, macrosText(totals))}>
+            <View style={styles.totalLine}>
+              <Text variant="label" tone="inkMuted">
+                {texts.draft.total}
+              </Text>
+              <Text variant="numberM">{kcalText(kcal)}</Text>
+            </View>
+            <Text variant="caption" tone="inkMuted">
+              {macrosText(totals)}
+            </Text>
+          </View>
+          <Button label={texts.draft.confirm} block onPress={onConfirm} />
+        </ScreenFooter>
+      ) : null}
       <Sheet visible={opened !== null} onClose={() => setOpen(null)} height="full">
         {opened === null ? null : (
           <ComponentReview
@@ -283,6 +292,7 @@ function DraftSearch({
 const styles = StyleSheet.create({
   draft: { gap: space[4] },
   total: { gap: space[1] },
+  totalLine: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: space[3] },
   section: { gap: space[2] },
   sheet: { gap: space[4] },
   sheetHead: { flexDirection: 'row', alignItems: 'flex-start', gap: space[3] },

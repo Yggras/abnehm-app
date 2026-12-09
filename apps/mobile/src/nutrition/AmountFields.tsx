@@ -9,7 +9,7 @@ import { amountProblemText, kcalText, macrosText, milliText, nutritionTexts, uni
 
 // Die Mengenansicht (Spezifikation 2, Abschnitt 6), gemeinsam für die Mengenprüfung beim Hinzufügen und
 // das Bearbeiten eines Eintrags: Mengenfeld mit Einheiten-Chips, kcal groß (`number-xl`-Familie) und
-// Makros klein. Stück und Portion gibt es nur mit bekannter Umrechnung im Snapshot.
+// Makros klein. Stück und Portion gibt es nur mit bekannter Umrechnung im Snapshot; Chips erst ab zwei Einheiten.
 
 /** Eingabestand des Mengenfelds samt Prüfung gegen den Snapshot. */
 export type AmountDraft = Readonly<{
@@ -49,18 +49,21 @@ export function useAmountDraft(snapshot: NutritionSnapshot, initial: AmountPrefi
   };
 }
 
-/** Mengenfeld, Einheiten-Chips sowie kcal und Makros der eingegebenen Menge. */
+/** Mengenfeld, Einheiten-Chips (ab zwei Einheiten) sowie kcal und Makros der eingegebenen Menge. */
 export function AmountFields({ snapshot, draft }: { snapshot: NutritionSnapshot; draft: AmountDraft }) {
   const units: DisplayUnit[] = [snapshot.baseUnit, ...snapshot.portions.map((portion) => portion.unit)];
   const { check } = draft;
   return (
     <>
       <TextField kind="number" label={nutritionTexts.amount} unit={unitText(draft.unit)} value={draft.input} onChangeText={draft.setInput} problem={draft.problem} />
-      <View testID="einheiten" style={styles.chips}>
-        {units.map((option) => (
-          <Chip key={option} label={unitChipText(snapshot, option)} selection="single" selected={option === draft.unit} onPress={() => draft.chooseUnit(option)} />
-        ))}
-      </View>
+      {/* Ein einzelner Chip sähe wie eine Wahl aus, ohne eine zu bieten; die Einheit nennt dann das Feld (#350). */}
+      {units.length > 1 ? (
+        <View testID="einheiten" style={styles.chips}>
+          {units.map((option) => (
+            <Chip key={option} label={unitChipText(snapshot, option)} selection="single" selected={option === draft.unit} onPress={() => draft.chooseUnit(option)} />
+          ))}
+        </View>
+      ) : null}
       <View style={styles.values}>
         <Text variant="numberXl">{check.type === 'menge' ? kcalText(roundKcal(check.totals.milliKcal)) : nutritionTexts.noKcal}</Text>
         {check.type === 'menge' ? (
