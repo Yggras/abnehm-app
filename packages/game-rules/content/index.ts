@@ -4,6 +4,7 @@ import { areaBlueprints, areaDeko, areas } from './areas.ts';
 import { baseIsland } from './base-island.ts';
 import { challengeDeko, challengeTemplates } from './challenges.ts';
 import { bauenLevels } from './levels-bauen.ts';
+import { naturLevels } from './levels-natur.ts';
 import { firstExpansion, firstProject, startBlueprints } from './start.ts';
 import { visitorBlueprints, visitorDeko, visitorTemplates } from './visitors.ts';
 
@@ -11,9 +12,9 @@ import { visitorBlueprints, visitorDeko, visitorTemplates } from './visitors.ts'
 // legt mit `npm run catalog:snapshot --workspace @abnehm/game-rules` den Schnappschuss dazu an.
 
 export const gameCatalog: GameCatalog = {
-  version: 7,
-  blueprints: [...startBlueprints, ...visitorBlueprints, ...areaBlueprints, ...bauenLevels.blueprints],
-  levelUnlocks: [...bauenLevels.unlocks],
+  version: 8,
+  blueprints: [...startBlueprints, ...visitorBlueprints, ...areaBlueprints, ...bauenLevels.blueprints, ...naturLevels.blueprints],
+  levelUnlocks: [...bauenLevels.unlocks, ...naturLevels.unlocks],
   baseIsland,
   areas: [...areas],
   landscapeTemplates: [],

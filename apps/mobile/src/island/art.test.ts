@@ -4,7 +4,7 @@ import { size } from '../design';
 import { artBounds, artOf, landmarkDrawing } from './art';
 
 // Grafiken der Start-Baupläne (#192), der Besucher-Baupläne (#202), der Entdeckungs-Baupläne (#204) und der
-// Level-Baupläne (#214) je Stufe 1–3, der Besucher- und Entdeckungs-Deko und der Besucher (#202, #204; Design-System
+// Level-Baupläne (#214, #217) je Stufe 1–3, der Besucher- und Entdeckungs-Deko und der Besucher (#202, #204; Design-System
 // › Insel): Ein Objekt steht mittig auf seinem Feld und ist höchstens zwei Felder hoch; jede Stufe ist etwas größer und
 // hat ein Detail mehr. Gerechnet in dp bei Zoom 1 um die Feldmitte; ein Feld ist `island-tile` breit und halb so hoch.
 

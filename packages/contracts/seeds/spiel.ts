@@ -672,8 +672,9 @@ const levelaufstiegAusstehendStates = levelaufstiegAusstehend();
 export const levelaufstiegAusstehendManifest = SeedManifest.parse({
   formatVersion: 1,
   scenario: 'levelaufstieg-ausstehend',
+  // Revision 3: Level-Freischaltungen der Rolle Natur beim Aufstieg (#217).
   // Revision 2: Level-Freischaltungen der Rolle Bauen beim Aufstieg (#214).
-  revision: 2,
+  revision: 3,
   clock: seedClock,
   localDates: seedDays,
   catalogVersion: null,
@@ -727,8 +728,9 @@ const formwechselState = (() => {
 export const formwechselManifest = SeedManifest.parse({
   formatVersion: 1,
   scenario: 'formwechsel',
+  // Revision 3: Level-Freischaltungen der Rolle Natur beim Aufstieg (#217).
   // Revision 2: Level-Freischaltungen der Rolle Bauen beim Aufstieg (#214).
-  revision: 2,
+  revision: 3,
   clock: seedClock,
   localDates: seedDays,
   catalogVersion: null,
