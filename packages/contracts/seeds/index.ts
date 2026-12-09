@@ -14,6 +14,7 @@ import { gekoppeltManifest } from './gekoppelt.ts';
 import type { SeedManifest, SeedScenarioKey } from './manifest.ts';
 import { nachEntkopplungManifest } from './nach-entkopplung.ts';
 import { momoSchrankManifest } from './momo-schrank.ts';
+import { rollentauschOffenManifest } from './rollentausch.ts';
 import { projektAbschlussManifest } from './projekte.ts';
 import { onboardingManifests } from './onboarding.ts';
 import { randzustandManifests } from './randzustaende.ts';
@@ -88,6 +89,7 @@ export const seedManifests: Readonly<Record<SeedScenarioKey, SeedManifest>> = {
   'challenge-beendet': challengeBeendetManifest,
   'projekt-abschluss': projektAbschlussManifest,
   'momo-schrank': momoSchrankManifest,
+  'rollentausch-offen': rollentauschOffenManifest,
   ...randzustandManifests,
   ...ernaehrungRandzustandManifests,
   veralteter_partnerstand: veralteterPartnerstandManifest,

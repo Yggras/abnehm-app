@@ -209,8 +209,8 @@ export const seedIds = {
     anna: { ernaehrung: id('0043', 5), wasser: id('0043', 6), sport: id('0043', 7), gewicht: id('0043', 8) },
   },
   photoSharing: { philipp: id('0044', 1), anna: id('0044', 2) },
-  // 0045/3: Annas offene Rollenwahl in `rollenwahl-offen` (#180).
-  sharedAction: { dekoGeschenk: id('0045', 1), annasEntkopplung: id('0045', 2), annasRollenwahl: id('0045', 3) },
+  // 0045/3: Annas offene Rollenwahl in `rollenwahl-offen` (#180); 0045/4: Philipps offener Rollentausch in `rollentausch-offen` (#196).
+  sharedAction: { dekoGeschenk: id('0045', 1), annasEntkopplung: id('0045', 2), annasRollenwahl: id('0045', 3), philippsRollentausch: id('0045', 4) },
   /** Zusammenfassungen je Eigentümer, also an den jeweils anderen Partner. */
   partnerSummary: {
     philipp: { ernaehrung: id('0050', 1), wasser: id('0050', 2), sport: id('0050', 3), gewicht: id('0050', 4) },

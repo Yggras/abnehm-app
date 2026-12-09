@@ -96,6 +96,7 @@ export const SeedScenarioKey = z.enum([
   'challenge-beendet',
   'projekt-abschluss',
   'momo-schrank',
+  'rollentausch-offen',
   'budgetvorschlag-senken',
   'budgetvorschlag-anheben',
   'onboarding-unterbrochen',
