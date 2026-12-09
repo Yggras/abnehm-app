@@ -9,6 +9,7 @@ import {
   PartnerSummaryEnvelope,
   RevocationNotice,
   SendEncouragement,
+  ThankEncouragements,
 } from '../src/partner.ts';
 import { fixtures, without } from './define.ts';
 import { anna, coupling, encouragement, notice, now, philipp, projection, timeZone, today } from './ids.ts';
@@ -206,6 +207,14 @@ export const partnerFixtures = {
       'mit Empfänger': { ...sendEncouragement, recipientPersonId: anna },
       'Freitext': { ...sendEncouragement, messageKey: 'Kleiner Stups: Trink was 💧' },
       'ohne Zeitzone': without(sendEncouragement, 'timeZone'),
+    },
+  }),
+  ThankEncouragements: fixtures(ThankEncouragements, {
+    valid: { 'eine Anfeuerung': { encouragementIds: [encouragement] } },
+    invalid: {
+      'ohne Anfeuerung': { encouragementIds: [] },
+      'doppelte ID': { encouragementIds: [encouragement, encouragement] },
+      'mit Danke-Zeitpunkt': { encouragementIds: [encouragement], thankedAt: now },
     },
   }),
   EncouragementRecord: fixtures(EncouragementRecord, {

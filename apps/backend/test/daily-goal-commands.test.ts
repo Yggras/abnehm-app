@@ -9,7 +9,7 @@ import { bookCounterBooking } from '../src/energy/bookings.ts';
 import { createTestBackend } from './support/app.ts';
 import { defaultPassword, newDevice, signIn } from './support/auth-client.ts';
 import { authorizationCases, personWithSession, registeredCommandCases } from './support/authorization.ts';
-import { sendEncouragementScenario } from './support/encouragement.ts';
+import { sendEncouragementScenario, thankEncouragementsScenario } from './support/encouragement.ts';
 import { buildObjectCommandScenario, placeObjectCommandScenario, upgradeObjectCommandScenario } from './support/building.ts';
 import { contributeToProjectCommandScenario } from './support/projects.ts';
 import { claimEventRewardScenario, markEventsSeenScenario } from './support/island-events.ts';
@@ -146,7 +146,7 @@ describe('Autorisierung der Fachbefehle', () => {
     // `updatePersonTimeZone` (#110), die gemeinsamen Aktionen (#107), die Fassungen (#128), `confirmPhotoDraft` (#162), `saveMealFavorite` (#159), `buildObject` (#191),
     // `sendEncouragement` (#123), `upgradeObject` und `placeObject` (#194) sowie `contributeToProject` (#208) prüfen eigene Tests; hier stehen sie nur für die Vollständigkeit.
     const all = { ...dailyGoalCommandScenarios, ...planCommandScenarios, ...sharedActionCommandScenarios, updatePersonTimeZone: personTimeZoneScenario,
-      confirmPhotoDraft: confirmPhotoDraftScenario, saveMealFavorite: saveMealFavoriteScenario, buildObject: buildObjectCommandScenario, sendEncouragement: sendEncouragementScenario,
+      confirmPhotoDraft: confirmPhotoDraftScenario, saveMealFavorite: saveMealFavoriteScenario, buildObject: buildObjectCommandScenario, sendEncouragement: sendEncouragementScenario, thankEncouragements: thankEncouragementsScenario,
       upgradeObject: upgradeObjectCommandScenario, placeObject: placeObjectCommandScenario, contributeToProject: contributeToProjectCommandScenario,
       markEventsSeen: markEventsSeenScenario, claimEventReward: claimEventRewardScenario, dressMomo: dressMomoScenario, ...challengeCommandScenarios } as unknown as Parameters<typeof registeredCommandCases>[1];
     expect(registeredCommandCases(backend, all).length).toBeGreaterThan(0);

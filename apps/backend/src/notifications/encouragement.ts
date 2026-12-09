@@ -1,5 +1,6 @@
-import { and, count, eq } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, isNull, lt } from 'drizzle-orm';
 
+import type { Clock } from '@abnehm/clock';
 import { EntityId, Instant } from '@abnehm/contracts/base';
 import { notificationIntentId } from '@abnehm/contracts/notifications';
 import {
@@ -8,11 +9,16 @@ import {
   encouragementPushStatus,
   SendEncouragement,
   sendEncouragementKey,
+  ThankEncouragements,
+  thankEncouragementsKey,
 } from '@abnehm/contracts/partner';
 
 import { policies } from '../authorization/authorization.ts';
 import { changeWriter, updated } from '../coupling/change-writer.ts';
+import type { Database } from '../database.ts';
 import { couplingMember, encouragement } from '../db/schema/index.ts';
+import type { Job } from '../jobs/job-registry.ts';
+import { nextServerVersion, recordChange } from '../sync/change-log.ts';
 import { CommandRejection, type ServerCommand } from '../sync/commands.ts';
 import { insertNotificationIntent } from '../sync/notification-intents.ts';
 import { iso, isoOrNull, serverManaged } from '../sync/registry.ts';
@@ -24,7 +30,8 @@ import type { FinalStatusObserver } from './push-delivery.ts';
 // nicht. Die Autorisierung (`encouragement_send`) lässt nur aktive Mitglieder senden und liefert die
 // Kopplung samt Partner als Fakten: Der Empfänger kommt allein daraus, nie aus der Nutzlast. Den Push
 // stellt der Zusteller aus #142 zu und meldet seinen Endstatus zurück; keine Energiebuchung und keine
-// Verbindung zu Tageszielen.
+// Verbindung zu Tageszielen. Danken (`encouragement_thank`) darf nur der Empfänger, ohne Push (#126); nach
+// 30 Tagen setzt ein täglicher Job die Anfeuerung auf Tombstone.
 
 /** Die Anfeuerung im Sync: lesbar für beide aktiven Mitglieder der Kopplung. */
 export const encouragementEntity = serverManaged({
@@ -126,3 +133,68 @@ export const sendEncouragementCommand: ServerCommand<SendEncouragement> = {
     return { changes: [await canonicalAfterWrite(tx, encouragementEntity, payload.encouragementId)], idMappings: [] };
   },
 };
+
+export const thankEncouragementsCommand: ServerCommand<ThankEncouragements> = {
+  type: 'thankEncouragements',
+  identity: 'none',
+  policy: policies.resource('encouragement_thank', 'befehl'),
+  payload: ThankEncouragements,
+  target: (operation) => ({ ids: ThankEncouragements.parse(operation.payload).encouragementIds }),
+  // Die Menge zählt, nicht die Reihenfolge; so ist dasselbe Danke von einem zweiten Gerät eine Wiederholung.
+  canonicalRequest: (operation) => ({ encouragementIds: [...ThankEncouragements.parse(operation.payload).encouragementIds].sort() }),
+  duplicate: () => [],
+  async execute(tx, { payload, businessKey, at }) {
+    const ids = payload.encouragementIds;
+    if (businessKey !== thankEncouragementsKey(ids)) throw new CommandRejection('invalid_payload');
+    // Die Sperre ordnet gleichzeitige Danke derselben Person; `thanked_at` entsteht genau einmal, eine schon
+    // bedankte Anfeuerung bleibt unverändert. Kein `NotificationIntent`.
+    const open = await tx
+      .select({ id: encouragement.id, couplingId: encouragement.couplingId })
+      .from(encouragement)
+      .where(and(inArray(encouragement.id, ids), isNull(encouragement.thankedAt), isNull(encouragement.deletedAt)))
+      .orderBy(asc(encouragement.id))
+      .for('update');
+    for (const row of open) {
+      await changeWriter(tx, at)({ entityType: 'encouragement', couplingId: row.couplingId }, async (stamp) => {
+        await tx.update(encouragement).set({ thankedAt: at, ...updated(stamp) }).where(eq(encouragement.id, row.id));
+        return row.id;
+      });
+    }
+    const changes = await Promise.all([...ids].sort().map((id) => canonicalAfterWrite(tx, encouragementEntity, id)));
+    return { changes, idMappings: [] };
+  },
+};
+
+/** Aufbewahrung einer Anfeuerung ab ihrem `createdAt` auf dem Server (Spezifikation 5, Abschnitt 4; #36). */
+export const encouragementRetentionMs = 30 * 24 * 60 * 60_000;
+
+/** Abstand der Läufe des Aufbewahrungsjobs: täglich (Spezifikation 5, Abschnitt 4). */
+const RETENTION_INTERVAL_MS = 24 * 60 * 60_000;
+
+/**
+ * Täglicher Job (Spezifikation 5, Abschnitt 4): setzt jede Anfeuerung, deren `createdAt` älter als 30 Tage ist, auf
+ * Tombstone. Die Geräte beider Mitglieder entfernen sie beim nächsten Pull; die Tombstones bleiben nach den Regeln
+ * von Spezifikation 0 erhalten. Je Anfeuerung eine Transaktion; idempotent, weil er nur nicht gelöschte Zeilen wählt.
+ */
+export function encouragementRetentionJob({ database, clock }: { database: Database; clock: Clock }): Job {
+  async function run() {
+    const at = new Date(clock.read().instant);
+    const expired = (cutoff: Date) => and(isNull(encouragement.deletedAt), lt(encouragement.createdAt, cutoff));
+    const cutoff = new Date(at.getTime() - encouragementRetentionMs);
+    const due = await database.db.select({ id: encouragement.id }).from(encouragement).where(expired(cutoff)).orderBy(asc(encouragement.id));
+    for (const { id } of due) {
+      await database.db.transaction(async (tx) => {
+        const [row] = await tx
+          .select({ couplingId: encouragement.couplingId })
+          .from(encouragement)
+          .where(and(eq(encouragement.id, id), expired(cutoff)))
+          .for('update');
+        if (row === undefined) return;
+        const serverVersion = await nextServerVersion(tx);
+        await tx.update(encouragement).set({ deletedAt: at, updatedAt: at, serverVersion }).where(eq(encouragement.id, id));
+        await recordChange(tx, { position: serverVersion, entityType: 'encouragement', entityId: id, operation: 'delete', couplingId: row.couplingId, createdAt: at });
+      });
+    }
+  }
+  return { name: 'anfeuerungen_aufbewahrung', intervalMs: RETENTION_INTERVAL_MS, run };
+}

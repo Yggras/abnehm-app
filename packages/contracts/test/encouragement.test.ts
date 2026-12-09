@@ -8,6 +8,8 @@ import {
   remainingEncouragementPushes,
   SendEncouragement,
   sendEncouragementKey,
+  ThankEncouragements,
+  thankEncouragementsKey,
 } from '../src/partner.ts';
 
 // Nachweis für #123: Katalog, Pushberechtigung und Zähler des Anfeuerns (Spezifikation 5, Abschnitt 4).
@@ -81,5 +83,28 @@ describe('Nutzlast von sendEncouragement', () => {
 
   it('fachlicher Schlüssel je Anfeuerung', () => {
     expect(sendEncouragementKey(SendEncouragement.parse(payload).encouragementId)).toBe(`anfeuern:${payload.encouragementId}`);
+  });
+});
+
+describe('Nutzlast von thankEncouragements', () => {
+  const first = '0b3f9a52-6c1e-4d7a-9f20-1a5e8c4d2b77';
+  const second = '0b3f9a52-6c1e-4d7a-9f20-1a5e8c4d2b78';
+
+  it('nennt mindestens eine Anfeuerung, jede höchstens einmal', () => {
+    expect(ThankEncouragements.safeParse({ encouragementIds: [first, second] }).success).toBe(true);
+    expect(ThankEncouragements.safeParse({ encouragementIds: [] }).success).toBe(false);
+    expect(ThankEncouragements.safeParse({ encouragementIds: [first, first] }).success).toBe(false);
+  });
+
+  it('kennt weder Empfänger noch Danke-Zeitpunkt: Beides bestimmt der Server', () => {
+    expect(ThankEncouragements.safeParse({ encouragementIds: [first], thankedAt: createdAt }).success).toBe(false);
+    expect(ThankEncouragements.safeParse({ encouragementIds: [first], recipientPersonId: second }).success).toBe(false);
+  });
+
+  it('fachlicher Schlüssel aus der Menge der IDs: dieselbe Menge ergibt auf jedem Gerät denselben, kurzen Schlüssel', () => {
+    const key = thankEncouragementsKey([first, second].map((id) => ThankEncouragements.shape.encouragementIds.element.parse(id)));
+    expect(key).toMatch(/^danke:[0-9a-f-]{36}$/);
+    expect(thankEncouragementsKey(ThankEncouragements.parse({ encouragementIds: [second, first] }).encouragementIds)).toBe(key);
+    expect(thankEncouragementsKey(ThankEncouragements.parse({ encouragementIds: [first] }).encouragementIds)).not.toBe(key);
   });
 });

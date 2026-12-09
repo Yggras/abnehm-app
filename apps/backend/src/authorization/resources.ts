@@ -1,4 +1,4 @@
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { AnyPgColumn, PgTable } from 'drizzle-orm/pg-core';
 
 import type { Clock } from '@abnehm/clock';
@@ -100,6 +100,8 @@ export type ResourceTarget = Readonly<{
   claimedParticipation?: SharedActionParticipation;
   /** Zielfeld einer Platzierung (#194); die Regel prüft, dass es der handelnden Person gehört. */
   fieldId?: unknown;
+  /** Alle Ressourcen eines Sammelbefehls, etwa der Anfeuerungen eines Dankes (#126); die Regel prüft jede. */
+  ids?: unknown;
 }>;
 
 /** Wer an einer gemeinsamen Aktion beteiligt ist: wer sie beantragt hat, oder der Partner, der antwortet. */
@@ -410,7 +412,7 @@ async function encouragementOf(db: DbExecutor, id: string) {
   );
 }
 
-/** Anfeuerung lesen (beide aktiven Mitglieder) und danken (nur der Empfänger). */
+/** Anfeuerung lesen (beide aktiven Mitglieder); als Befehl nur der Empfänger. Danken über `encouragement_thank`. */
 const encouragementRule = byId('anfeuern', encouragement, async (context, id) => {
   const { personId } = context.actor;
   const found = await encouragementOf(context.db, id);
@@ -438,6 +440,32 @@ const encouragementSendRule = byId(
   },
   { onlyOperations: ['befehl'] },
 );
+
+/**
+ * Für Anfeuerungen danken (#126): Jede genannte Anfeuerung muss existieren, an die handelnde Person gerichtet sein
+ * und aus derselben Kopplung stammen, in der sie aktives Mitglied ist. Eine einzige fremde ID verweigert das Ganze.
+ */
+const encouragementThankRule = {
+  resourceClass: 'anfeuern',
+  table: encouragement,
+  locatedBy: 'id',
+  onlyOperations: ['befehl'],
+  async check(context: RuleContext) {
+    const { personId } = context.actor;
+    const ids = EntityId.array().min(1).safeParse(context.target.ids);
+    if (!ids.success) return denied;
+    const wanted = new Set(ids.data);
+    const rows = await context.db
+      .select({ couplingId: encouragement.couplingId, recipient: encouragement.recipientPersonId })
+      .from(encouragement)
+      .where(inArray(encouragement.id, [...wanted]));
+    const couplingId = rows[0]?.couplingId;
+    if (couplingId === undefined || rows.length !== wanted.size) return denied;
+    if (rows.some((row) => row.recipient !== personId || row.couplingId !== couplingId)) return denied;
+    const membership = await activeMembership(context.db, couplingId, personId);
+    return membership === null ? denied : allowed({ ownerPersonId: personId, couplingId, ...membership });
+  },
+} as const satisfies EntityRule<'anfeuern', 'id'>;
 
 async function sharedActionOf(db: DbExecutor, id: string) {
   return first(
@@ -695,6 +723,7 @@ export const resourceEntities = {
   challenge_requirement: owned('personenstand', challengeRequirement, ownedBy(challengeRequirement), { creatable: false }),
   encouragement: encouragementRule,
   encouragement_send: encouragementSendRule,
+  encouragement_thank: encouragementThankRule,
   // Freigaben legt die Kopplungsannahme an; ändern darf sie nur der Eigentümer.
   partner_sharing: owned('partnerfreigabe', partnerSharing, { id: partnerSharing.id, owner: partnerSharing.ownerPersonId }, { creatable: false }),
   photo_sharing: owned('fotofreigabe', photoSharing, { id: photoSharing.id, owner: photoSharing.ownerPersonId }, { creatable: false }),

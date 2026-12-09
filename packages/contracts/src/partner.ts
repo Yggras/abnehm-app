@@ -241,6 +241,30 @@ export function sendEncouragementKey(encouragementId: EntityId): string {
 }
 
 /**
+ * Nutzlast des Fachbefehls `thankEncouragements` (Spezifikation 5, Abschnitt 4): die IDs der unbedankten
+ * erhaltenen Anfeuerungen des aktuellen lokalen Tags, jede höchstens einmal. Den Danke-Zeitpunkt setzt der
+ * Server; danken darf nur der Empfänger.
+ */
+export const ThankEncouragements = z.strictObject({
+  encouragementIds: z
+    .array(EntityId)
+    .min(1)
+    .refine((ids) => new Set(ids).size === ids.length, { message: 'Jede Anfeuerung höchstens einmal' }),
+});
+export type ThankEncouragements = z.infer<typeof ThankEncouragements>;
+
+const thankEncouragementsNamespace = 'a3c1f0e2-5b7d-4e9a-8c6f-1d2e3f4a5b6c';
+
+/**
+ * Fachlicher Schlüssel von `thankEncouragements` aus der Menge der IDs, unabhängig von ihrer Reihenfolge. Als
+ * UUIDv5 bleibt er unter der Längengrenze eines Fachschlüssels; dasselbe Danke von einem zweiten Gerät derselben
+ * Person ist damit eine Wiederholung (`already_applied`).
+ */
+export function thankEncouragementsKey(encouragementIds: readonly EntityId[]): string {
+  return `danke:${uuidV5(thankEncouragementsNamespace, [...encouragementIds].sort().join(','))}`;
+}
+
+/**
  * Kanonische Anfeuerung im Sync, lesbar für beide aktiven Mitglieder der Kopplung. `sentAt` ist das
  * `createdAt` des Absenders; Tag, Zone und Offset sind ebenfalls die des Absenders. Kein generisches
  * Update: Es ändern sie nur `sendEncouragement` und `thankEncouragements`.
