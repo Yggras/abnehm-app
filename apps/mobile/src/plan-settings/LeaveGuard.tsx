@@ -12,14 +12,16 @@ export type LeaveGuardProps = {
   valid: boolean;
   /** Übernimmt die Änderungen ab morgen; liefert, ob das gelang. */
   onSave: () => boolean | Promise<boolean>;
+  /** Satz unter der Frage; ohne Angabe der der Seite „Ziele“. */
+  text?: string;
 };
 
 /**
- * Rückfrage beim Verlassen einer Bearbeitung der Seite „Ziele“ mit ungesicherten Änderungen: übernehmen
- * und gehen, verwerfen und gehen oder weiter bearbeiten. Gemeinsam für „Ziele ändern“ (#147) und
- * „Körperdaten & Neuberechnung“ (#148).
+ * Rückfrage beim Verlassen einer Bearbeitung mit ungesicherten Änderungen: übernehmen und gehen, verwerfen
+ * und gehen oder weiter bearbeiten. Gemeinsam für „Ziele ändern“ (#147), „Körperdaten & Neuberechnung“ (#148)
+ * und den Wochenplan (#149).
  */
-export function LeaveGuard({ changed, valid, onSave }: LeaveGuardProps) {
+export function LeaveGuard({ changed, valid, onSave, text = texts.leave.text }: LeaveGuardProps) {
   const [leaving, setLeaving] = useState<Readonly<{ repeat: () => void; confirmed: boolean }> | null>(null);
   usePreventRemove(changed && leaving?.confirmed !== true, ({ repeat }) => setLeaving({ repeat, confirmed: false }));
   useEffect(() => {
@@ -33,7 +35,7 @@ export function LeaveGuard({ changed, valid, onSave }: LeaveGuardProps) {
         <Text variant="title" accessibilityRole="header">
           {texts.leave.title}
         </Text>
-        <Text>{texts.leave.text}</Text>
+        <Text>{text}</Text>
         <Button
           label={texts.save}
           block

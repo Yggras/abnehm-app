@@ -53,3 +53,13 @@ export function freeWeeklyPlan(days: WeeklyPlanInput): { type: 'gueltig'; days: 
     errors: Weekday.options.filter((weekday) => rejected.has(weekday)).map((weekday) => ({ weekday, error: 'bausteine_not_distinct' })),
   };
 }
+
+/** Ob zwei Wochentage dieselben Bausteine in derselben Reihenfolge tragen. */
+export function sameWeeklyPlanDay(a: readonly BausteinKey[], b: readonly BausteinKey[]): boolean {
+  return a.length === b.length && a.every((baustein, index) => baustein === b[index]);
+}
+
+/** Ob zwei Wochenpläne an jedem Wochentag gleich belegt sind. */
+export function sameWeeklyPlan(a: WeeklyPlanInput, b: WeeklyPlanInput): boolean {
+  return Weekday.options.every((weekday) => sameWeeklyPlanDay(a[weekday], b[weekday]));
+}

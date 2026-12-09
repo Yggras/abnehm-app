@@ -1,5 +1,5 @@
 import type { Clock } from '@abnehm/clock';
-import { EntityId, Instant, LocalDate, localDateAfter, Weekday } from '@abnehm/contracts/base';
+import { EntityId, Instant, LocalDate, localDateAfter, type Weekday } from '@abnehm/contracts/base';
 import { planChangeDays } from '@abnehm/contracts/daily-goals';
 import type { ContractError } from '@abnehm/contracts/errors';
 import { calculateGoals, type GoalCalculatorResult, type GoalInputError } from '@abnehm/contracts/goal-calculator';
@@ -29,6 +29,7 @@ import { goalVersionEntity, weeklyPlanVersionEntity } from './plan-entities';
 import { hasGoalVersion, readGoalVersionOn, readWeeklyPlanOn, writeGoalVersion, writeWeeklyPlan, type GoalVersionValues, type StoredGoalVersion } from './plan-repository';
 import { createPlanToday, noBudgetNotices, type DailyGoalEvaluator, type PlanToday } from './today-contributions';
 import { freeWeeklyPlan, standardWeeklyPlan, type WeekChoice, type WeekChoiceError, type WeeklyPlanDayError, type WeeklyPlanInput } from './weekly-plan';
+import { readWeeklyPlansAround, weeklyPlanSettingsSource, type WeeklyPlanSettingsState } from './weekly-plan-settings';
 
 export type PlanDependencies = Readonly<{
   /** Die geöffnete Kontodatenbank; jeder Befehl schreibt in genau einer Transaktion darin. */
@@ -152,6 +153,12 @@ export type Plan = Readonly<{
    * `WeightTrendReader` aus Spezifikation 3; neu gelesen wird bei jedem Commit und auf Anstoß von `refresh`.
    */
   goalSettings(weightTrendReader: Pick<WeightTrendReader, 'latest'>, refresh: Refresh): Source<GoalSettingsState>;
+  /**
+   * Lesemodell der Einstellungsseite „Wochenplan“ (Spezifikation 1, Abschnitt 10; #149): heute gültiger
+   * Wochenplan, eine bevorstehende Fassung „ab morgen“, der Ausgangsentwurf für `changeWeeklyPlan` und die
+   * Live-Prüfung samt Schwelle der Sporteinheit. Neu gelesen wird bei jedem Commit und auf Anstoß von `refresh`.
+   */
+  weeklyPlanSettings(refresh: Refresh): Source<WeeklyPlanSettingsState>;
   /**
    * Tagesziele sicherstellen (Spezifikation 1, Abschnitt 5), bei jedem Auslöser: App-Start, Rückkehr in
    * den Vordergrund und lokaler Tageswechsel bei geöffneter App. In einer lokalen Transaktion legt es
@@ -297,27 +304,18 @@ export function createPlan(dependencies: PlanDependencies): Plan {
     },
 
     settings() {
-      const { today, tomorrow } = readClock();
+      const { today } = readClock();
       return database.read((tx) => {
         const personId = EntityId.parse(requireOwnPerson(tx).id);
         const goals = readGoalVersionsAround(tx, personId, today);
-        const currentPlan = readWeeklyPlanOn(tx, personId, today);
-        const nextPlan = readWeeklyPlanOn(tx, personId, tomorrow);
-        const changedWeekdays = nextPlan === undefined || nextPlan.validFrom <= today
-          ? []
-          : Weekday.options.filter((weekday) => currentPlan === undefined || !sameValues(currentPlan.days[weekday], nextPlan.days[weekday]));
-        return {
-          today,
-          goal: { current: goals.current, upcoming: upcomingGoalOf(goals, today) },
-          weeklyPlan: {
-            current: currentPlan === undefined ? null : { validFrom: currentPlan.validFrom, days: currentPlan.days },
-            upcoming: nextPlan !== undefined && changedWeekdays.length > 0 ? { validFrom: nextPlan.validFrom, days: nextPlan.days, changedWeekdays } : null,
-          },
-        };
+        const { current, upcoming } = readWeeklyPlansAround(tx, personId, today);
+        return { today, goal: { current: goals.current, upcoming: upcomingGoalOf(goals, today) }, weeklyPlan: { current, upcoming } };
       });
     },
 
     goalSettings: (weightTrendReader, refresh) => goalSettingsSource({ database, clock, newId }, weightTrendReader, refresh),
+
+    weeklyPlanSettings: (refresh) => weeklyPlanSettingsSource({ database, clock }, refresh),
 
     ensureDailyGoals() {
       database.transaction((tx) => {

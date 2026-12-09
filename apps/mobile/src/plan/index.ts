@@ -15,7 +15,7 @@ export {
   type Plan,
   type PlanDependencies,
 } from './plan';
-export { appGoalSettings, appPlan, useAppPlan, useGoalSettings } from './app-plan';
+export { appGoalSettings, appPlan, appWeeklyPlanSettings, useAppPlan, useGoalSettings, useWeeklyPlanSettings } from './app-plan';
 export type { BudgetSuggestionCheck, BudgetSuggestionReaders, BudgetSuggestionView, NoBudgetSuggestionReason } from './budget-suggestion';
 export { followDailyGoalTriggers } from './daily-goal-triggers';
 export { previewGoals, type GoalDraft } from './goal-draft';
@@ -26,9 +26,12 @@ export { planReaderOf } from './plan-reader';
 export type { DailyGoalEvaluator, PlanToday } from './today-contributions';
 export {
   preselectedWeekChoice,
+  sameWeeklyPlan,
+  sameWeeklyPlanDay,
   standardWeeklyPlan,
   type WeekChoice,
   type WeekChoiceError,
   type WeeklyPlanDayError,
   type WeeklyPlanInput,
 } from './weekly-plan';
+export type { WeeklyPlanCheck, WeeklyPlanSettings, WeeklyPlanSettingsState } from './weekly-plan-settings';

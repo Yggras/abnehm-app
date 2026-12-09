@@ -1,3 +1,4 @@
-import { placeholderRoute } from '../../shell/Placeholder';
+import { routeScreen } from '../../navigation';
+import { WeeklyPlanScreen } from '../../plan-settings';
 
-export default placeholderRoute('settings', { section: 'weekly_plan' });
+export default routeScreen('settings', WeeklyPlanScreen, { section: 'weekly_plan' });

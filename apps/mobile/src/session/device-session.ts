@@ -56,7 +56,7 @@ import { startPushRegistration } from '../notifications/push-registration';
 import { createDeviceInvitationFlows } from '../online';
 import { appPartner, createHttpPartnerPhotos, createPartner, encouragementEntity, sendEncouragementCommand } from '../partner';
 import { PartnerStep } from '../partner/PartnerStep';
-import { appGoalSettings, appPlan, budgetSuggestionEntity, createPlan, dailyGoalEntity, followDailyGoalTriggers, goalVersionEntity, planCommands, planReaderOf, weeklyPlanVersionEntity } from '../plan';
+import { appGoalSettings, appPlan, appWeeklyPlanSettings, budgetSuggestionEntity, createPlan, dailyGoalEntity, followDailyGoalTriggers, goalVersionEntity, planCommands, planReaderOf, weeklyPlanVersionEntity } from '../plan';
 // Direkt aus den Fachdateien, nicht über `../settings`: Das Sammelmodul exportiert Bildschirme, die über
 // `useSessionGate` wieder diese Datei laden (Importzyklus).
 import type { AccountPorts } from '../settings/AccountProvider';
@@ -259,6 +259,8 @@ function deviceState() {
         // Einstellungsseite „Ziele“ (#147): das Plan-Modul für „Ziele ändern“ und sein Lesemodell mit dem
         // Basisgewicht der Prognose aus dem `WeightTrendReader` des Tracker-Moduls.
         appPlan.opened(plan), appGoalSettings.opened(plan.goalSettings(ports.weightTrendReader, appTodayRefresh)),
+        // Einstellungsseite „Wochenplan“ (#149): Lesemodell samt Live-Schwelle der Sporteinheit.
+        appWeeklyPlanSettings.opened(plan.weeklyPlanSettings(appTodayRefresh)),
         // Benachrichtigungseinstellung (Spezifikation 5, #132): die Seite „Benachrichtigungen“ spricht nur mit diesem Modul.
         appNotificationSettings.opened(createNotificationSettings({ database, writer: syncWriter, clock: appClock })),
         // Push-Installation (Spezifikation 5, Abschnitt 9; #139): nach erteilter Erlaubnis, bei jedem Start mit
