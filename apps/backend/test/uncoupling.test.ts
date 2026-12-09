@@ -9,7 +9,7 @@ import { coupling } from '../src/db/schema/index.ts';
 import type { TestBackend } from './support/app.ts';
 import { httpOutcome, resourceProbe } from './support/authorization.ts';
 import { coupleByInvitation, worldStart } from './support/coupled-world.ts';
-import { actionIdOf, decideOp, invitedCouple as setup, recordsOf, roleSwapRequest, uncoupleAs } from './support/shared-actions.ts';
+import { actionIdOf, decideOp, invitedCouple as setup, recordsOf, roleChoiceRequest, roleSwapRequest, uncoupleAs } from './support/shared-actions.ts';
 import { pullAll, push } from './support/sync.ts';
 
 // Nachweis für #107: der serverseitige Entkopplungs-Kern (Spezifikation 0, Abschnitte 9 und 10). Er nimmt
@@ -25,7 +25,8 @@ const uncouple = (backend: TestBackend, request: { couplingId: string; requester
 describe('Entkopplungs-Kern', () => {
   it('Tracer Bullet: Nach angenommener Aktion entkoppelt Anna; Philipp verliert sofort den Zugriff und erhält nur Notice und Archivstatus', async () => {
     const { backend, anna, philipp, couplingId, cursors } = await setup();
-    const accepted = roleSwapRequest();
+    // Angenommen ist die Rollenwahl, Momo ist geschlüpft; offen bleibt ein Rollentausch.
+    const accepted = roleChoiceRequest();
     await push(backend, anna.device, [accepted]);
     await push(backend, philipp.device, [decideOp(actionIdOf(accepted), 'annehmen')]);
     const open = roleSwapRequest();
@@ -99,7 +100,7 @@ describe('Entkopplungs-Kern', () => {
     expect(() => backend.uncoupling.registerObserver('test', observer)).toThrow('schon angemeldet');
 
     await expect(uncouple(backend, { couplingId, requesterPersonId: anna.personId })).rejects.toThrow('Beobachter scheitert');
-    expect((await push(backend, philipp.device, [roleSwapRequest()]))[0]?.type).toBe('applied');
+    expect((await push(backend, philipp.device, [roleChoiceRequest()]))[0]?.type).toBe('applied');
 
     fail = false;
     expect((await uncouple(backend, { couplingId, requesterPersonId: anna.personId })).status).toBe('angenommen');
@@ -110,7 +111,7 @@ describe('Entkopplungs-Kern', () => {
 describe('Reaktivierung nach dem Entkoppeln', () => {
   it('nimmt dasselbe Paar eine Einladung an, kehrt die Kopplung zurück, und die beim Entkoppeln beendeten Aktionen kommen entschieden an', async () => {
     const { backend, anna, philipp, couplingId } = await setup();
-    const open = roleSwapRequest();
+    const open = roleChoiceRequest();
     await push(backend, anna.device, [open]);
     const uncouplingId = randomUUID();
     await uncouple(backend, { couplingId, requesterPersonId: anna.personId, actionId: uncouplingId });
@@ -131,6 +132,6 @@ describe('Reaktivierung nach dem Entkoppeln', () => {
     }
     // Der Partnerzugriff ist zurück; die beendete Aktion bleibt beendet.
     expect((await push(backend, philipp.device, [decideOp(actionIdOf(open), 'annehmen')]))[0]).toMatchObject({ error: { code: 'conflict' } });
-    expect((await push(backend, philipp.device, [roleSwapRequest()]))[0]?.type).toBe('applied');
+    expect((await push(backend, philipp.device, [roleChoiceRequest()]))[0]?.type).toBe('applied');
   });
 });

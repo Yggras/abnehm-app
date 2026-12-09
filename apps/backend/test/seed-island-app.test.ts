@@ -17,7 +17,7 @@ import { islandEventCommands } from '../../mobile/src/island/island-events.ts';
 import { momoWardrobeCommands } from '../../mobile/src/island/momo-wardrobe.ts';
 import { communityProjectCommands } from '../../mobile/src/island/community-project.ts';
 import { islandObjectCommands } from '../../mobile/src/island/object-commands.ts';
-import { createGameService, type GameService } from '../../mobile/src/island/game-service.ts';
+import { createGameService, wirContributionsOf, type GameService } from '../../mobile/src/island/game-service.ts';
 import type { MomoReaction } from '../../mobile/src/island/momo-reactions.ts';
 import type { IslandStage } from '../../mobile/src/island/role-choice.ts';
 import { sharedActionCommands } from '../../mobile/src/island/shared-action-commands.ts';
@@ -158,7 +158,7 @@ async function runSyncSteps(manifest: SeedManifest, { phones }: World) {
 
 describe.each([
   'solo-energie', 'rollenwahl-offen', 'haelfte-voll', 'challenge-vorgeschlagen', 'challenge-verfallen', 'challenge-passt-nicht',
-  'challenge-aktiv', 'challenge-geschafft', 'challenge-abgelaufen', 'challenge-beendet', 'momo-schrank',
+  'challenge-aktiv', 'challenge-geschafft', 'challenge-abgelaufen', 'challenge-beendet', 'momo-schrank', 'rollentausch-offen',
 ] as const)('Szenario %s', { timeout: 30_000 }, (scenario) => {
   const manifest = seedManifests[scenario];
 
@@ -293,6 +293,27 @@ describe('Spieldienst auf den geseedeten Geräten', () => {
       expect(islandOf(phone).appearance.accessories).toEqual({ kopf: null, hals: 'muschelkette' });
     }
     expect(iphone.outbox()).toBe(0);
+  });
+
+  it('rollentausch-offen: Philipp sieht „Vorschlag gesendet“, Anna die Karte auf „Wir“; ihre Annahme tauscht die Rollen (#196)', { timeout: 30_000 }, async () => {
+    const manifest = seedManifests['rollentausch-offen'];
+    const world = await seeded(manifest);
+    const [iphone, android] = [world.phones['philipp-iphone']!, world.phones['anna-android']!];
+    await runSyncSteps(manifest, world);
+    const actionId = seedIds.sharedAction.philippsRollentausch;
+    expect(islandOf(iphone).roleSwap).toEqual({ actionId, by: 'self', createdAt: '2026-10-14T07:30:00.000Z', accepted: false });
+    expect(islandOf(android).roleSwap).toMatchObject({ actionId, by: 'partner' });
+    const wir = wirContributionsOf(android.stage());
+    expect(wir.type === 'ready' && wir.data.filter((contribution) => contribution.type === 'pending_shared_action' && contribution.kind === 'rollentausch')).toEqual([
+      expect.objectContaining({ actionId, requesterDisplayName: 'Philipp', action: { actionId: 'wir.answer_role_swap', target: { type: 'momo', view: 'rollenwahl' } } }),
+    ]);
+
+    expect(android.game.acceptRoleSwap(EntityId.parse(actionId))).toBe('vorgemerkt');
+    await android.sync();
+    await iphone.sync();
+
+    expect([islandOf(iphone).ownRole, islandOf(android).ownRole]).toEqual(['natur', 'bauen']);
+    expect(islandOf(iphone).roleSwap).toBeNull();
   });
 
   it('levelaufstieg-ausstehend: Vor dem Pull wartet Momo auf Anna; danach feiern beide Geräte Level 4 genau einmal, Philipp beim nächsten sichtbaren Moment (#200)', { timeout: 30_000 }, async () => {

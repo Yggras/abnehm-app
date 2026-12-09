@@ -22,6 +22,7 @@ import { islandSyncEntities } from './island/island-entities.ts';
 import { generateIslandEvents, islandEventCommands } from './island/island-events.ts';
 import { dressMomoCommand } from './island/momo-outfit.ts';
 import { roleChoiceKind } from './island/role-choice.ts';
+import { roleSwapKind } from './island/role-swap.ts';
 import type { Database } from './database.ts';
 import { createJobRegistry } from './jobs/job-registry.ts';
 import { createLogout } from './logout/logout.ts';
@@ -125,9 +126,10 @@ export function createBackend({
   // Gemeinsame Aktionen: Spezifikation 4 meldet ihre Arten an `sharedActions` an.
   const sharedActions = createSharedActions();
   for (const command of sharedActions.commands) sync.registerCommand(command);
-  // Momo, Insel & Challenges (Spezifikation 4): Rollenwahl (#180), deren Annahme das Schlüpfen ist,
-  // die Inselinhalte im Sync (#184), Bauen (#191), Aufwerten und Platzieren (#194) sowie Insel-Ereignisse (#202).
+  // Momo, Insel & Challenges (Spezifikation 4): Rollenwahl (#180), deren Annahme das Schlüpfen ist, Rollentausch
+  // (#196), die Inselinhalte im Sync (#184), Bauen (#191), Aufwerten und Platzieren (#194) sowie Insel-Ereignisse (#202).
   sharedActions.registerKind(roleChoiceKind);
+  sharedActions.registerKind(roleSwapKind);
   for (const entity of islandSyncEntities) sync.registerEntity(entity);
   sync.registerCommand(buildObjectCommand);
   sync.registerCommand(upgradeObjectCommand);

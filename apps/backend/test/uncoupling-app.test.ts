@@ -16,7 +16,7 @@ import { createTestBackend, testBaseUrl, type TestBackend } from './support/app.
 import type { Device } from './support/auth-client.ts';
 import { personWithSession } from './support/authorization.ts';
 import { coupleByInvitation, worldStart } from './support/coupled-world.ts';
-import { actionIdOf, decideOp, roleSwapRequest, testRoleKind, uncoupleAs } from './support/shared-actions.ts';
+import { actionIdOf, decideOp, roleChoiceRequest, roleSwapRequest, uncoupleAs } from './support/shared-actions.ts';
 import { push } from './support/sync.ts';
 
 // Tracer Bullet für #107 auf echten Geräten: Engine und Adapter der App auf echtem SQLite
@@ -73,14 +73,14 @@ async function phone(backend: TestBackend, accountId: string, device: Device) {
 describe('Gemeinsame Aktionen und Entkoppeln App ↔ Backend', { timeout: 30_000 }, () => {
   it('Aktionen kommen an; nach der Entkopplung bleiben Archivstatus und Namen, nach der Reaktivierung die beendeten Aktionen', async () => {
     const backend = await createTestBackend({ clock: createTestClock(worldStart) });
-    backend.sharedActions.registerKind(testRoleKind);
     const anna = await personWithSession(backend, 'anna@example.test', 'Anna');
     const philipp = await personWithSession(backend, 'philipp@example.test', 'Philipp');
     const { couplingId } = await coupleByInvitation(backend, anna.device, philipp.device);
     const annasPhone = await phone(backend, anna.accountId, anna.device);
     const philippsPhone = await phone(backend, philipp.accountId, philipp.device);
 
-    const [accepted, open] = [roleSwapRequest(), roleSwapRequest()];
+    // Angenommen ist die Rollenwahl, Momo ist geschlüpft; offen bleibt ein Rollentausch.
+    const [accepted, open] = [roleChoiceRequest(), roleSwapRequest()];
     const [acceptedId, openId] = [actionIdOf(accepted), actionIdOf(open)];
     await push(backend, anna.device, [accepted]);
     await push(backend, philipp.device, [decideOp(acceptedId, 'annehmen')]);

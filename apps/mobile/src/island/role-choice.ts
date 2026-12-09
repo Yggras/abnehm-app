@@ -2,24 +2,24 @@ import { and, asc, eq, ne } from 'drizzle-orm';
 
 import { EntityId, type Instant } from '@abnehm/contracts/base';
 import { shownEnergy } from '@abnehm/contracts/energy';
-import {
-  DecideSharedAction,
-  type IslandRole,
-  RequestSharedAction,
-  sharedActionDecisionKey,
-  sharedActionRequestKey,
-  type SharedActionDecision,
-} from '@abnehm/contracts/island';
+import type { IslandRole, SharedActionDecision } from '@abnehm/contracts/island';
 
 import { readEnergy } from '../energy';
 import type { ReadContext, TransactionContext } from '../local-db';
 import { readOwnPerson } from '../local-db/person-header';
-import { couplingMember, island, sharedAction } from '../local-db/schema';
+import { couplingMember, sharedAction } from '../local-db/schema';
 import { sqliteOf } from '../local-db/sqlite';
-import type { SyncWriter } from '../sync';
 import { sharedActionOf } from '../sync/coupling-entities';
-import { pendingCommandPayloads } from '../sync/outbox';
 import { readHatchedIsland, type HatchedIsland } from './hatched-island';
+import {
+  activeCoupling,
+  decideSharedAction,
+  pendingDecisions,
+  pendingRequest,
+  requestSharedAction,
+  type SharedActionDependencies,
+  type SharedActionOutcome,
+} from './pending-shared-actions';
 
 // Laichkugel und Rollenwahl (Spezifikation 4, Abschnitte 2.4 und 7; #180). Ohne aktive Kopplung wartet
 // Momo als Laichkugel; mit der Kopplung wartet die Insel auf die Rollen. Eine Person schlägt dann die
@@ -61,18 +61,13 @@ export function readIslandStage(tx: ReadContext): IslandStage {
   const personId = EntityId.parse(own.id);
   // Ein negativer Mehrgeräte-Zwischenstand erscheint als 0 (Spezifikation 0, Abschnitt 6).
   const energy = shownEnergy(readEnergy(tx, personId).balance);
-  const db = sqliteOf(tx);
-  const membership = db
-    .select({ couplingId: couplingMember.couplingId })
-    .from(couplingMember)
-    .where(and(eq(couplingMember.personId, personId), eq(couplingMember.couplingStatus, 'aktiv')))
-    .get();
-  if (membership === undefined) return { type: 'laichkugel', energy };
-  const couplingId = EntityId.parse(membership.couplingId);
-  const state = db.select({ state: island.state }).from(island).where(eq(island.couplingId, couplingId)).get()?.state;
+  const coupling = activeCoupling(tx, personId);
+  if (coupling === null) return { type: 'laichkugel', energy };
+  const { couplingId, islandState: state } = coupling;
   if (state === 'aktiv') return { type: 'geschluepft', island: readHatchedIsland(tx, { couplingId, personId, energy }) };
   // Die Insel kommt im selben Pull wie die Kopplung; bis sie da ist, wartet Momo noch im Ei.
   if (state !== 'wartet_auf_rollen') return { type: 'laichkugel', energy };
+  const db = sqliteOf(tx);
   const partner = db
     .select({ displayName: couplingMember.displayName })
     .from(couplingMember)
@@ -80,10 +75,9 @@ export function readIslandStage(tx: ReadContext): IslandStage {
     .get();
   if (partner === undefined) return { type: 'laichkugel', energy };
 
-  const decisions = pendingDecisions(tx);
   // Abgelehnt oder zurückgezogen ist ein Vorschlag sofort weg; angenommen bleibt er bis zum Schlüpfen sichtbar.
-  const decided = new Set(decisions.filter((decision) => decision.decision !== 'annehmen').map((decision) => decision.actionId));
-  const accepted = new Set(decisions.filter((decision) => decision.decision === 'annehmen').map((decision) => decision.actionId));
+  const pending = pendingDecisions(tx);
+  const { decided, accepted } = pending;
   const canonical = db
     .select()
     .from(sharedAction)
@@ -97,9 +91,7 @@ export function readIslandStage(tx: ReadContext): IslandStage {
       return { action, by: action.requesterPersonId === personId ? ('self' as const) : ('partner' as const) };
     })
     .at(-1);
-  const pendingProposal = pendingRoleRequests(tx)
-    .filter((request) => !decided.has(request.actionId))
-    .at(-1);
+  const pendingProposal = pendingRequest(tx, 'rollenwahl', pending);
   // Ein bestätigter offener Vorschlag geht einem vorgemerkten vor: Gleichzeitig vorgemerkte Anträge
   // lehnt der Server ab, sobald ein anderer offen ist.
   const proposal: RoleProposal | null =
@@ -117,60 +109,27 @@ export function readIslandStage(tx: ReadContext): IslandStage {
   return { type: 'rollenwahl', partnerDisplayName: partner.displayName, proposal };
 }
 
-function pendingRoleRequests(tx: ReadContext) {
-  return pendingCommandPayloads(tx, 'requestSharedAction')
-    .map((payload) => RequestSharedAction.parse(payload))
-    .filter((request): request is Extract<RequestSharedAction, { type: 'rollenwahl' }> => request.type === 'rollenwahl');
-}
-
-function pendingDecisions(tx: ReadContext) {
-  return pendingCommandPayloads(tx, 'decideSharedAction').map((payload) => DecideSharedAction.parse(payload));
-}
-
 /** Ob die Person den offenen Vorschlag des Partners noch beantworten kann. */
 function answerable(tx: ReadContext, actionId: EntityId): boolean {
   const stage = readIslandStage(tx);
   return stage.type === 'rollenwahl' && stage.proposal?.by === 'partner' && stage.proposal.actionId === actionId && !stage.proposal.accepted;
 }
 
-/** Ergebnis eines Befehls der Rollenwahl; `nicht_moeglich`, wenn der lokale Stand ihn nicht zulässt. */
-export type RoleChoiceOutcome = 'vorgemerkt' | 'nicht_moeglich';
-
-export type RoleChoiceDependencies = Readonly<{
-  writer: SyncWriter;
-  newId: () => EntityId;
-  /** Zone des Geräts für `decideSharedAction`; bei einer Annahme wird sie die Zeitzone der Insel. */
-  timeZone: () => DecideSharedAction['timeZone'];
-}>;
+/** Ergebnis eines Befehls der Rollenwahl. */
+export type RoleChoiceOutcome = SharedActionOutcome;
 
 /**
  * Die Befehle der Rollenwahl, je in der Transaktion des Aufrufers. Vorschlagen geht nur ohne offenen
  * Vorschlag, annehmen und ablehnen nur einen des Partners, zurückziehen nur einen eigenen. Annehmen ist
  * das Schlüpfen; es geschieht auf dem Server (#184), bis zum Sync ist es nur vorgemerkt.
  */
-export function roleChoiceCommands({ writer, newId, timeZone }: RoleChoiceDependencies) {
-  const decide = (tx: TransactionContext, actionId: EntityId, decision: SharedActionDecision) =>
-    writer.command(tx, {
-      type: 'decideSharedAction',
-      businessKey: sharedActionDecisionKey(actionId),
-      payload: DecideSharedAction.parse({ actionId, decision, timeZone: timeZone() }),
-      knownServerVersion: null,
-      affectedRefs: [],
-      referencePaths: [],
-    });
+export function roleChoiceCommands({ writer, newId, timeZone }: SharedActionDependencies) {
+  const decide = (tx: TransactionContext, actionId: EntityId, decision: SharedActionDecision) => decideSharedAction(writer, tx, { actionId, decision, timeZone: timeZone() });
   return {
     propose(tx: TransactionContext, proposerRole: IslandRole): RoleChoiceOutcome {
       const stage = readIslandStage(tx);
       if (stage.type !== 'rollenwahl' || stage.proposal !== null) return 'nicht_moeglich';
-      const actionId = newId();
-      writer.command(tx, {
-        type: 'requestSharedAction',
-        businessKey: sharedActionRequestKey(actionId),
-        payload: RequestSharedAction.parse({ type: 'rollenwahl', actionId, payload: { proposerRole } }),
-        knownServerVersion: null,
-        affectedRefs: [],
-        referencePaths: [],
-      });
+      requestSharedAction(writer, tx, { type: 'rollenwahl', actionId: newId(), payload: { proposerRole } });
       return 'vorgemerkt';
     },
     accept(tx: TransactionContext, actionId: EntityId): RoleChoiceOutcome {

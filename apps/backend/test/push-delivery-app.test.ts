@@ -556,11 +556,12 @@ describe('Nachricht je Intent-Typ', { timeout: 30_000 }, () => {
         interruptionLevel: 'active',
       });
     }
-    // Spezifikation 5 liefert Anfeuern und Entkopplung, Spezifikation 4 bisher Rollenwahl, Levelaufstieg, neues Gebiet,
-    // Challenge-Vorschlag und Challenge-Erfolg.
+    // Spezifikation 5 liefert Anfeuern und Entkopplung, Spezifikation 4 bisher Rollenwahl, Rollentausch (#196),
+    // Levelaufstieg, neues Gebiet, Challenge-Vorschlag und Challenge-Erfolg.
     expect([...sent.values()].map((message) => message.title).sort()).toEqual([
       'Anna feuert dich an',
       'Anna hat eure Kopplung beendet',
+      'Anna möchte die Rollen tauschen',
       'Anna schlägt eine Challenge vor',
       'Anna schlägt eure Rollen vor',
       'Challenge geschafft 🎉',

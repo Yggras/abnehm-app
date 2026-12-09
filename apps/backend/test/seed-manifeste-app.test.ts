@@ -121,6 +121,7 @@ manifestSuite('challenge-abgelaufen');
 manifestSuite('challenge-beendet');
 manifestSuite('projekt-abschluss');
 manifestSuite('momo-schrank');
+manifestSuite('rollentausch-offen');
 manifestSuite('budgetvorschlag-senken');
 manifestSuite('budgetvorschlag-anheben');
 manifestSuite('onboarding-unterbrochen');

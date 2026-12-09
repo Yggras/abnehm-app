@@ -1,0 +1,107 @@
+# Gerätelauf Rollentausch (Spezifikation 4, Abschnitte 2.5 und 7; #196). Die Bildschirmfotos sind die Vorlage der
+# Impeccable-Kritik des Momo-Sheets mit der Hauptaufgabe „einen Rollentausch vorschlagen oder zurückziehen“.
+#
+# Teil 1: Seed `rollentausch-offen` als Philipp (Bauen). Sein Antrag von heute Morgen ist offen; das Momo-Sheet
+# zeigt „Vorschlag gesendet“. Er zieht zurück und sieht wieder „Rollen tauschen“.
+# Teil 2: Derselbe Seed als Anna (Natur). „Wir“ zeigt Philipps Anfrage, „Ansehen“ öffnet das Momo-Sheet. Anna nimmt
+# an; mit dem Sync hat sie Bauen.
+#
+# Momo steht auf der Lichtung; auf dem iPhone SE bei 45 % / 46 %, auf `medium_phone` bei 46 % / 47 % (siehe
+# `schrank`). Nicht im Standardumfang von `scripts/e2e-run`; Aufruf mit `--ablauf rollentausch`.
+appId: ${APP_ID}
+name: Rollentausch
+---
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - setAirplaneMode: disabled
+
+# Teil 1: Philipp zieht seinen Antrag zurück --------------------------------------------------------------
+- launchApp:
+    clearState: true
+    clearKeychain: true
+- runFlow:
+    file: teilablaeufe/link.yaml
+    env:
+      LINK: seed?szenario=rollentausch-offen&installation=philipp-iphone&ziel=/momo
+# „So wächst Momo“ erscheint beim ersten Öffnen nach dem Schlüpfen (siehe `bau-modus`).
+- extendedWaitUntil:
+    visible: "Verstanden|Momos Insel, Level 3.*"
+    timeout: 30000
+- runFlow:
+    when:
+      visible: "Verstanden"
+    commands:
+      - tapOn: "Verstanden"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn:
+          point: "45%,46%"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn:
+          point: "46%,47%"
+- extendedWaitUntil:
+    visible: "Schrank"
+    timeout: 10000
+- scrollUntilVisible:
+    element: "Zurückziehen"
+    direction: DOWN
+    timeout: 10000
+- assertVisible: "Vorschlag gesendet"
+- assertVisible: "Anna entscheidet in „Wir“."
+- takeScreenshot: rollentausch-1-gesendet
+- tapOn: "Zurückziehen"
+- extendedWaitUntil:
+    visible: "Rollen tauschen"
+    timeout: 10000
+- assertVisible: "Du: Bauen · Anna: Natur"
+- assertVisible: "Was ihr gebaut habt, bleibt stehen."
+- assertNotVisible: "Vorschlag gesendet"
+- takeScreenshot: rollentausch-2-tauschen
+
+# Teil 2: Anna nimmt über „Wir“ an ----------------------------------------------------------------------
+- launchApp:
+    clearState: true
+    clearKeychain: true
+- runFlow:
+    file: teilablaeufe/link.yaml
+    env:
+      LINK: seed?szenario=rollentausch-offen&installation=anna-android&ziel=/momo
+# Erst „So wächst Momo“ schließen; es erschiene sonst beim ersten Öffnen des Tabs über dem Momo-Sheet.
+- extendedWaitUntil:
+    visible: "Verstanden|Momos Insel, Level 3.*"
+    timeout: 30000
+- runFlow:
+    when:
+      visible: "Verstanden"
+    commands:
+      - tapOn: "Verstanden"
+- tapOn:
+    id: tab-partner
+- extendedWaitUntil:
+    visible: "Philipp möchte die Rollen tauschen"
+    timeout: 10000
+- takeScreenshot: rollentausch-3-wir
+- tapOn: "Ansehen"
+- extendedWaitUntil:
+    visible: "Danach hast du Bauen. Was ihr gebaut habt, bleibt stehen."
+    timeout: 10000
+- scrollUntilVisible:
+    element: "Ablehnen"
+    direction: DOWN
+    timeout: 10000
+- assertVisible: "Philipp möchte die Rollen tauschen"
+- takeScreenshot: rollentausch-4-entscheiden
+- tapOn: "Annehmen"
+# Vorgemerkt, dann getauscht: Der Sync bringt die neuen Rollen, das Sheet zeigt wieder „Rollen tauschen“.
+- extendedWaitUntil:
+    visible: "Du: Bauen · Philipp: Natur"
+    timeout: 30000
+- assertVisible: "Rollen tauschen"
+- takeScreenshot: rollentausch-5-getauscht

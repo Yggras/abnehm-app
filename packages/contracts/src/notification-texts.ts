@@ -161,6 +161,11 @@ export const notificationTexts = defineNotificationTexts({
     RoleRequestPayload.extend({ kind: z.literal('rollenwahl') }),
     ({ senderDisplayName }) => ({ title: `${senderDisplayName} schlägt eure Rollen vor`, body: 'Wenn du zustimmst, schlüpft Momo 🐣' }),
   ),
+  /** Spezifikation 4, Abschnitt 12: an den Partner (#196); entschieden wird auf „Wir“. */
+  'rollen_anfrage.rollentausch': notificationText(
+    RoleRequestPayload.extend({ kind: z.literal('rollentausch') }),
+    ({ senderDisplayName }) => ({ title: `${senderDisplayName} möchte die Rollen tauschen`, body: 'Du entscheidest in „Wir“.' }),
+  ),
   /**
    * Spezifikation 4, Abschnitt 12: an den Partner (#210). Den Namen der Vorlage ergänzt der Zusteller aus
    * dem Spielkatalog (`templateName`); die Payload selbst trägt nur den Schlüssel.

@@ -118,6 +118,10 @@ _Avoid_: Klasse, Beruf
 Der Vorschlag einer Person, welche Rolle sie und welche ihr Partner übernimmt, den der Partner annehmen oder ablehnen kann; mit der Annahme schlüpft Momo. Der Vorschlag hat keine Frist und lässt sich zurückziehen.
 _Avoid_: Rollenzuweisung, Rollentausch
 
+**Rollentausch**:
+Der Antrag einer Person, nach dem Schlüpfen die Rollen beider zu tauschen, den der Partner annehmen oder ablehnen kann. Felder und Gebautes bleiben bei ihrer Person; für neue Bauten und Einzahlungen gilt die neue Rolle. Der Antrag lässt sich zurückziehen.
+_Avoid_: Rollenwechsel, Rollenwahl
+
 **Eigene Ecke**:
 Der Inselbereich einer Person, den sie unabhängig von ihrer Rolle allein frei gestalten kann.
 _Avoid_: Privatbereich, Inselhälfte

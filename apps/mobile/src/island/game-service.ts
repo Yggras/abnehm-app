@@ -38,10 +38,11 @@ import { dressMomo, type DressOutcome } from './momo-wardrobe';
 import { createMoodState, distinct } from './mood-state';
 import { placeObject, upgradeObject, type PlaceOutcome, type UpgradeOutcome } from './object-commands';
 import { readIslandStage, roleChoiceCommands, type IslandStage, type RoleChoiceOutcome } from './role-choice';
+import { answerable, roleSwapCommands, type RoleSwapOutcome } from './role-swap';
 
 // Spieldienst der App für den Tab „Momo“ (Spezifikation 4, Abschnitt 1): ein Lesemodell der Stufe von
-// der Laichkugel über die Rollenwahl (#180) bis zur geschlüpften Insel (#184), die Befehle der Rollenwahl,
-// Bauen (#191), Aufwerten und Platzieren (#194), Ansehen und Abholen der Insel-Ereignisse (#202), Momo ankleiden (#206), das Einmal-Flag „So wächst Momo“, Momos Reaktionen und Stimmungen (#188) samt Levelfeier (#200), gemeinsame Challenges (#210) und die Beiträge an „Heute“
+// der Laichkugel über die Rollenwahl (#180) bis zur geschlüpften Insel (#184), die Befehle der Rollenwahl und des
+// Rollentauschs (#196), Bauen (#191), Aufwerten und Platzieren (#194), Ansehen und Abholen der Insel-Ereignisse (#202), Momo ankleiden (#206), das Einmal-Flag „So wächst Momo“, Momos Reaktionen und Stimmungen (#188) samt Levelfeier (#200), gemeinsame Challenges (#210) und die Beiträge an „Heute“
 // (`momo.character`) und „Wir“ (`pending_shared_action`, `shared_event`, `challenge`). Die App-Sitzung erzeugt ihn je
 // geöffneter Kontodatenbank und meldet ihn an (`src/session/device-session.ts`).
 
@@ -80,6 +81,14 @@ export type GameService = Readonly<{
   declineRoles(actionId: EntityId): RoleChoiceOutcome;
   /** Zieht den eigenen offenen Vorschlag zurück. */
   withdrawRoles(actionId: EntityId): RoleChoiceOutcome;
+  /** Beantragt auf der geschlüpften Insel den Rollentausch; offline nur vorgemerkt (#196). */
+  proposeRoleSwap(): RoleSwapOutcome;
+  /** Nimmt den Rollentausch des Partners an; getauscht wird auf dem Server mit dem nächsten Sync. */
+  acceptRoleSwap(actionId: EntityId): RoleSwapOutcome;
+  /** Lehnt den Rollentausch des Partners ab. */
+  declineRoleSwap(actionId: EntityId): RoleSwapOutcome;
+  /** Zieht den eigenen offenen Rollentausch zurück. */
+  withdrawRoleSwap(actionId: EntityId): RoleSwapOutcome;
   /**
    * Baut einen Bauplan auf ein eigenes freies Feld; die eigene Hälfte wächst sofort, auch offline. Ein
    * Levelaufstieg entsteht erst über den Sync (#191).
@@ -144,6 +153,11 @@ export type GameService = Readonly<{
 const inviteAction = { actionId: 'momo.invite_partner', target: { type: 'partner.invite' } } as const;
 const roleChoiceAction = { actionId: 'momo.open_role_choice', target: { type: 'momo', view: 'rollenwahl' } } as const;
 const answerRoleChoiceAction = { actionId: 'wir.answer_role_choice', target: { type: 'momo', view: 'rollenwahl' } } as const;
+/**
+ * Auf der geschlüpften Insel öffnet die Ansicht `rollenwahl` das Momo-Sheet mit dem Rollentausch (#196). So bleibt
+ * der Routenkatalog aus Spezifikation 0 unverändert (Entscheidung dieses Tickets, nicht belegt).
+ */
+const answerRoleSwapAction = { actionId: 'wir.answer_role_swap', target: { type: 'momo', view: 'rollenwahl' } } as const;
 const openIslandAction = { actionId: 'wir.open_island', target: { type: 'momo' } } as const;
 const openProjectAction = { actionId: 'wir.open_project', target: { type: 'momo', view: 'projekt' } } as const;
 
@@ -155,7 +169,9 @@ const openProjectAction = { actionId: 'wir.open_project', target: { type: 'momo'
 const reactionMsOf = (events: readonly MomoEvent[]) => (events.includes('levelaufstieg') ? messageStandingTime.default : motion.duration.celebrate);
 
 export function createGameService({ database, writer, clock, newId, haptics, refresh, planReader }: GameServiceDependencies): GameService {
-  const commands = roleChoiceCommands({ writer, newId, timeZone: () => TimeZone.parse(clock.read().timeZone) });
+  const timeZone = () => TimeZone.parse(clock.read().timeZone);
+  const commands = roleChoiceCommands({ writer, newId, timeZone });
+  const swaps = roleSwapCommands({ writer, newId, timeZone });
   const challenges = challengeCommands({ writer, newId });
 
   /** Eigener Anteil je Vorlage aus den sieben lokalen Tagen ab heute. */
@@ -250,6 +266,10 @@ export function createGameService({ database, writer, clock, newId, haptics, ref
       }),
     declineRoles: (actionId) => database.transaction((tx) => commands.decline(tx, actionId)),
     withdrawRoles: (actionId) => database.transaction((tx) => commands.withdraw(tx, actionId)),
+    proposeRoleSwap: () => database.transaction((tx) => swaps.propose(tx)),
+    acceptRoleSwap: (actionId) => database.transaction((tx) => swaps.accept(tx, actionId)),
+    declineRoleSwap: (actionId) => database.transaction((tx) => swaps.decline(tx, actionId)),
+    withdrawRoleSwap: (actionId) => database.transaction((tx) => swaps.withdraw(tx, actionId)),
     build: (request) => database.transaction((tx) => buildObject(tx, { writer, newId, clock }, request)),
     upgrade: (islandObjectId) => database.transaction((tx) => upgradeObject(tx, { writer, newId, clock }, { islandObjectId })),
     place: (islandObjectId, target) => database.transaction((tx) => placeObject(tx, { writer, newId, clock }, { islandObjectId, target })),
@@ -311,7 +331,8 @@ export function momoCharacterOf(stage: IslandStage): TodayState<'momo.character'
 
 /**
  * Beiträge an „Wir“: `pending_shared_action` nur für die Person, die antworten muss, also für den
- * bestätigten Vorschlag des Partners in der aktiven Kopplung, solange sie ihn nicht schon angenommen hat.
+ * bestätigten Vorschlag des Partners in der aktiven Kopplung, solange sie ihn nicht schon angenommen hat: vor dem
+ * Schlüpfen die Rollenwahl, danach der Rollentausch (#196).
  * Aktionen einer archivierten Kopplung sind beendet, auch wenn sie lokal noch offen sind (#107);
  * `readIslandStage` liest nur die aktive. Nach dem Schlüpfen die gemeinsamen Ereignisse der Insel für
  * „Neu bei euch“ als `shared_event`, etwa „Momo ist geschlüpft“ (#184), „Levelaufstieg“ (#200) und „Projekt fertig“
@@ -321,10 +342,23 @@ export function wirContributionsOf(stage: IslandStage): ContributionState<WirCon
   if (stage.type === 'ohne_person') return { type: 'loading' };
   if (stage.type === 'geschluepft') {
     if (stage.island === null) return { type: 'loading' };
-    const { islandId, sharedEvents, project } = stage.island;
+    const { islandId, sharedEvents, project, roleSwap, partnerDisplayName } = stage.island;
     return {
       type: 'ready',
       data: [
+        ...(roleSwap !== null && roleSwap.createdAt !== null && answerable(roleSwap)
+          ? [
+              {
+                type: 'pending_shared_action',
+                id: roleSwap.actionId,
+                dataAsOf: roleSwap.createdAt,
+                action: answerRoleSwapAction,
+                actionId: roleSwap.actionId,
+                kind: 'rollentausch',
+                requesterDisplayName: partnerDisplayName,
+              } satisfies WirContribution,
+            ]
+          : []),
         {
           type: 'community_project',
           id: project.projectId,

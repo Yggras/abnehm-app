@@ -73,21 +73,48 @@ const sharedActionEntity: SyncEntityAdapter<EntityData, SharedAction> = {
   },
 };
 
+const couplingMemberRows = serverManaged({
+  entityType: 'coupling_member',
+  ownerField: 'couplingId',
+  record: CouplingMemberRecord,
+  table: couplingMember,
+  // Den Status spiegelt das Mitglied von seiner Kopplung; der Pull liefert sie als Ziel des Fremdschlüssels zuerst (#352).
+  mirrored(data, tx) {
+    const parent = sqliteOf(tx).select({ status: coupling.status }).from(coupling).where(eq(coupling.id, data.couplingId)).get();
+    if (parent === undefined) throw new Error('Kopplungsmitglied ohne lokale Kopplung');
+    return { couplingStatus: parent.status };
+  },
+});
+
+/**
+ * Je Kopplung ist eine Rolle eindeutig, lokal wie in Postgres (`coupling_member_role_uq`). Ein Rollentausch (#196)
+ * kommt als zwei Mitglieder, jedes an der Stelle seiner letzten Änderung und womöglich auf zwei Pull-Seiten. Hält
+ * das andere Mitglied lokal noch die eingehende Rolle, übernimmt es vorläufig die frei werdende; sein eigener
+ * Datensatz folgt im selben Pull. Ein veralteter Datensatz ändert nichts.
+ */
+const couplingMemberEntity: SyncEntityAdapter<EntityData, CouplingMemberRecord> = {
+  ...couplingMemberRows,
+  applyCanonical(tx, record) {
+    const { couplingId, role } = record.data;
+    const db = sqliteOf(tx);
+    const local = db.select({ role: couplingMember.role, serverVersion: couplingMember.serverVersion }).from(couplingMember).where(eq(couplingMember.id, record.entityId)).get();
+    const stale = local?.serverVersion != null && BigInt(local.serverVersion) > BigInt(record.serverVersion);
+    if (!stale && role !== null) {
+      const holder = and(eq(couplingMember.couplingId, couplingId), eq(couplingMember.role, role), ne(couplingMember.id, record.entityId));
+      if (db.select({ id: couplingMember.id }).from(couplingMember).where(holder).get() !== undefined) {
+        // Die Eindeutigkeit gilt je Zeile: erst die eigene Rolle abgeben, dann übernimmt sie das andere Mitglied.
+        db.update(couplingMember).set({ role: null }).where(eq(couplingMember.id, record.entityId)).run();
+        db.update(couplingMember).set({ role: local?.role ?? null }).where(holder).run();
+      }
+    }
+    couplingMemberRows.applyCanonical(tx, record);
+  },
+};
+
 export const couplingSyncEntities: readonly SyncEntityAdapter[] = [
   // Die Kopplung ist selbst die Eigentumsgrenze; ihr Paar setzt nur der Server.
   serverManaged({ entityType: 'coupling', ownerField: 'personLowId', record: CouplingRecord, table: coupling }),
-  serverManaged({
-    entityType: 'coupling_member',
-    ownerField: 'couplingId',
-    record: CouplingMemberRecord,
-    table: couplingMember,
-    // Den Status spiegelt das Mitglied von seiner Kopplung; der Pull liefert sie als Ziel des Fremdschlüssels zuerst (#352).
-    mirrored(data, tx) {
-      const parent = sqliteOf(tx).select({ status: coupling.status }).from(coupling).where(eq(coupling.id, data.couplingId)).get();
-      if (parent === undefined) throw new Error('Kopplungsmitglied ohne lokale Kopplung');
-      return { couplingStatus: parent.status };
-    },
-  }),
+  couplingMemberEntity,
   serverManaged({ entityType: 'island', ownerField: 'couplingId', record: IslandRecord, table: island }),
   sharedActionEntity,
 ];
