@@ -4,6 +4,7 @@ import { followSource } from '../shell/followed-source';
 import { createOpenedModule, useOpenedModule } from '../shell/opened-module';
 import type { GoalSettingsState } from './goal-settings';
 import type { Plan } from './plan';
+import type { WeeklyPlanSettingsState } from './weekly-plan-settings';
 
 // Das Plan-Modul des geöffneten Kontos für die Einstellungsseiten von Ziele & Onboarding (Spezifikation 1,
 // Abschnitt 10). Die App-Sitzung meldet es je geöffneter Kontodatenbank an und löst es beim Sperren wieder
@@ -27,5 +28,15 @@ export const appGoalSettings = followSource<GoalSettingsState>({ type: 'loading'
 export function useGoalSettings(): GoalSettingsState {
   const [state, setState] = useState<GoalSettingsState>({ type: 'loading' });
   useEffect(() => appGoalSettings.source.subscribe(setState), []);
+  return state;
+}
+
+/** Lesemodell der Seite „Wochenplan“ für das geöffnete Konto (#149); ohne geöffnetes Konto lädt es. */
+export const appWeeklyPlanSettings = followSource<WeeklyPlanSettingsState>({ type: 'loading' });
+
+/** Der jüngste Zustand der Seite „Wochenplan“. */
+export function useWeeklyPlanSettings(): WeeklyPlanSettingsState {
+  const [state, setState] = useState<WeeklyPlanSettingsState>({ type: 'loading' });
+  useEffect(() => appWeeklyPlanSettings.source.subscribe(setState), []);
   return state;
 }

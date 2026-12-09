@@ -1,4 +1,4 @@
-import type { LocalDate } from '@abnehm/contracts/base';
+import type { BausteinKey, LocalDate, Weekday } from '@abnehm/contracts/base';
 import { bodyInputLimits, type SafetyTrigger } from '@abnehm/contracts/goal-calculator';
 import type { ActivityLevel } from '@abnehm/contracts/person';
 import type { Pace } from '@abnehm/contracts/ports';
@@ -6,7 +6,7 @@ import type { BudgetSource, BudgetSuggestionDirection } from '@abnehm/contracts/
 
 import { kcalText } from '../nutrition/texts';
 import { activityLevelParts, bodyDataTexts, onboardingTexts, safetyCheckTexts } from '../onboarding/texts';
-import { longDateText, monthNames, thousandthsWithOneDecimal } from '../shell/texts';
+import { bausteinNames, germanList, longDateText, monthNames, thousandthsWithOneDecimal, weekdayNames } from '../shell/texts';
 import { kgText } from '../trackers/weight-texts';
 
 export { kcalText, kgText };
@@ -185,6 +185,42 @@ export const budgetSuggestionTexts = {
     ueberholt: 'Dieser Vorschlag gilt nicht mehr, weil sich deine Ziele inzwischen geändert haben.',
     unbekannt: 'Diesen Vorschlag gibt es nicht mehr.',
   },
+} as const;
+
+const bausteinList = (bausteine: readonly BausteinKey[]) => germanList(bausteine.map((key) => bausteinNames[key]));
+
+/**
+ * Sichtbare Texte und zugängliche Namen der Einstellungsseite „Wochenplan“ (Spezifikation 1, Abschnitte 4 und
+ * 10; #149). Den Satz zur Schwelle der Sporteinheit übernimmt Onboarding-Schritt 8 wörtlich. Alle Sätze sind
+ * Designwerte (nicht belegt).
+ */
+export const weeklyPlanSettingsTexts = {
+  loading: 'Wochenplan wird geladen',
+  empty: 'Dein Wochenplan entsteht bei der Einrichtung.',
+  intro: 'Momo hat an jedem Wochentag drei Tagesziele. Belege sie so, wie es zu deiner Woche passt. Änderungen gelten ab morgen.',
+  /** Eine Fassung ab morgen ist gespeichert; die heutigen Tagesziele bleiben (Abschnitt 4). */
+  upcoming: (weekdays: readonly Weekday[]) =>
+    `Ab morgen ändern sich ${germanList(weekdays.map((weekday) => weekdayNames[weekday]))}. Deine Tagesziele für heute bleiben.`,
+  /** Schwelle der Sporteinheit = Sportwochenziel ÷ Sporttage, aufgerundet (Abschnitt 3). */
+  minimumSession: (minutes: number, weeklyMinutes: number, sportDays: number) =>
+    `Eine Sporteinheit zählt ab ${minutes} Minuten: dein Sportziel von ${weeklyMinutes} Minuten pro Woche, verteilt auf ${sportDays} ${sportDays === 1 ? 'Sporttag' : 'Sporttage'}.`,
+  noSportDay: (weeklyMinutes: number) =>
+    `Ohne Sporttag gibt es keine Mindestdauer für eine Sporteinheit. Dein Sportziel von ${weeklyMinutes} Minuten pro Woche bleibt.`,
+  /** Titel des Auswahl-Sheets eines Platzes, etwa „Montag, Platz 3“. */
+  place: (weekday: Weekday, place: number) => `${weekdayNames[weekday]}, Platz ${place}`,
+  /** Zugänglicher Name eines Platzes, etwa „Montag, Platz 3: Gewogen“. */
+  slotLabel: (weekday: Weekday, place: number, baustein: BausteinKey) => `${weekdayNames[weekday]}, Platz ${place}: ${bausteinNames[baustein]}`,
+  /** Unter einem Tag, der sich gegenüber dem heute gültigen Plan ändert. */
+  previously: (bausteine: readonly BausteinKey[]) => `bisher: ${bausteinList(bausteine)}`,
+  sheetIntro: 'Wähle das Tagesziel für diesen Platz. Jeder Baustein steht an einem Tag nur einmal.',
+  /** Ein Baustein, der an diesem Tag schon einen anderen Platz belegt. */
+  takenBy: (place: number) => `schon auf Platz ${place}`,
+  /** Die Folge einer Wahl für die Schwelle der Sporteinheit, bevor die Person wählt. */
+  thresholdThen: (minutes: number | null) => (minutes === null ? 'dann gibt es keine Mindestdauer' : `eine Sporteinheit zählt dann ab ${minutes} Minuten`),
+  choiceLabel: (baustein: BausteinKey, detail: string | null) => (detail === null ? bausteinNames[baustein] : `${bausteinNames[baustein]}, ${detail}`),
+  save: goalTexts.save,
+  discard: 'Änderungen verwerfen',
+  leave: { ...goalTexts.leave, text: 'Du hast deinen Wochenplan geändert, aber noch nicht übernommen.' },
 } as const;
 
 /** Zugänglicher Name einer Wertzeile: „Titel: Wert, Unterzeile“. */

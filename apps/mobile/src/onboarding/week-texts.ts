@@ -1,6 +1,7 @@
 import type { BausteinKey, Weekday } from '@abnehm/contracts/base';
 
 import { bausteinNames, germanList, weekdayNames } from '../shell/texts';
+import { weeklyPlanSettingsTexts } from '../plan-settings/texts';
 import { resultTexts } from './goal-texts';
 
 // Sichtbare Texte und zugängliche Namen von Onboarding-Schritt 8 „Wochenplan“ (Spezifikation 1, Abschnitte 4
@@ -32,9 +33,8 @@ export const weeklyPlanTexts = {
   dayLabel: (weekday: Weekday, bausteine: readonly BausteinKey[]) => `${weekdayNames[weekday]}: ${names(bausteine)}`,
   /** Über der Vorschau: die zwei Ziele, die jeden Tag gelten; je Wochentag steht dann nur das dritte. */
   everyDay: (bausteine: readonly BausteinKey[]) => `Jeden Tag: ${names(bausteine)}. Dazu je Wochentag:`,
-  /** Schwelle der Sporteinheit = Sportwochenziel ÷ Sporttage, aufgerundet (Abschnitt 3). */
-  minimumSession: (minutes: number, weeklyMinutes: number, sportDays: number) =>
-    `Eine Sporteinheit zählt ab ${minutes} Minuten: dein Sportziel von ${weeklyMinutes} Minuten pro Woche, verteilt auf ${sportDays} ${sportDays === 1 ? 'Sporttag' : 'Sporttage'}.`,
+  /** Schwelle der Sporteinheit, wörtlich wie auf der Einstellungsseite „Wochenplan“. */
+  minimumSession: weeklyPlanSettingsTexts.minimumSession,
   noSportDay: (weeklyMinutes: number) =>
     `Ohne Sporttag gibt es kein Tagesziel „${bausteinNames.sporteinheit}“. Dein Sportziel von ${weeklyMinutes} Minuten pro Woche bleibt.`,
   save: 'Plan speichern',

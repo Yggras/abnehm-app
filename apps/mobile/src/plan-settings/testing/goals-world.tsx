@@ -7,13 +7,13 @@ import { fakeWeightTrendReader } from '../../area-ports/testing/fakes';
 import { ClockProvider } from '../../clock/clock-context';
 import { goalVersion, outbox } from '../../local-db/schema';
 import { sqliteOf } from '../../local-db/sqlite';
-import { appGoalSettings, appPlan } from '../../plan';
+import { appGoalSettings, appPlan, appWeeklyPlanSettings } from '../../plan';
 import { createPlanTodayWorld, type PlanTodayWorld } from '../../plan/testing/today-world';
 import { MessageHostProvider } from '../../shell/MessageHost';
 
-// Test-Welt der Einstellungsseiten von Ziele & Onboarding (Spezifikation 1, Abschnitt 10): das echte
-// Plan-Modul über einer SQLite-Datei mit den Migrationen der App (Test-Adapter der lokalen Datenbank,
-// `createPlanTodayWorld`), angemeldet wie im Composition Root. Das Basisgewicht der Prognose und das letzte
+// Test-Welt der Einstellungsseiten „Ziele“ und „Wochenplan“ von Ziele & Onboarding (Spezifikation 1,
+// Abschnitt 10): das echte Plan-Modul über einer SQLite-Datei mit den Migrationen der App (Test-Adapter der
+// lokalen Datenbank, `createPlanTodayWorld`), angemeldet wie im Composition Root. Das Basisgewicht der Prognose und das letzte
 // Tagesgewicht der Neuberechnung liefert der Fixture-Adapter des `WeightTrendReader` aus #104, Gewichtseinträge
 // nimmt dessen `WeightRecorder` an.
 
@@ -37,14 +37,14 @@ export async function createGoalsWorld(
 ): Promise<GoalsWorld> {
   const world = await createPlanTodayWorld(clock, { weightRecorder });
   const ticks = new Set<() => void>();
+  const refresh = (update: () => void) => {
+    ticks.add(update);
+    return () => ticks.delete(update);
+  };
   const stops = [
     appPlan.opened(world.plan),
-    appGoalSettings.opened(
-      world.plan.goalSettings(fakeWeightTrendReader({ latest }), (update) => {
-        ticks.add(update);
-        return () => ticks.delete(update);
-      }),
-    ),
+    appGoalSettings.opened(world.plan.goalSettings(fakeWeightTrendReader({ latest }), refresh)),
+    appWeeklyPlanSettings.opened(world.plan.weeklyPlanSettings(refresh)),
   ];
   function Layout() {
     return (

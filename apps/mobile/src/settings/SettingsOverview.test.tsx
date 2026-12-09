@@ -101,8 +101,19 @@ test('„Ziele“ öffnet die Seite des Plan-Moduls statt eines Platzhalters (#1
   expect(screen).toHavePathname('/settings');
 });
 
+test('„Wochenplan“ öffnet den Editor des Plan-Moduls statt eines Platzhalters (#149)', async () => {
+  await openOverview();
+
+  await user.press(screen.getByRole('button', { name: 'Wochenplan' }));
+
+  expect(screen).toHavePathname('/settings/weekly_plan');
+  expect(await screen.findByRole('header', { name: 'Wochenplan' })).toBeOnTheScreen();
+  expect(screen.queryByText('Dieser Bereich ist noch in Arbeit.')).not.toBeOnTheScreen();
+  await act(() => testRouter.back());
+  expect(screen).toHavePathname('/settings');
+});
+
 test.each([
-  ['Wochenplan', '/settings/weekly_plan', 'Wochenplan', 'Kommt mit: Ziele & Onboarding'],
   ['Apple Health', '/settings/health', 'Gesundheitsdaten', 'Kommt mit: Wasser, Sport, Gewicht & Health'],
 ])('„%s“ öffnet %s mit deutschem Platzhalter, System-Zurück führt zur Übersicht', async (row, pathname, title, owner) => {
   await openOverview();
