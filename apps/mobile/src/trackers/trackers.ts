@@ -236,7 +236,10 @@ export function createTrackers(dependencies: TrackerDependencies): Trackers {
   const importedUndoToken = (undo: ImportedUndo) => tokens.issue(database, (tx) => undoImported(tx, dependencies, undo));
 
   return {
-    addWater: (input) => waterOutcome(database.transaction((tx) => addWaterEntry(tx, dependencies, input))),
+    addWater(input) {
+      const { undo, ...message } = database.transaction((tx) => addWaterEntry(tx, dependencies, input));
+      return { ...message, undoToken: tokens.issue(database, (tx) => undoWater(tx, dependencies, undo)) };
+    },
     updateWater: (entryId, input) => waterOutcome(database.transaction((tx) => updateWaterEntry(tx, dependencies, entryId, input))),
     deleteWater: (entryId) => waterOutcome(database.transaction((tx) => deleteWaterEntry(tx, dependencies, entryId))),
     recordWeight: (input) => weightOutcome(database.transaction((tx) => recordWeightEntry(tx, dependencies, dependencies.newId(), input))),

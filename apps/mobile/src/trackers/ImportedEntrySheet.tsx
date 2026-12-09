@@ -5,9 +5,9 @@ import { activityTypes } from '@abnehm/contracts/tracker-rules';
 import type { ActivityType } from '@abnehm/contracts/trackers';
 
 import { Button, ListGroup, ListRow, Notice, Sheet } from '../design';
-import { activityNames } from '../shell/texts';
+import { activityNames, dayText } from '../shell/texts';
 import { activityIcons } from './activity-icons';
-import { dayText, originNames, sourceAppText, timeText } from './entry-texts';
+import { originNames, sourceAppText, timeText } from './entry-texts';
 import { SheetLayout } from './SheetLayout';
 import type { SportListEntry } from './sport-week';
 import { kcalText, sportTexts } from './sport-texts';

@@ -200,17 +200,23 @@ test('blättert in die Vergangenheit und zurück, aber nicht über heute hinaus'
   expect(screen.getByRole('button', { name: 'Nächster Tag' })).toBeDisabled();
 });
 
-test('an einem früheren Tag tragen Glas und „Eigene Menge“ auf diesen Tag nach, zur Uhrzeit von jetzt', async () => {
+test('an einem früheren Tag tragen Glas und „Eigene Menge“ auf diesen Tag nach, zur Uhrzeit von jetzt; die Meldung nennt den Tag', async () => {
   const world = await open();
   await user.press(screen.getByRole('button', { name: 'Voriger Tag' }));
   await settle();
 
   await user.press(screen.getByRole('button', { name: 'Glas 250 ml' }));
   await settle();
+  // Wer nur zurückgeblättert hat, sieht, auf welchen Tag die Buchung ging (#362). „für“ und der Tag bleiben
+  // in einer Zeile (geschützte Leerzeichen).
+  expect(screen.getByText('+250 ml Wasser für\u00A0gestern')).toBeOnTheScreen();
+  expect(screen.queryByText('+250 ml Wasser')).not.toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: 'Rückgängig' })).toBeOnTheScreen();
   await user.press(screen.getByRole('button', { name: 'Eigene Menge' }));
   await user.type(within(screen.getByTestId('sheet')).getByLabelText('Menge'), '400');
   await user.press(within(screen.getByTestId('sheet')).getByRole('button', { name: 'Speichern' }));
   await settle();
+  expect(screen.getByText('+400 ml Wasser für\u00A0gestern')).toBeOnTheScreen();
 
   expect(screen.getByRole('header', { name: 'Gestern, 13.10.' })).toBeOnTheScreen();
   expect(rows()).toEqual(expect.arrayContaining(['250 ml um 12:00', '400 ml um 12:00', '750 ml um 21:00']));
@@ -218,6 +224,23 @@ test('an einem früheren Tag tragen Glas und „Eigene Menge“ auf diesen Tag n
     [250, '2026-10-13'],
     [400, '2026-10-13'],
   ]);
+});
+
+test('vor gestern nennt die Meldung Wochentag und Datum, und „Rückgängig“ nimmt die Buchung zurück', async () => {
+  const world = await open();
+  await user.press(screen.getByRole('button', { name: 'Voriger Tag' }));
+  await settle();
+  await user.press(screen.getByRole('button', { name: 'Voriger Tag' }));
+  await settle();
+
+  await user.press(screen.getByRole('button', { name: 'Flasche 500 ml' }));
+  await settle();
+  expect(screen.getByText('+500 ml Wasser für\u00A0Mo,\u00A012.10.')).toBeOnTheScreen();
+  expect(living(world).filter((row) => row.localDate === '2026-10-12').map((row) => row.amountMl)).toEqual([500]);
+
+  await user.press(screen.getByRole('button', { name: 'Rückgängig' }));
+  await settle();
+  expect(living(world).filter((row) => row.localDate === '2026-10-12')).toEqual([]);
 });
 
 test('ohne gültige Zielversion zeigt er die Menge ohne Balken', async () => {

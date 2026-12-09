@@ -45,19 +45,25 @@ describe('addWater an einem früheren Tag', () => {
 
     const outcome = created.trackers.addWater({ ml: 500, localDate: LocalDate.parse('2026-10-12') });
 
-    expect(WaterAddedOutcome.parse(outcome)).toEqual({ messageKey: 'wasser.hinzugefuegt', values: { ml: 500 }, undoToken: expect.any(String) });
+    // Die Meldung nennt den Tag, gemessen am Tag beim Buchen (#362).
+    expect(WaterAddedOutcome.parse(outcome)).toEqual({
+      messageKey: 'wasser.nachgetragen',
+      values: { ml: 500, localDate: '2026-10-12', today: '2026-10-14' },
+      undoToken: expect.any(String),
+    });
     expect(created.waters()).toEqual([
       expect.objectContaining({ amountMl: 500, loggedAt: '2026-10-12T10:00:00.000Z', localDate: '2026-10-12', timeZone: 'Europe/Berlin', utcOffsetMinutes: 120 }),
     ]);
     expect(created.reports).toEqual([{ personId: philipp, localDates: ['2026-10-12'], cause: 'eingabe' }]);
   });
 
-  it('bucht am heutigen Tag jetzt', async () => {
+  it('bucht am heutigen Tag jetzt und meldet ohne Tag', async () => {
     const created = await world();
 
-    created.trackers.addWater({ ml: 250, localDate: LocalDate.parse('2026-10-14') });
+    const outcome = created.trackers.addWater({ ml: 250, localDate: LocalDate.parse('2026-10-14') });
 
     expect(created.waters()).toEqual([expect.objectContaining({ loggedAt: noon, localDate: '2026-10-14' })]);
+    expect(WaterAddedOutcome.parse(outcome)).toEqual({ messageKey: 'wasser.hinzugefuegt', values: { ml: 250 }, undoToken: expect.any(String) });
   });
 
   it('nimmt über den Sommerzeitwechsel die Ortszeit und den Offset des gebuchten Zeitpunkts', async () => {
