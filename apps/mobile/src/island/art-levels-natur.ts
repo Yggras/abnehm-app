@@ -377,12 +377,17 @@ function firTier(x: number, base: number, w: number, h: number): ArtPrimitive[] 
   ];
 }
 
-/** Tanne: drei Etagen auf kurzem Stamm; Stufe 2 mit Zapfen, Stufe 3 mit einer jungen Tanne daneben. */
+/** Tanne: drei Etagen auf kurzem Stamm; Stufe 2 mit einer vierten Etage als Spitze, Stufe 3 mit Zapfen und einer jungen Tanne daneben. */
 function tanne(stage: Stage): ArtPrimitive[] {
   const drawing: ArtPrimitive[] = [shadow(tile * 0.45), ...trunk(8, 4), ...firTier(0, -6, 14, 16), ...firTier(0, -15, 11, 14), ...firTier(0, -24, 8, 13)];
-  if (stage >= 2) drawing.push(dot(-8, -8, 1.5, 'islandEarth'), dot(6, -17, 1.5, 'islandEarth'), dot(-3, -27, 1.5, 'islandEarth'));
-  if (stage >= 3) drawing.push(...firTier(14, 6, 4.5, 10), dot(-12, 5, 1.5, 'islandEarth'));
+  if (stage >= 2) drawing.push(...firTier(0, -31, 5.5, 12));
+  if (stage >= 3) drawing.push(cone(-8, -6), cone(7, -15), ...firTier(14, 6, 4.5, 10), cone(-12, 6));
   return drawing;
+}
+
+/** Zapfen mit Spitze unten bei (x, y). */
+function cone(x: number, y: number): ArtPrimitive {
+  return { type: 'oval', x: x - 1.6, y: y - 4, width: 3.2, height: 5, tone: 'islandEarth' };
 }
 
 /** Trauerweide: Kuppelkrone mit hängenden Zweigen; Stufe 2 mit zwei Zweigen mehr, Stufe 3 mit einem Tümpel davor. */
@@ -418,6 +423,11 @@ function kastanie(stage: Stage): ArtPrimitive[] {
   return drawing;
 }
 
+/** Eichel mit Hütchen, Mitte bei (x, y); hell, damit sie vor Sommer- und Herbstlaub steht. */
+function acorn(x: number, y: number): ArtPrimitive[] {
+  return [{ type: 'oval', x: x - 1.5, y: y - 1.5, width: 3, height: 4, tone: 'islandSand' }, { type: 'oval', x: x - 1.8, y: y - 2.5, width: 3.6, height: 2, tone: 'islandEarth' }];
+}
+
 /** Eiche: dicker Stamm mit breitem Fuß und großer, gelappter Krone; Stufe 2 mit Eicheln, Stufe 3 mit Schaukel. */
 function eiche(stage: Stage): ArtPrimitive[] {
   const drawing: ArtPrimitive[] = [
@@ -430,7 +440,7 @@ function eiche(stage: Stage): ArtPrimitive[] {
     ...ball(-4, -21, 7, 'laub'),
     ...ball(5, -20, 7, 'laub'),
   ];
-  if (stage >= 2) drawing.push(dot(-9, -24, 1.4, 'islandEarth'), dot(8, -29, 1.4, 'islandEarth'), dot(2, -19, 1.4, 'islandEarth'), dot(-3, -34, 1.4, 'islandEarth'));
+  if (stage >= 2) drawing.push(...[[-9, -24], [8, -29], [2, -18], [-3, -34]].flatMap(([x, y]) => acorn(x!, y!)));
   if (stage >= 3) drawing.push(rect(-15, -19, 0.8, 13, 'islandSand'), rect(-9, -19, 0.8, 13, 'islandSand'), rect(-16, -6, 8, 2, 'islandWood'));
   return drawing;
 }
