@@ -21,6 +21,17 @@ import { pendingCommandPayloads } from '../sync/outbox';
 // Abschnitt 11), ändern lokal keine Fachzeile und stehen nur in der Outbox. Die Lesemodelle von Rollenwahl (#180)
 // und Rollentausch (#196) lesen sie dort mit; die Befehle schreiben sie über den Sync-Writer.
 
+/** Ergebnis eines Befehls einer gemeinsamen Aktion; `nicht_moeglich`, wenn der lokale Stand ihn nicht zulässt. */
+export type SharedActionOutcome = 'vorgemerkt' | 'nicht_moeglich';
+
+/** Was die Befehle einer Art gemeinsamer Aktionen brauchen. */
+export type SharedActionDependencies = Readonly<{
+  writer: SyncWriter;
+  newId: () => EntityId;
+  /** Zone des Geräts für `decideSharedAction`; bei angenommener Rollenwahl wird sie die Zeitzone der Insel. */
+  timeZone: () => DecideSharedAction['timeZone'];
+}>;
+
 /** Vorgemerkte Entscheidungen: abgelehnt oder zurückgezogen ist eine Aktion sofort weg, angenommen bleibt sie bis zum Sync. */
 export type PendingDecisions = Readonly<{ decided: ReadonlySet<EntityId>; accepted: ReadonlySet<EntityId> }>;
 

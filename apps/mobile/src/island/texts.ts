@@ -94,7 +94,7 @@ export const roleSwapTexts = {
   decidesInWir: (partner: string) => `${partner} entscheidet in „Wir“.`,
   withdraw: 'Zurückziehen',
   proposedBy: (partner: string) => `${partner} möchte die Rollen tauschen`,
-  afterwards: (role: IslandRole) => `Danach hast du ${laichkugelTexts.role[role]}. Was ihr gebaut habt, bleibt stehen.`,
+  afterwards: (role: IslandRole) => `Danach hast du ${laichkugelTexts.role[role]}. ${roleSwapTexts.keeps}`,
   accept: 'Annehmen',
   decline: 'Ablehnen',
   accepted: 'Angenommen',

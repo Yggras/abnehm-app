@@ -38,7 +38,7 @@ import { dressMomo, type DressOutcome } from './momo-wardrobe';
 import { createMoodState, distinct } from './mood-state';
 import { placeObject, upgradeObject, type PlaceOutcome, type UpgradeOutcome } from './object-commands';
 import { readIslandStage, roleChoiceCommands, type IslandStage, type RoleChoiceOutcome } from './role-choice';
-import { roleSwapCommands, type RoleSwapOutcome } from './role-swap';
+import { answerable, roleSwapCommands, type RoleSwapOutcome } from './role-swap';
 
 // Spieldienst der App für den Tab „Momo“ (Spezifikation 4, Abschnitt 1): ein Lesemodell der Stufe von
 // der Laichkugel über die Rollenwahl (#180) bis zur geschlüpften Insel (#184), die Befehle der Rollenwahl und des
@@ -346,7 +346,7 @@ export function wirContributionsOf(stage: IslandStage): ContributionState<WirCon
     return {
       type: 'ready',
       data: [
-        ...(roleSwap !== null && roleSwap.by === 'partner' && roleSwap.createdAt !== null && !roleSwap.accepted
+        ...(roleSwap !== null && roleSwap.createdAt !== null && answerable(roleSwap)
           ? [
               {
                 type: 'pending_shared_action',

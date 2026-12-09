@@ -1,15 +1,22 @@
 import { and, asc, eq } from 'drizzle-orm';
 
 import { EntityId, type Instant } from '@abnehm/contracts/base';
-import type { DecideSharedAction, SharedActionDecision } from '@abnehm/contracts/island';
+import type { SharedActionDecision } from '@abnehm/contracts/island';
 
 import type { ReadContext, TransactionContext } from '../local-db';
 import { readOwnPerson } from '../local-db/person-header';
 import { sharedAction } from '../local-db/schema';
 import { sqliteOf } from '../local-db/sqlite';
-import type { SyncWriter } from '../sync';
 import { sharedActionOf } from '../sync/coupling-entities';
-import { activeCoupling, decideSharedAction, pendingDecisions, pendingRequest, requestSharedAction } from './pending-shared-actions';
+import {
+  activeCoupling,
+  decideSharedAction,
+  pendingDecisions,
+  pendingRequest,
+  requestSharedAction,
+  type SharedActionDependencies,
+  type SharedActionOutcome,
+} from './pending-shared-actions';
 
 // Rollentausch (Spezifikation 4, Abschnitte 2.5 und 7; #196). Auf der geschlüpften Insel beantragt eine Person
 // im Momo-Sheet den Tausch, der Partner nimmt an oder lehnt ab (über die Karte auf „Wir“), die beantragende
@@ -47,46 +54,46 @@ export function readRoleSwap(tx: ReadContext, { couplingId, personId }: Readonly
   return own === undefined ? null : { actionId: own.actionId, by: 'self', createdAt: null, accepted: false };
 }
 
-/** Der offene Rollentausch auf der geschlüpften Insel der eigenen Person; `undefined` ohne solche Insel. */
-function currentSwap(tx: ReadContext): RoleSwap | null | undefined {
-  const own = readOwnPerson(tx);
-  if (own === undefined) return undefined;
-  const personId = EntityId.parse(own.id);
-  const coupling = activeCoupling(tx, personId);
-  if (coupling?.islandState !== 'aktiv') return undefined;
-  return readRoleSwap(tx, { couplingId: coupling.couplingId, personId });
+/** Ob die eigene Person den Tausch beantworten kann: ein vom Server bestätigter Antrag des Partners, noch nicht angenommen. */
+export function answerable(swap: RoleSwap): boolean {
+  return swap.by === 'partner' && swap.createdAt !== null && !swap.accepted;
 }
 
-/** Ergebnis eines Befehls des Rollentauschs; `nicht_moeglich`, wenn der lokale Stand ihn nicht zulässt. */
-export type RoleSwapOutcome = 'vorgemerkt' | 'nicht_moeglich';
+/** Wo die eigene Person gerade steht: ohne geschlüpfte Insel oder auf ihr, mit dem offenen Tausch oder ohne. */
+type SwapStage = Readonly<{ type: 'keine_insel' }> | Readonly<{ type: 'insel'; swap: RoleSwap | null }>;
 
-export type RoleSwapDependencies = Readonly<{
-  writer: SyncWriter;
-  newId: () => EntityId;
-  /** Zone des Geräts für `decideSharedAction`; der Rollentausch nutzt sie nicht, der Vertrag verlangt sie. */
-  timeZone: () => DecideSharedAction['timeZone'];
-}>;
+function swapStage(tx: ReadContext): SwapStage {
+  const own = readOwnPerson(tx);
+  if (own === undefined) return { type: 'keine_insel' };
+  const personId = EntityId.parse(own.id);
+  const coupling = activeCoupling(tx, personId);
+  if (coupling?.islandState !== 'aktiv') return { type: 'keine_insel' };
+  return { type: 'insel', swap: readRoleSwap(tx, { couplingId: coupling.couplingId, personId }) };
+}
+
+/** Ergebnis eines Befehls des Rollentauschs. */
+export type RoleSwapOutcome = SharedActionOutcome;
 
 /**
  * Die Befehle des Rollentauschs, je in der Transaktion des Aufrufers. Beantragen geht nur auf der geschlüpften
  * Insel ohne offenen Tausch, annehmen und ablehnen nur einen bestätigten des Partners, zurückziehen nur einen eigenen.
  */
-export function roleSwapCommands({ writer, newId, timeZone }: RoleSwapDependencies) {
+export function roleSwapCommands({ writer, newId, timeZone }: SharedActionDependencies) {
   const decide = (tx: TransactionContext, actionId: EntityId, decision: SharedActionDecision, allowed: (swap: RoleSwap) => boolean): RoleSwapOutcome => {
-    const swap = currentSwap(tx);
-    if (swap == null || swap.actionId !== actionId || swap.accepted || !allowed(swap)) return 'nicht_moeglich';
+    const stage = swapStage(tx);
+    if (stage.type !== 'insel' || stage.swap === null || stage.swap.actionId !== actionId || !allowed(stage.swap)) return 'nicht_moeglich';
     decideSharedAction(writer, tx, { actionId, decision, timeZone: timeZone() });
     return 'vorgemerkt';
   };
-  const answerable = (swap: RoleSwap) => swap.by === 'partner' && swap.createdAt !== null;
   return {
     propose(tx: TransactionContext): RoleSwapOutcome {
-      if (currentSwap(tx) !== null) return 'nicht_moeglich';
+      const stage = swapStage(tx);
+      if (stage.type !== 'insel' || stage.swap !== null) return 'nicht_moeglich';
       requestSharedAction(writer, tx, { type: 'rollentausch', actionId: newId(), payload: {} });
       return 'vorgemerkt';
     },
     accept: (tx: TransactionContext, actionId: EntityId) => decide(tx, actionId, 'annehmen', answerable),
     decline: (tx: TransactionContext, actionId: EntityId) => decide(tx, actionId, 'ablehnen', answerable),
-    withdraw: (tx: TransactionContext, actionId: EntityId) => decide(tx, actionId, 'zurueckziehen', (swap) => swap.by === 'self'),
+    withdraw: (tx: TransactionContext, actionId: EntityId) => decide(tx, actionId, 'zurueckziehen', (swap) => swap.by === 'self' && !swap.accepted),
   };
 }

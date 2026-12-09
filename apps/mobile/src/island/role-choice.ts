@@ -2,17 +2,24 @@ import { and, asc, eq, ne } from 'drizzle-orm';
 
 import { EntityId, type Instant } from '@abnehm/contracts/base';
 import { shownEnergy } from '@abnehm/contracts/energy';
-import type { DecideSharedAction, IslandRole, SharedActionDecision } from '@abnehm/contracts/island';
+import type { IslandRole, SharedActionDecision } from '@abnehm/contracts/island';
 
 import { readEnergy } from '../energy';
 import type { ReadContext, TransactionContext } from '../local-db';
 import { readOwnPerson } from '../local-db/person-header';
 import { couplingMember, sharedAction } from '../local-db/schema';
 import { sqliteOf } from '../local-db/sqlite';
-import type { SyncWriter } from '../sync';
 import { sharedActionOf } from '../sync/coupling-entities';
 import { readHatchedIsland, type HatchedIsland } from './hatched-island';
-import { activeCoupling, decideSharedAction, pendingDecisions, pendingRequest, requestSharedAction } from './pending-shared-actions';
+import {
+  activeCoupling,
+  decideSharedAction,
+  pendingDecisions,
+  pendingRequest,
+  requestSharedAction,
+  type SharedActionDependencies,
+  type SharedActionOutcome,
+} from './pending-shared-actions';
 
 // Laichkugel und Rollenwahl (Spezifikation 4, Abschnitte 2.4 und 7; #180). Ohne aktive Kopplung wartet
 // Momo als Laichkugel; mit der Kopplung wartet die Insel auf die Rollen. Eine Person schlägt dann die
@@ -108,22 +115,15 @@ function answerable(tx: ReadContext, actionId: EntityId): boolean {
   return stage.type === 'rollenwahl' && stage.proposal?.by === 'partner' && stage.proposal.actionId === actionId && !stage.proposal.accepted;
 }
 
-/** Ergebnis eines Befehls der Rollenwahl; `nicht_moeglich`, wenn der lokale Stand ihn nicht zulässt. */
-export type RoleChoiceOutcome = 'vorgemerkt' | 'nicht_moeglich';
-
-export type RoleChoiceDependencies = Readonly<{
-  writer: SyncWriter;
-  newId: () => EntityId;
-  /** Zone des Geräts für `decideSharedAction`; bei einer Annahme wird sie die Zeitzone der Insel. */
-  timeZone: () => DecideSharedAction['timeZone'];
-}>;
+/** Ergebnis eines Befehls der Rollenwahl. */
+export type RoleChoiceOutcome = SharedActionOutcome;
 
 /**
  * Die Befehle der Rollenwahl, je in der Transaktion des Aufrufers. Vorschlagen geht nur ohne offenen
  * Vorschlag, annehmen und ablehnen nur einen des Partners, zurückziehen nur einen eigenen. Annehmen ist
  * das Schlüpfen; es geschieht auf dem Server (#184), bis zum Sync ist es nur vorgemerkt.
  */
-export function roleChoiceCommands({ writer, newId, timeZone }: RoleChoiceDependencies) {
+export function roleChoiceCommands({ writer, newId, timeZone }: SharedActionDependencies) {
   const decide = (tx: TransactionContext, actionId: EntityId, decision: SharedActionDecision) => decideSharedAction(writer, tx, { actionId, decision, timeZone: timeZone() });
   return {
     propose(tx: TransactionContext, proposerRole: IslandRole): RoleChoiceOutcome {
