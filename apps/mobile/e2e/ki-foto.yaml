@@ -5,11 +5,18 @@
 # hochladen, lokal löschen. Das E2E-Backend analysiert mit dem Fake (Bratkartoffeln, Spiegelei, Apfelschorle).
 # Der erste Tipp zeigt Kamerafreigabe und Kameraansicht. Danach: Skelett (sofern die Analyse lang genug dauert),
 # Fotoentwurf, Bestandteil prüfen und ändern, „Mahlzeit hinzufügen“, „Verwerfen“, „Braucht Internet“ ohne Netz
-# und die nicht erreichbare Analyse (Server 503). Die Bildschirmfotos sind die Vorlage der Impeccable-Kritik.
+# und die nicht erreichbare Analyse (Server 503). Ein langer Entwurf mit 15 Bestandteilen (Fake-Verhalten `viele`)
+# zeigt Summe und „Mahlzeit hinzufügen“ im festen Fußbereich ohne Scrollen (#350). Die Bildschirmfotos sind die
+# Vorlage der Impeccable-Kritik.
 # Einzeln mit `scripts/e2e-run --ablauf ki-foto`.
 appId: ${APP_ID}
 name: KI-Schätzung prüfen, korrigieren und als Mahlzeit hinzufügen
 ---
+# Ein abgebrochener Lauf kann den Fake auf `viele` stehen lassen.
+- runScript:
+    file: skripte/fotoanalyse.js
+    env:
+      VERHALTEN: erfolg
 - launchApp:
     clearState: true
     clearKeychain: true
@@ -126,9 +133,8 @@ name: KI-Schätzung prüfen, korrigieren und als Mahlzeit hinzufügen
 - takeScreenshot: foto-10-ersetzt
 
 # Mahlzeit hinzufügen: zurück im Protokoll mit Meldung und Foto-/KI-Symbol --------------------------------
-- scrollUntilVisible:
-    element: "Mahlzeit hinzufügen"
-    direction: DOWN
+# Summe und Hauptaktion stehen im festen Fußbereich, ohne Scrollen (#350).
+- assertVisible: "Mahlzeit hinzufügen"
 - tapOn: "Mahlzeit hinzufügen"
 - extendedWaitUntil:
     visible: ".*kcal zum Abendessen hinzugefügt"
@@ -152,6 +158,38 @@ name: KI-Schätzung prüfen, korrigieren und als Mahlzeit hinzufügen
     visible: "Foto aufnehmen"
     timeout: 10000
 - tapOn: "Fertig"
+
+# Langer Entwurf: 15 Bestandteile, Summe und Hauptaktion ohne Scrollen (#350) ----------------------------
+- runScript:
+    file: skripte/fotoanalyse.js
+    env:
+      VERHALTEN: viele
+- runFlow:
+    file: teilablaeufe/link.yaml
+    env:
+      LINK: foto?aufnahme=testbild
+- runFlow: teilablaeufe/foto-oeffnen.yaml
+- extendedWaitUntil:
+    visible: "KI-Schätzung – bitte Mengen und Zutaten prüfen"
+    timeout: 70000
+- assertVisible: "Gesamt"
+- assertVisible: "1.500 kcal"
+- assertVisible: "Mahlzeit hinzufügen"
+- takeScreenshot: foto-14-langer-entwurf
+- scrollUntilVisible:
+    element: "Verwerfen"
+    direction: DOWN
+- assertVisible: "Mahlzeit hinzufügen"
+- takeScreenshot: foto-15-langer-entwurf-unten
+- tapOn: "Verwerfen"
+- extendedWaitUntil:
+    visible: "Foto aufnehmen"
+    timeout: 10000
+- tapOn: "Fertig"
+- runScript:
+    file: skripte/fotoanalyse.js
+    env:
+      VERHALTEN: erfolg
 
 # Analyse nicht erreichbar (Server 503): Problem mit Lösungsweg -------------------------------------------
 - runFlow:
