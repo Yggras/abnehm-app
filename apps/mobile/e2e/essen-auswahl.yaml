@@ -1,0 +1,64 @@
+# Gerätelauf „Heute“-Beitrag und ＋-Eintrag „Essen“ (Spezifikation 2, Abschnitte 6 und 10; #168): Seed „solo“
+# öffnet „Heute“. Philipp hat heute zum Frühstück Hafer Flocken und Apfel roh, zusammen 296 kcal
+# (`packages/contracts/seeds/solo.ts`). Hauptaufgabe: über ＋ schnell eine Mahlzeit wählen und mit dem Erfassen
+# beginnen; danach zeigt die Ernährungskarte die neue Tagesaufnahme. Die Bildschirmfotos sind die Vorlage der
+# Impeccable-Kritik. Einzeln mit `scripts/e2e-run --ablauf essen-auswahl`.
+appId: ${APP_ID}
+name: Über ＋ eine Mahlzeit wählen und erfassen
+---
+- launchApp:
+    clearState: true
+    clearKeychain: true
+- runFlow:
+    file: teilablaeufe/link.yaml
+    env:
+      LINK: seed?szenario=solo&ziel=/
+
+# Ernährungskarte auf „Heute“ ----------------------------------------------------------------------
+- scrollUntilVisible:
+    element: "Tagesprotokoll öffnen"
+    direction: DOWN
+    timeout: 30000
+- assertVisible: "296 von .* kcal · Kalorienbudget"
+- takeScreenshot: essen-auswahl-1-heute
+
+# ＋ → „Essen“ → Auswahlschritt ---------------------------------------------------------------------
+- tapOn:
+    id: tab-capture
+- extendedWaitUntil:
+    visible: "Was möchtest du erfassen?"
+    timeout: 10000
+- tapOn: "Essen"
+- extendedWaitUntil:
+    visible: "Zu welcher Mahlzeit?"
+    timeout: 10000
+- assertVisible: "Frühstück"
+- assertVisible: "Snacks"
+- takeScreenshot: essen-auswahl-2-mahlzeit
+
+# Mahlzeit gewählt: Hinzufügen-Bildschirm mit Mahlzeit und heute ------------------------------------
+- tapOn: "Mittagessen"
+- extendedWaitUntil:
+    visible: "Mittagessen · Heute"
+    timeout: 10000
+- takeScreenshot: essen-auswahl-3-hinzufuegen
+- tapOn: "Lebensmittel suchen"
+- inputText: "Apfelsaft"
+- tapOn: "Apfelsaft, 44 kcal je 100 g, BLS"
+- extendedWaitUntil:
+    visible: "Hinzufügen"
+    timeout: 10000
+- tapOn: "Hinzufügen"
+
+# Zurück im Protokoll; „Heute“ zeigt die neue Tagesaufnahme ----------------------------------------
+- extendedWaitUntil:
+    visible: "Mittagessen: Apfelsaft.*"
+    timeout: 10000
+- tapOn:
+    id: tab-today
+- scrollUntilVisible:
+    element: "Tagesprotokoll öffnen"
+    direction: DOWN
+    timeout: 10000
+- assertNotVisible: "296 von .* kcal · Kalorienbudget"
+- takeScreenshot: essen-auswahl-4-heute-danach

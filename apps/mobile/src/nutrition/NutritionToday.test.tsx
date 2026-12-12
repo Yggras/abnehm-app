@@ -88,7 +88,7 @@ describe('Ernährungskarte auf „Heute“', () => {
     await arrive();
 
     expect(within(card()).getByRole('header', { name: 'Ernährung' })).toBeOnTheScreen();
-    expect(within(card()).getByText('1.620 kcal übrig')).toBeOnTheScreen();
+    expect(within(card()).getByLabelText('1.620 kcal übrig')).toBeOnTheScreen();
     expect(within(card()).getByText('0 von 1.620 kcal · Kalorienbudget')).toBeOnTheScreen();
   });
 
@@ -100,8 +100,10 @@ describe('Ernährungskarte auf „Heute“', () => {
     await capture('snacks');
 
     // 2 × 208,8 kcal: gerundet wird die Tagessumme.
-    expect(within(card()).getByText('1.202 kcal übrig')).toBeOnTheScreen();
+    expect(within(card()).getByLabelText('1.202 kcal übrig')).toBeOnTheScreen();
     expect(within(card()).getByText('418 von 1.620 kcal · Kalorienbudget')).toBeOnTheScreen();
+    // Der Kalorienring der Shell folgt demselben Beitrag.
+    expect(within(card()).getByRole('progressbar', { name: 'Kalorien heute' })).toHaveAccessibilityValue({ now: 418, max: 1620, text: '418 von 1.620 kcal' });
   });
 
   it('öffnet das Tagesprotokoll über einen deutsch benannten Knopf mit 48 × 48 dp', async () => {

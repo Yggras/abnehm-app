@@ -19,6 +19,7 @@ export { ListGroup, ListRow, type ListRowProps } from './ListRow';
 export { TextField, type TextFieldHandle, type TextFieldKind, type TextFieldProps } from './TextField';
 export { Toast, type ToastLine, type ToastProps } from './Toast';
 export { ProgressBar, type ProgressBarProps } from './ProgressBar';
+export { CalorieRing, type CalorieRingProps } from './CalorieRing';
 export { LevelBar, type LevelBarProps } from './LevelBar';
 export { Skeleton, type SkeletonProps } from './Skeleton';
 export { Stepper, type StepperProps } from './Stepper';
