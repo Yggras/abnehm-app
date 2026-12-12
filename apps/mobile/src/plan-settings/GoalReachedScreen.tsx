@@ -29,8 +29,9 @@ export function GoalReachedScreen({ target }: RouteScreenProps<'plan.goal_reache
   const plan = useAppPlan();
   const [editing, setEditing] = useState(false);
   return (
-    // Je Ansicht ein eigener Bildschirmrahmen: Die Bearbeitung beginnt oben (wie auf der Seite „Ziele“).
-    <ScreenFrame key={editing ? 'bearbeiten' : 'feier'} title={titleOf(target)} presentation="modal">
+    // Je Ansicht ein eigener Bildschirmrahmen: Die Bearbeitung beginnt oben (wie auf der Seite „Ziele“) und
+    // heißt wie dort ihr Knopf, damit der Titel nicht mehr die Feier nennt.
+    <ScreenFrame key={editing ? 'bearbeiten' : 'feier'} title={editing ? goalTexts.edit : titleOf(target)} presentation="modal">
       {plan === null ? (
         <View accessibilityLabel={texts.loading}>
           <Skeleton width="60%" />

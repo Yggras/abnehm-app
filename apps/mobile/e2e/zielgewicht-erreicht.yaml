@@ -33,7 +33,7 @@ name: Zielgewicht erreicht
 
 # Feier ------------------------------------------------------------------------------------------------------
 - extendedWaitUntil:
-    visible: "Zielgewicht von 84 kg erreicht"
+    visible: "Zielgewicht von 84,0 kg erreicht"
     timeout: 15000
 - takeScreenshot: zielgewicht-2-feier
 - scrollUntilVisible:
@@ -44,15 +44,16 @@ name: Zielgewicht erreicht
 # Neues Zielgewicht: Zielbearbeitung im selben Modal, „Abbrechen“ führt zurück -------------------------------
 - tapOn: "Neues Zielgewicht"
 - extendedWaitUntil:
-    visible: "Zielgewicht"
+    visible: "Ziele ändern"
     timeout: 10000
+- assertVisible: "Zielgewicht"
 - takeScreenshot: zielgewicht-4-neues-ziel
 - scrollUntilVisible:
     element: "Abbrechen"
     direction: DOWN
 - tapOn: "Abbrechen"
 - extendedWaitUntil:
-    visible: "Zielgewicht von 84 kg erreicht"
+    visible: "Zielgewicht von 84,0 kg erreicht"
     timeout: 10000
 
 # Gewicht halten ---------------------------------------------------------------------------------------------

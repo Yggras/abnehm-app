@@ -110,6 +110,7 @@ describe('Wahl', () => {
 
     await user.press(newGoal());
 
+    expect(screen.getByRole('header', { name: 'Ziele ändern' })).toBeOnTheScreen();
     expect(screen.getByLabelText('Zielgewicht')).toBeOnTheScreen();
     expect(screen.getByLabelText('zügiger, etwa 0,75 kg pro Woche')).toBeOnTheScreen();
     await act(async () => fireEvent.changeText(screen.getByLabelText('Zielgewicht'), '74,0'));
