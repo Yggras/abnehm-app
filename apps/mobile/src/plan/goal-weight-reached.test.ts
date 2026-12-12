@@ -301,6 +301,17 @@ describe('Zielgewicht erreicht: Wahl', () => {
     expect(world.notice()).toEqual(goalReachedNotice);
   });
 
+  it('wer am selben Tag schon für morgen gewählt hat, bekommt keine Feier; die Markierung hält das Erreichen trotzdem fest', async () => {
+    const world = await setup();
+    world.plan.changeGoals({ ...goals, goalWeightG: 74_000 });
+
+    await expect(world.plan.checkGoalWeightReached(reached)).resolves.toEqual({ type: 'markiert', goalWeightG });
+
+    expect(world.marking()).toEqual({ g: goalWeightG, at: wednesdayNoon });
+    expect(world.notice()).toBeUndefined();
+    expect(world.plan.goalReached()).toEqual({ type: 'nicht_offen' });
+  });
+
   it('eine Rückkehr zum gefeierten Zielgewicht nach einer Wahl bringt keine zweite Feier', async () => {
     const world = await setup();
     await world.plan.checkGoalWeightReached(reached);

@@ -395,9 +395,12 @@ export function createPlan(dependencies: PlanDependencies): Plan {
         const own = requireOwnPerson(tx);
         const personId = EntityId.parse(own.id);
         if (goalWeight.view(tx, personId, today).type !== 'offen') return { type: 'nicht_offen' };
+        // Eine offene Feier setzt eine heute gültige Fassung voraus, also gilt auch morgen eine; Zielversionen
+        // entstehen erst nach den Körperdaten des Onboardings, also gibt es ein Geburtsdatum. Beides sind
+        // Invarianten, keine Wahl, die nicht mehr möglich ist.
         const next = readGoalVersionOn(tx, personId, tomorrow);
         const draft = next === undefined ? null : goalDraftOf(next.values, own);
-        if (draft === null) return { type: 'nicht_offen' };
+        if (draft === null) throw new Error('Haltemodus nicht angelegt: ohne Fassung ab morgen oder ohne Geburtsdatum');
         const held = changeGoalsIn(tx, personId, { ...draft, pace: null, manualBudgetKcal: null }, clockReading);
         // Der Entwurf stammt aus einer gespeicherten Fassung und hält die Eingabegrenzen ein.
         if (held.type === 'ungueltig') throw new Error(`Haltemodus nicht angelegt: ${held.errors.join(', ')}`);

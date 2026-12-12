@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import type { MomoAppearance } from '@abnehm/contracts/island';
@@ -10,8 +10,8 @@ import { useAppPlan, useGoalSettings, type GoalReachedView, type Plan } from '..
 import { useMessageHost } from '../shell/MessageHost';
 import { appTodayRegistry } from '../shell/app-today';
 import { ScreenFrame } from '../shell/ScreenFrame';
-import { MissingTodayContributionError } from '../shell/today-registry';
 import { titleOf } from '../shell/texts';
+import { useTodayContribution } from '../shell/use-today-contribution';
 import { GoalForm } from './GoalsScreen';
 import { goalReachedTexts as texts, goalTexts } from './texts';
 
@@ -94,22 +94,12 @@ function Celebration({ plan, onNewGoal }: { plan: Plan; onNewGoal: () => void })
 
 /**
  * Die Erscheinung der eigenen Momo, wie sie „Heute“ zeigt (Beitrag `momo.character` aus Spezifikation 4):
- * Form, Stufe und Accessoires gehören der Insel. Ohne Beitrag, etwa vor dem Schlüpfen, zeigt `MomoFigure`
- * die Laichkugel.
+ * Form, Stufe und Accessoires gehören der Insel. Solange der Beitrag keine Erscheinung liefert, etwa vor dem
+ * Schlüpfen, zeigt `MomoFigure` die Laichkugel.
  */
 function useOwnMomoAppearance(): MomoAppearance | null {
-  const [appearance, setAppearance] = useState<MomoAppearance | null>(null);
-  useEffect(() => {
-    try {
-      return appTodayRegistry.subscribe('momo.character', (state) =>
-        setAppearance(state.type === 'ready' || state.type === 'stale' ? state.data.appearance : null),
-      );
-    } catch (error) {
-      if (error instanceof MissingTodayContributionError) return undefined;
-      throw error;
-    }
-  }, []);
-  return appearance;
+  const [state] = useTodayContribution(appTodayRegistry, 'momo.character');
+  return state?.type === 'ready' || state?.type === 'stale' ? state.data.appearance : null;
 }
 
 /** „Neues Zielgewicht“: die Bearbeitung der Seite „Ziele“; übernommen ab morgen schließt sie die Feier. */

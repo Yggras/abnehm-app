@@ -2,7 +2,7 @@ import { readingOf, type Clock } from '@abnehm/clock';
 import { EntityId, Instant, LocalDate } from '@abnehm/contracts/base';
 import type { WeightTrendReader } from '@abnehm/contracts/ports';
 
-import type { LocalDatabase, ReadContext, TransactionContext } from '../local-db';
+import type { LocalDatabase, ReadContext } from '../local-db';
 import { readOwnPerson } from '../local-db/person-header';
 import { updateOwnPerson, type SyncWriter } from '../sync';
 import { readGoalVersionOn, readGoalVersionsAfter, type GoalVersionValues } from './plan-repository';
@@ -18,7 +18,8 @@ import type { BudgetNoticeReader } from './today-contributions';
 // Gewählt hat die Person, sobald eine Zielversion mit `valid_from` nach dem Tag der Markierung den
 // Haltemodus oder ein anderes Zielgewicht trägt: „Gewicht halten“ oder „Neues Zielgewicht“, jeweils ab
 // morgen. Eine solche Fassung ab morgen beendet den Hinweis schon heute. Fassungen mit demselben
-// Zielgewicht und Defizit, etwa nach einer Wasseränderung, sind keine Wahl (Entscheidung in #152).
+// Zielgewicht und Defizit, etwa nach einer Wasseränderung, sind keine Wahl (Entscheidung:
+// https://github.com/Yggras/abnehm-app/issues/152#issuecomment-7662097151).
 
 /** Warum die Prüfung nichts markiert hat. */
 export type GoalWeightNotReachedReason =
@@ -92,7 +93,8 @@ export function createGoalWeightReached({ database, clock, writer }: Readonly<{ 
         const again = prepare(tx, today);
         if (again.type === 'fertig') return again.check;
         if (again.goalWeightG !== prepared.goalWeightG) return notReached('plan_geaendert');
-        mark(tx, again.goalWeightG, at);
+        // Markiert Zielgewicht und Zeitpunkt samt Person-Upsert in derselben Transaktion.
+        updateOwnPerson(tx, writer, { goalWeightReachedG: again.goalWeightG, goalWeightReachedAt: at }, at);
         return { type: 'markiert', goalWeightG: again.goalWeightG };
       });
     },
@@ -105,10 +107,6 @@ export function createGoalWeightReached({ database, clock, writer }: Readonly<{ 
     },
   };
 
-  /** Markiert Zielgewicht und Zeitpunkt samt Person-Upsert in derselben Transaktion. */
-  function mark(tx: TransactionContext, goalWeightG: number, at: Instant): void {
-    updateOwnPerson(tx, writer, { goalWeightReachedG: goalWeightG, goalWeightReachedAt: at }, at);
-  }
 }
 
 /** Ob die Zielversion ein Defizit hat; im Haltemodus hat sie keines (Spezifikation 1, Abschnitt 3). */

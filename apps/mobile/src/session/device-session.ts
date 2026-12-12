@@ -252,13 +252,16 @@ function deviceState() {
         observeOnline: adapters?.network(observeDeviceOnline) ?? observeDeviceOnline,
       });
       void dispatcher.deliver();
+      // App-Start im Vordergrund und jede Rückkehr dorthin; gemeinsam für Health-Import, Budgetvorschlag und
+      // „Zielgewicht erreicht“.
+      const foregroundEntry = { initialActive: !backgroundOpening && AppState.currentState === 'active', observeForeground: observeAppForeground };
       const stops = [
         todayPersonOpened(database), timeZone.opened(database), gate?.opened(database), onboarding?.opened(database, plan), ownDisplayName.opened(database),
         appNutrition.opened(nutrition), nutritionTodayOpened(nutrition.logToday(appTodayRefresh)),
         appQuickCommands.opened(database, trackers.quickCommands),
         appTrackers.opened(trackers),
         appHealthImport.opened(health),
-        health.startForegroundTriggers({ initialActive: !backgroundOpening && AppState.currentState === 'active', observeForeground: observeAppForeground }),
+        health.startForegroundTriggers(foregroundEntry),
         waterTodayOpened(trackers.waterToday(ports.planReader, appTodayRefresh)),
         weightTodayOpened(trackers.weightToday(ports.planReader, appTodayRefresh)),
         appWeightDetail.opened(trackers.weightDetail(ports.planReader, appTodayRefresh)),
@@ -299,14 +302,10 @@ function deviceState() {
         }),
         // Budgetvorschlag prüfen: beim App-Start und bei jeder Rückkehr in den Vordergrund, höchstens einmal je
         // lokalem Tag; Gewichtstrend und Tagesaufnahme über die Ports der Spezifikationen 2 und 3 (#150).
-        runOnForegroundEntry(
-          { initialActive: !backgroundOpening && AppState.currentState === 'active', observeForeground: observeAppForeground },
+        runOnForegroundEntry(foregroundEntry,
           () => void plan.checkBudgetSuggestion({ weightTrendReader: ports.weightTrendReader, intakeReader: ports.intakeReader }).catch(onError),
         ),
-        runOnForegroundEntry(
-          { initialActive: !backgroundOpening && AppState.currentState === 'active', observeForeground: observeAppForeground },
-          () => void checkGoalWeight(),
-        ),
+        runOnForegroundEntry(foregroundEntry, () => void checkGoalWeight()),
       ];
       const publishStatus = () => syncStatusSource.publish(engine.status());
       const stopStatus = observeOutbox(database, publishStatus);
