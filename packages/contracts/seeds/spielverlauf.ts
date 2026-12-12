@@ -1,11 +1,11 @@
 import { indexCatalog } from '@abnehm/game-rules/catalog';
 import { gameCatalog } from '@abnehm/game-rules/content';
 import { hatching } from '@abnehm/game-rules/hatching';
-import { basePrice } from '@abnehm/game-rules/prices';
+import { basePrice, upgradePrice } from '@abnehm/game-rules/prices';
 import { islandProgress } from '@abnehm/game-rules/progress';
 import { unlocksAt } from '@abnehm/game-rules/unlocks';
 
-import { addDays } from '../src/calendar.ts';
+import { addDays, isoWeekdayIndex } from '../src/calendar.ts';
 import { energyBookingId } from '../src/energy.ts';
 import { EntityId, LocalDate, weekdayOf, type BausteinKey } from '../src/base.ts';
 import { islandContentId } from '../src/island-records.ts';
@@ -31,8 +31,22 @@ const islandId = seedIds.island.philippAnna;
 /** Die Tage vom Zielstart bis gestern: 01.10. bis 13.10.2026. */
 export const verlaufTage: readonly LocalDate[] = Array.from({ length: 13 }, (_, index) => LocalDate.parse(addDays(seedDays.zielstart, index)));
 
-/** Beginn des Folgetags in Berlin: im ganzen Verlauf gilt die Sommerzeit (UTC+2), also 22:00 UTC am Tag selbst. */
-const dayEndOf = (localDate: string) => `${localDate}T22:00:00.000Z`;
+/** Letzter Sonntag eines Monats als lokales Datum. */
+function lastSunday(year: number, month: number): string {
+  const last = addDays(`${year}-${String(month + 1).padStart(2, '0')}-01`, -1);
+  return addDays(last, -((isoWeekdayIndex(last) + 1) % 7));
+}
+
+/**
+ * Beginn des Folgetags in Berlin: in der Sommerzeit (UTC+2, vom letzten Sonntag im März bis zum Tag vor dem letzten
+ * Sonntag im Oktober) 22:00 UTC am Tag selbst, sonst (UTC+1) 23:00 UTC. Der Verlauf seit dem Zielstart liegt ganz in
+ * der Sommerzeit; der lange Verlauf vor dem Zielstart (#205) reicht in den Winter.
+ */
+function dayEndOf(localDate: string): string {
+  const year = Number(localDate.slice(0, 4));
+  const summer = localDate >= lastSunday(year, 3) && localDate < lastSunday(year, 10);
+  return `${localDate}T${summer ? '22' : '23'}:00:00.000Z`;
+}
 
 export type VerlaufPerson = Readonly<{
   personId: string;
@@ -44,15 +58,21 @@ export type VerlaufPerson = Readonly<{
 
 /**
  * Energieverlauf (Spezifikation 0, Abschnitte 3 und 4): An jedem Tag des Verlaufs erfüllt jede Person ihre
- * drei Tagesziele am Abend und bekommt den Tagesbonus, also 4 Energie je Tag und 52 im ganzen Verlauf.
+ * drei Tagesziele am Abend und bekommt den Tagesbonus, also 4 Energie je Tag und 52 im ganzen Verlauf seit dem
+ * Zielstart. `days` und `goalIdOf` erlauben einen anderen Zeitraum mit eigenen IDs, etwa den langen Verlauf vor dem
+ * Zielstart (#205).
  */
-export function energieverlaufPart(people: readonly VerlaufPerson[]): SeedPart {
+export function energieverlaufPart(
+  people: readonly VerlaufPerson[],
+  days: readonly LocalDate[] = verlaufTage,
+  goalIdOf: (n: number) => string = seedIds.dailyGoal.verlauf,
+): SeedPart {
   let n = 0;
   return {
     area: 'fundament',
     entities: people.flatMap(({ personId, plan, thresholds, goalsFrom }) =>
-      verlaufTage.flatMap((localDate) => {
-        const ids = [seedIds.dailyGoal.verlauf(++n), seedIds.dailyGoal.verlauf(++n), seedIds.dailyGoal.verlauf(++n)] as const;
+      days.flatMap((localDate) => {
+        const ids = [goalIdOf(++n), goalIdOf(++n), goalIdOf(++n)] as const;
         const bausteine = plan[weekdayOf(localDate)]!;
         const morning = `${localDate}T05:00:00.000Z`;
         const at = (minute: number) => `${localDate}T19:${minute}:00.000Z`;
@@ -76,8 +96,11 @@ export function energieverlaufPart(people: readonly VerlaufPerson[]): SeedPart {
   };
 }
 
-/** Ein Bau: Person, Feld der Grundinsel, Bauplan und Zeitpunkt, zu dem der Server ihn angenommen hat. */
-export type SeedBuild = Readonly<{ personId: string; fieldKey: string; blueprintKey: string; at: string }>;
+/**
+ * Ein Bau: Person, Inselfeld, Bauplan und Zeitpunkt, zu dem der Server ihn angenommen hat. `upgradedAt` sind die
+ * Zeitpunkte der Aufwertungen auf Stufe 2 und 3, falls die Person das Objekt danach aufgewertet hat (#205).
+ */
+export type SeedBuild = Readonly<{ personId: string; fieldKey: string; blueprintKey: string; at: string; upgradedAt?: readonly [string] | readonly [string, string] }>;
 
 /** Feldschlüssel `grundinsel:x:y` für die ersten `count` Felder eines Rechtecks ab (x, y), zeilenweise. */
 const fieldsFrom = (x: number, y: number, width: number, count: number) =>
@@ -104,25 +127,51 @@ export const haelfteVollBauten: readonly SeedBuild[] = [
   { personId: philipp, fieldKey: 'grundinsel:3:2', blueprintKey: 'laterne', at: '2026-10-14T09:05:00.000Z' },
 ];
 
-/** Preis eines Bauplans nach den Spielregeln. */
-export function priceOf(blueprintKey: string): number {
+function blueprintOf(blueprintKey: string) {
   const blueprint = catalog.find('bauplan', blueprintKey);
   if (blueprint.type !== 'found') throw new Error(`Seed: unbekannter Bauplan ${blueprintKey}`);
-  return basePrice(blueprint.entry);
+  return blueprint.entry;
 }
 
-/** ID eines Inselfelds der Grundinsel, wie `geschluepftePart` sie vergibt: in Katalogreihenfolge. */
+/** Preis eines Bauplans nach den Spielregeln. */
+export function priceOf(blueprintKey: string): number {
+  return basePrice(blueprintOf(blueprintKey));
+}
+
+/** Zielstufen der Aufwertungen eines Baus. */
+const upgradeLevels = [2, 3] as const;
+
+/** Was ein Bau samt seinen Aufwertungen kostet: Grundpreis, dazu das 2- bzw. 3-Fache (Spezifikation 4, Abschnitt 3). */
+export function spentOn(build: SeedBuild): number {
+  const blueprint = blueprintOf(build.blueprintKey);
+  return (build.upgradedAt ?? []).reduce((sum, _, index) => sum + upgradePrice(blueprint, upgradeLevels[index]!), basePrice(blueprint));
+}
+
+/** Wann ein Bau samt Aufwertungen abgeschlossen war. */
+export const doneAt = (build: SeedBuild) => build.upgradedAt?.at(-1) ?? build.at;
+
+const basePlan = hatching(gameCatalog, { proposerPersonId: anna, proposerRole: 'natur', partnerPersonId: philipp });
+
+/**
+ * ID eines Inselfelds: auf der Grundinsel wie `geschluepftePart` sie vergibt, in Katalogreihenfolge; in einem Gebiet
+ * aus dem Feldschlüssel, wie der Server sie bei der Freischaltung vergibt (#204).
+ */
 export function fieldIdOf(fieldKey: string): string {
-  const plan = hatching(gameCatalog, { proposerPersonId: anna, proposerRole: 'natur', partnerPersonId: philipp });
-  const index = plan.fields.findIndex((field) => field.key === fieldKey);
-  if (index < 0) throw new Error(`Seed: Feld ${fieldKey} gibt es nicht`);
-  return seedIds.islandField(index + 1);
+  const index = basePlan.fields.findIndex((field) => field.key === fieldKey);
+  if (index >= 0) return seedIds.islandField(index + 1);
+  if (fieldKey.startsWith('grundinsel:')) throw new Error(`Seed: Feld ${fieldKey} gibt es nicht`);
+  return islandContentId('island_field', EntityId.parse(islandId), fieldKey);
 }
 
-/** Objekt und `build_debit` eines Baus, wie `buildObject` sie schreibt; `n` ist die laufende Nummer. */
+/**
+ * Objekt und `build_debit` eines Baus, wie `buildObject` sie schreibt, dazu je Aufwertung ein `upgrade_debit` wie
+ * `upgradeObject` (#194); `n` ist die laufende Nummer. Das Objekt steht auf seiner letzten Stufe.
+ */
 export function buildEntities(build: SeedBuild, n: number, localDate: string = build.at.slice(0, 10)): SeedEntity[] {
   const objectId = seedIds.islandObject(n);
   const commandId = seedIds.buildCommand(n);
+  const upgrades = (build.upgradedAt ?? []).map((at, index) => ({ at, toLevel: upgradeLevels[index]! }));
+  const blueprint = blueprintOf(build.blueprintKey);
   return [
     {
       table: 'island_object',
@@ -135,10 +184,10 @@ export function buildEntities(build: SeedBuild, n: number, localDate: string = b
         owner_person_id: build.personId,
         catalog_key: build.blueprintKey,
         origin: 'gebaut',
-        level: 1,
+        level: 1 + upgrades.length,
         field_id: fieldIdOf(build.fieldKey),
         created_at: build.at,
-        updated_at: build.at,
+        updated_at: doneAt(build),
         deleted_at: null,
       },
     },
@@ -161,6 +210,28 @@ export function buildEntities(build: SeedBuild, n: number, localDate: string = b
         created_at: build.at,
       },
     },
+    ...upgrades.map(({ at, toLevel }): SeedEntity => {
+      const upgradeId = seedIds.upgradeCommand(n, toLevel);
+      return {
+        table: 'energy_booking',
+        entityType: 'energy_booking',
+        ownerPersonId: build.personId,
+        row: {
+          id: energyBookingId(upgradeId),
+          person_id: build.personId,
+          type: 'upgrade_debit',
+          amount: -upgradePrice(blueprint, toLevel),
+          local_date: at.slice(0, 10),
+          booking_key: upgradeId,
+          trigger: { commandId: upgradeId, islandObjectId: objectId, toLevel },
+          daily_goal_completion_id: null,
+          island_object_id: objectId,
+          community_project_id: null,
+          original_booking_id: null,
+          created_at: at,
+        },
+      };
+    }),
   ];
 }
 
@@ -170,7 +241,7 @@ export function buildEntities(build: SeedBuild, n: number, localDate: string = b
  */
 export function progressOf(builds: readonly SeedBuild[]) {
   const members = [philipp, anna].sort();
-  const spent = members.map((personId) => builds.filter((build) => build.personId === personId).reduce((sum, build) => sum + priceOf(build.blueprintKey), 0));
+  const spent = members.map((personId) => builds.filter((build) => build.personId === personId).reduce((sum, build) => sum + spentOn(build), 0));
   const { level, levelNeed, halves } = islandProgress([spent[0]!, spent[1]!]);
   return { level, levelNeed, members: members.map((personId, index) => ({ personId, ...halves[index]! })) };
 }
@@ -196,12 +267,15 @@ export function levelUnlockEntities(level: number, at: string): SeedEntity[] {
     .map(({ key }) => blueprintUnlockEntity({ id: islandContentId('blueprint_unlock', EntityId.parse(islandId), key), key, reason: 'level', at }));
 }
 
-/** Die Level 2 bis zum Level der Bauten, je mit dem Zeitpunkt des Baus, der es erreicht hat. */
+/**
+ * Die Level 2 bis zum Level der Bauten, je mit dem Zeitpunkt des Baus, der es erreicht hat; bei einem aufgewerteten Bau
+ * der Zeitpunkt seiner letzten Aufwertung.
+ */
 export function reachedLevels(builds: readonly SeedBuild[]): { level: number; at: string }[] {
   const reached: { level: number; at: string }[] = [];
   builds.forEach((build, index) => {
     const level = progressOf(builds.slice(0, index + 1)).level;
-    for (let next = (reached.at(-1)?.level ?? 1) + 1; next <= level; next += 1) reached.push({ level: next, at: build.at });
+    for (let next = (reached.at(-1)?.level ?? 1) + 1; next <= level; next += 1) reached.push({ level: next, at: doneAt(build) });
   });
   return reached;
 }

@@ -41,11 +41,12 @@ async function accountsMatch({ backend, manifest }: SeedWorld) {
   }
 }
 
-function manifestSuite(key: SeedScenarioKey) {
+/** `timeout` für Szenarien mit vielen Zeilen, etwa dem langen Energieverlauf von `gebiet-43` und `endlos-49` (#205). */
+function manifestSuite(key: SeedScenarioKey, { timeout }: Readonly<{ timeout?: number }> = {}) {
   const manifest = seedManifests[key];
 
   describe(`Seed-Manifest ${key}`, () => {
-    it('stellt nur den Ausgangszustand her und ist beim wiederholten Seeden idempotent', async () => {
+    it('stellt nur den Ausgangszustand her und ist beim wiederholten Seeden idempotent', { timeout }, async () => {
       const world = await seeded(manifest);
       expect(await stateOf(world)).toEqual(canonical(manifest.initial));
       await accountsMatch(world);
@@ -58,7 +59,7 @@ function manifestSuite(key: SeedScenarioKey) {
       await accountsMatch(world);
     });
 
-    it('erreicht nach den benannten Schritten den Sollzustand in Postgres und SQLite', async () => {
+    it('erreicht nach den benannten Schritten den Sollzustand in Postgres und SQLite', { timeout }, async () => {
       const world = await seeded(manifest);
       await runSteps(world);
       expect(await stateOf(world)).toEqual(canonical(manifest.target));
@@ -112,6 +113,9 @@ manifestSuite('feldkonflikt');
 manifestSuite('ereignisse-voll');
 manifestSuite('levelaufstieg-ausstehend');
 manifestSuite('formwechsel');
+// Je rund 15.000 Zeilen, davon gut 6.000 aus dem langen Energieverlauf; zweimal geseedet dauert das mehrere Sekunden.
+manifestSuite('gebiet-43', { timeout: 30_000 });
+manifestSuite('endlos-49', { timeout: 30_000 });
 manifestSuite('challenge-vorgeschlagen');
 manifestSuite('challenge-verfallen');
 manifestSuite('challenge-passt-nicht');
