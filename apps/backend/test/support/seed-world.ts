@@ -5,7 +5,7 @@ import { expect, onTestFinished } from 'vitest';
 import { createTestClock } from '@abnehm/clock/testing';
 import { EntityId, Instant, type AreaKey } from '@abnehm/contracts/base';
 import type { PartnerSharingLevel } from '@abnehm/contracts/coupling';
-import { canonicalRows, uncouplingRequestOf, withoutDerivedColumns, type SeedKey, type SeedManifest, type SeedState, type SeedStep } from '@abnehm/contracts/seeds';
+import { canonicalRows, withoutDerivedColumns, type SeedKey, type SeedManifest, type SeedState, type SeedStep } from '@abnehm/contracts/seeds';
 import { InstallationId, PushResult, type OutboxOperation } from '@abnehm/contracts/sync';
 
 import { islandEventCommands } from '../../../mobile/src/island/island-events.ts';
@@ -35,13 +35,12 @@ import {
 import { canonicalDevice, dumpLocalDatabase, seedLocalDatabase } from '../../../mobile/src/test-capabilities/seed/local-seed.ts';
 import { createTrackers, sportEntryEntity, waterEntryEntity, weightEntryEntity } from '../../../mobile/src/trackers/index.ts';
 import { seedPhotoFiles } from '../../dev/seed/photo-seed.ts';
-import { dumpServer, seedServer } from '../../dev/seed/server-seed.ts';
+import { dumpServer, seedServer, uncoupleBySeedStep } from '../../dev/seed/server-seed.ts';
 import { processedOperation } from '../../src/db/schema/index.ts';
 import { payloadHash } from '../../src/sync/sync.ts';
 import { createTestBackend, testBaseUrl, type TestBackend } from './app.ts';
 import { signIn, type Device } from './auth-client.ts';
 import { seedDailyGoalRegistry } from '../../../mobile/src/daily-goals/testing/seed-evaluators.ts';
-import { uncoupleAs } from './shared-actions.ts';
 import { notificationSettingEntity } from '../../../mobile/src/notifications/notification-setting-entity.ts';
 import { encouragementEntity } from '../../../mobile/src/partner/encouragement.ts';
 
@@ -203,7 +202,7 @@ export async function seeded(manifest: SeedManifest): Promise<SeedWorld> {
   return { backend, manifest, phones };
 }
 
-/** Führt die benannten Schritte des Manifests aus; `entkoppeln` über die Test-Harness des Kerns (#107). */
+/** Führt die benannten Schritte des Manifests aus; `entkoppeln` über `requestUncoupling` samt Kern (#107, #130). */
 export async function runSteps({ backend, manifest, phones }: SeedWorld): Promise<void> {
   for (const step of manifest.steps) {
     switch (step.type) {
@@ -219,11 +218,9 @@ export async function runSteps({ backend, manifest, phones }: SeedWorld): Promis
       case 'budgetvorschlag_pruefen':
         await phones[step.installation]!.checkBudgetSuggestion(step);
         break;
-      case 'entkoppeln': {
-        const { at, ...request } = uncouplingRequestOf(step, manifest.accounts);
-        expect((await uncoupleAs(backend, { ...request, at: new Date(at) })).status).toBe('angenommen');
+      case 'entkoppeln':
+        expect((await uncoupleBySeedStep(backend.database, backend.uncouplingRequests, step, manifest.accounts)).status).toBe('angenommen');
         break;
-      }
     }
   }
 }

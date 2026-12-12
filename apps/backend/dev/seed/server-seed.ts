@@ -12,6 +12,7 @@ import {
   type SeedManifest,
   type SeedRow,
   type SeedRows,
+  type SeedStep,
   type SeedValue,
 } from '@abnehm/contracts/seeds';
 
@@ -109,30 +110,40 @@ function withInviteCodeHmacs(manifest: SeedManifest, codes: Pick<InviteCodes, 'h
 /**
  * Seed der Development-Abläufe (Seed-Route und Seed-Kommando, #117): Ausgangszustand herstellen, samt
  * Bilddaten in der Fotoablage (#162), dann die Serverschritte des Manifests ausführen. `entkoppeln` läuft
- * über den Entkopplungs-Kern (#107), der Widerruf ist also echt. Die Geräte starten im Ausgangszustand und
- * holen die Schritte mit ihrem Sync nach.
+ * über `requestUncoupling` (#130) samt Entkopplungs-Kern (#107), der Widerruf ist also echt. Die Geräte starten
+ * im Ausgangszustand und holen die Schritte mit ihrem Sync nach.
  */
 export async function seedScenario(
   database: Database,
-  { uncoupling, photoStorage, inviteCodes }: Pick<Backend, 'uncoupling' | 'photoStorage' | 'inviteCodes'>,
+  { uncouplingRequests, photoStorage, inviteCodes }: Pick<Backend, 'uncouplingRequests' | 'photoStorage' | 'inviteCodes'>,
   manifest: SeedManifest,
 ): Promise<void> {
   await seedServer(database, manifest, inviteCodes);
   await seedPhotoFiles(photoStorage, manifest);
   for (const step of manifest.steps) {
     if (step.type !== 'entkoppeln') continue;
-    const request = uncouplingRequestOf(step, manifest.accounts);
-    const result = await database.db.transaction((tx) =>
-      uncoupling.uncouple(tx, {
-        actionId: EntityId.parse(request.actionId),
-        couplingId: EntityId.parse(request.couplingId),
-        requesterPersonId: EntityId.parse(request.requesterPersonId),
-        at: new Date(request.at),
-      }),
-    );
+    const result = await uncoupleBySeedStep(database, uncouplingRequests, step, manifest.accounts);
     // Das Manifest erwartet eine angenommene Entkopplung; alles andere ist ein Fehler des Szenarios.
     if (result.status !== 'angenommen') throw new Error(`Seed: Entkopplung ${result.status}`);
   }
+}
+
+/** Der Schritt `entkoppeln` in eigener Transaktion; den nutzen auch die Seed-Tests (`seed-world.ts`). */
+export function uncoupleBySeedStep(
+  database: Database,
+  uncouplingRequests: Backend['uncouplingRequests'],
+  step: Extract<SeedStep, { type: 'entkoppeln' }>,
+  accounts: SeedManifest['accounts'],
+) {
+  const request = uncouplingRequestOf(step, accounts);
+  return database.db.transaction((tx) =>
+    uncouplingRequests.request(tx, {
+      requester: { accountId: EntityId.parse(request.requesterAccountId), personId: EntityId.parse(request.requesterPersonId) },
+      actionId: EntityId.parse(request.actionId),
+      couplingId: EntityId.parse(request.couplingId),
+      at: new Date(request.at),
+    }),
+  );
 }
 
 /** Kanonischer Stand der Fach- und Sync-Daten, vergleichbar mit `manifest.initial.server`. */

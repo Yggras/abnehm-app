@@ -2,6 +2,7 @@ import { challengeOccasionKey } from '@abnehm/game-rules/challenges';
 
 import { EntityId, ServerVersion } from '../src/base.ts';
 import { islandEventId } from '../src/island-records.ts';
+import { notificationIntentId } from '../src/notifications.ts';
 import { revocationNoticeId } from '../src/partner.ts';
 import { compareCodeUnits } from './canonical.ts';
 import { gekoppeltExtensions, gekoppeltState } from './gekoppelt.ts';
@@ -10,24 +11,26 @@ import { SeedManifest, type SeedRow, type SeedRows, type SeedState } from './man
 
 // Szenario `nach_entkopplung` (Spezifikation 0, Abschnitt 12; #117). Es startet im Zustand von
 // `gekoppelt`: Beide Geräte zeigen Zusammenfassungen und Tageszielstand des Partners. Dann entkoppelt
-// Anna über den Entkopplungs-Kern (#107), und beide Geräte synchronisieren. Der Sollzustand ist also
-// ein tatsächlich ausgeführter Widerruf, kein direkt geseedeter, bereinigter Zustand.
+// Anna mit dem Befehl `requestUncoupling` (Spezifikation 5, #130), und beide Geräte synchronisieren. Der
+// Sollzustand ist also ein tatsächlich ausgeführter Widerruf, kein direkt geseedeter, bereinigter Zustand.
 //
-// Spezifikation 5 erweitert das Szenario später um ihren Befehl `requestUncoupling` (lokal `offen`, vom
-// Server sofort angenommen). Der ruft denselben Kern auf und ergänzt den Sollzustand um seinen Intent
-// `entkopplung` und den Sicherheitslog-Eintrag, ohne den hier beschriebenen Kernübergang zu duplizieren.
+// Der Befehl ruft den Entkopplungs-Kern (#107) auf und ergänzt Intent `entkopplung` und Sicherheitslog-Eintrag.
+// Entsprechend beschreibt `uncoupledState` den Kernübergang, und `requestedUncouplingState` ergänzt nur, was der
+// Befehl dazutut. Den Sicherheitslog enthält kein Sollzustand; den Eintrag prüfen die Tests des Szenarios.
+// Lokal `offen` ist die Entkopplung nur auf dem Gerät, bis sein Push ankommt. Der Seeder des Development-Backends
+// hat kein Gerät, deshalb führt der Schritt den Befehl so aus, wie der Server ihn nach der Autorisierung ausführt.
 
-/** Anfrage des Schritts `entkoppeln` an den Entkopplungs-Kern: das Konto als Person aufgelöst. */
-export type SeedUncouplingRequest = Readonly<{ couplingId: string; actionId: string; at: string; requesterPersonId: string }>;
+/** Anfrage des Schritts `entkoppeln` an `requestUncoupling`: das Konto als Person samt Better-Auth-Konto aufgelöst. */
+export type SeedUncouplingRequest = Readonly<{ couplingId: string; actionId: string; at: string; requesterPersonId: string; requesterAccountId: string }>;
 
 /** Löst den Schritt `entkoppeln` über die Konten des Manifests auf; Seeder, Tests und Sollzustand teilen das. */
 export function uncouplingRequestOf(
   step: Readonly<{ account: string; couplingId: string; actionId: string; at: string }>,
-  accounts: readonly Readonly<{ key: string; personId: string }>[],
+  accounts: readonly Readonly<{ key: string; personId: string; accountId: string }>[],
 ): SeedUncouplingRequest {
   const requester = accounts.find((account) => account.key === step.account);
   if (requester === undefined) throw new Error(`Seed: unbekanntes Konto ${step.account}`);
-  return { couplingId: step.couplingId, actionId: step.actionId, at: step.at, requesterPersonId: requester.personId };
+  return { couplingId: step.couplingId, actionId: step.actionId, at: step.at, requesterPersonId: requester.personId, requesterAccountId: requester.accountId };
 }
 
 /** Widerrufbare Partner-Projektionen; der Kern löscht sie in dieser Reihenfolge. */
@@ -195,6 +198,35 @@ export function uncoupledState(state: SeedState, { couplingId, actionId, at, req
   return { server, devices };
 }
 
+/**
+ * Sollzustand nach `requestUncoupling` (#130): der Kernübergang aus `uncoupledState`, dazu der informierende Intent
+ * `entkopplung` an den Partner mit dem Anzeigenamen der entkoppelnden Person. Der Sicherheitslog-Eintrag gehört zu
+ * keinem Sollzustand.
+ */
+export function requestedUncouplingState(state: SeedState, request: SeedUncouplingRequest): SeedState {
+  const { couplingId, actionId, at, requesterPersonId } = request;
+  const members = rowsOf(state.server, 'coupling_member').filter((row) => row.coupling_id === couplingId);
+  const requester = members.find((row) => row.person_id === requesterPersonId);
+  const partner = members.find((row) => row.person_id !== requesterPersonId);
+  if (requester === undefined || partner === undefined || typeof requester.display_name !== 'string') {
+    throw new Error('Seed: Entkoppeln kann nur ein Mitglied der Kopplung');
+  }
+  const recipientPersonId = String(partner.person_id);
+  const uncoupled = uncoupledState(state, request);
+  const intent: SeedRow = {
+    intent_id: notificationIntentId({ sourceEventId: EntityId.parse(actionId), recipientPersonId: EntityId.parse(recipientPersonId), type: 'entkopplung' }),
+    source_event_id: actionId,
+    recipient_person_id: recipientPersonId,
+    type: 'entkopplung',
+    message_key: 'entkopplung',
+    payload: { actionId, senderDisplayName: requester.display_name },
+    status: 'offen',
+    created_at: at,
+    status_changed_at: at,
+  };
+  return { ...uncoupled, server: { ...uncoupled.server, notification_intent: [...rowsOf(uncoupled.server, 'notification_intent'), intent] } };
+}
+
 const accounts = [seedAccounts.philipp, seedAccounts.anna];
 const uncoupling = {
   type: 'entkoppeln',
@@ -207,13 +239,14 @@ const uncoupling = {
 export const nachEntkopplungManifest = SeedManifest.parse({
   formatVersion: 1,
   scenario: 'nach_entkopplung',
+  // Revision 8: Anna entkoppelt mit `requestUncoupling` (#130); der Sollzustand enthält den Intent `entkopplung`.
   // Revision 7: Die aktive Challenge aus `gekoppelt` endet beim Entkoppeln als `beendet` (#211).
   // Revision 6: Mahlzeitenfotos seit #162 im Änderungsprotokoll, mit Bilddaten und abgelaufenem Fotoentwurf.
   // Revision 5: Sporteinträge seit #173 im Änderungsprotokoll, dazu Philipps Sportwoche aus `solo`.
   // Revision 4: Gewichtseinträge seit #175 im Änderungsprotokoll, heute ist Philipps Wiegetag.
   // Revision 3: Ernährungseinträge seit #155 im Änderungsprotokoll, dazu Philipps Frühstück aus `solo`;
   // Revision 2: Wassereinträge seit #171.
-  revision: 7,
+  revision: 8,
   clock: seedClock,
   localDates: seedDays,
   catalogVersion: null,
@@ -225,6 +258,6 @@ export const nachEntkopplungManifest = SeedManifest.parse({
     { type: 'sync', installation: seedInstallations.philippIphone.key },
     { type: 'sync', installation: seedInstallations.annaAndroid.key },
   ],
-  target: uncoupledState(gekoppeltState, uncouplingRequestOf(uncoupling, accounts)),
+  target: requestedUncouplingState(gekoppeltState, uncouplingRequestOf(uncoupling, accounts)),
   extensions: gekoppeltExtensions,
 });

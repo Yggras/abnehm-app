@@ -223,8 +223,9 @@ export const SeedStep = z.discriminatedUnion('type', [
    */
   z.strictObject({ type: z.literal('budgetvorschlag_pruefen'), installation: SeedKey, operationIds: z.array(EntityId) }),
   /**
-   * Ein Mitglied entkoppelt über den Entkopplungs-Kern (#107) in eigener Transaktion, wie es der Befehl
-   * `requestUncoupling` (Spezifikation 5) tun wird. Der Server nimmt die Entkopplung sofort an.
+   * Ein Mitglied entkoppelt mit `requestUncoupling` (Spezifikation 5, #130) in eigener Transaktion: Entkopplungs-Kern
+   * (#107), Intent `entkopplung` und Sicherheitslog, wie der Server den Befehl nach der Autorisierung ausführt. Der
+   * Server nimmt die Entkopplung sofort an.
    */
   z.strictObject({ type: z.literal('entkoppeln'), account: SeedKey, couplingId: EntityId, actionId: EntityId, at: Instant }),
 ]);
