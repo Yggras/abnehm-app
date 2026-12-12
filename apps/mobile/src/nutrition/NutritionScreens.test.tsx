@@ -935,3 +935,107 @@ describe('Schriftfaktor 2,0 (#156)', () => {
     expect(screen.getByRole('header', { name: 'Gestern, Dienstag, 13.10.2026' })).toBeOnTheScreen();
   });
 });
+
+describe('Mahlzeit wählen nach „Essen“ im ＋ (#168)', () => {
+  const meals = ['Frühstück', 'Mittagessen', 'Abendessen', 'Snacks'];
+  /** Die Knöpfe in Bildschirmreihenfolge, deren zugänglicher Name eine Mahlzeit ist. */
+  const mealRows = () => {
+    const rows = new Set(meals.map((name) => screen.getByRole('button', { name })));
+    return screen.getAllByRole('button').filter((button) => rows.has(button));
+  };
+  const nameOf = (row: ReturnType<typeof screen.getByRole>) => within(row).getByText(/./).props.children as string;
+
+  /** Öffnet das ＋-Sheet aus dem Protokoll und wählt „Essen“. */
+  async function openFromPlus() {
+    await renderRouter(appDir, { initialUrl: '/log' });
+    await user.press(await screen.findByRole('button', { name: 'Erfassen' }));
+    await user.press(await screen.findByRole('button', { name: 'Essen' }));
+  }
+
+  it('zeigt die vier Mahlzeiten und öffnet danach den Hinzufügen-Bildschirm mit der Mahlzeit und heute', async () => {
+    await openAccount();
+    await openFromPlus();
+
+    expect(screen).toHavePathname('/capture/food');
+    expect(screen).toHaveSearchParams({});
+    expect(await screen.findByRole('header', { name: 'Essen' })).toBeOnTheScreen();
+    expect(screen.getByRole('header', { name: 'Zu welcher Mahlzeit?' })).toBeOnTheScreen();
+    expect(mealRows().map(nameOf)).toEqual(meals);
+    // Noch keine Suche: Sie gilt erst für eine gewählte Mahlzeit.
+    expect(screen.queryByLabelText('Lebensmittel suchen')).not.toBeOnTheScreen();
+
+    await user.press(screen.getByRole('button', { name: 'Mittagessen' }));
+
+    expect(screen).toHavePathname('/capture/food');
+    expect(screen).toHaveSearchParams({ meal: 'mittagessen', localDate: '2026-10-14' });
+    expect(await screen.findByText('Mittagessen · Heute')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Lebensmittel suchen')).toBeOnTheScreen();
+  });
+
+  it('speichert zur gewählten Mahlzeit und kehrt ins Protokoll zurück, ohne den Auswahlschritt erneut zu zeigen', async () => {
+    const { entries } = await openAccount();
+    await openFromPlus();
+    await user.press(await screen.findByRole('button', { name: 'Snacks' }));
+    await user.type(await screen.findByLabelText('Lebensmittel suchen'), 'Apfelsaft');
+    await user.press(screen.getByRole('button', { name: 'Apfelsaft, 44 kcal je 100 g, BLS' }));
+    await user.press(within(screen.getByTestId('sheet')).getByRole('button', { name: 'Hinzufügen' }));
+
+    expect(screen).toHavePathname('/log');
+    expect(screen.queryByRole('header', { name: 'Zu welcher Mahlzeit?' })).not.toBeOnTheScreen();
+    expect(entries().filter((entry) => entry.meal === 'snacks' && entry.localDate === '2026-10-14').map((entry) => entry.snapshotName)).toEqual(['Apfelsaft']);
+    expect(await within(meal('snacks')).findByRole('header', { name: /^Snacks, \d+ kcal$/ })).toBeOnTheScreen();
+  });
+
+  it('„Fertig“ schließt den Auswahlschritt und kehrt zum Aufrufer zurück', async () => {
+    await openAccount();
+    await openFromPlus();
+    await screen.findByRole('header', { name: 'Zu welcher Mahlzeit?' });
+
+    await user.press(screen.getByRole('button', { name: 'Fertig' }));
+
+    expect(screen).toHavePathname('/log');
+  });
+
+  it('wählt auch per Link ohne Mahlzeit, und der Tag ist immer heute', async () => {
+    await openAccount();
+    await renderRouter(appDir, { initialUrl: '/capture/food' });
+
+    await user.press(await screen.findByRole('button', { name: 'Frühstück' }));
+
+    expect(screen).toHaveSearchParams({ meal: 'fruehstueck', localDate: '2026-10-14' });
+    expect(await screen.findByText('Frühstück · Heute')).toBeOnTheScreen();
+  });
+
+  it('jede Mahlzeit hat mindestens 48 × 48 dp', async () => {
+    await openAccount();
+    await openFromPlus();
+    await screen.findByRole('header', { name: 'Zu welcher Mahlzeit?' });
+
+    expect(mealRows().map((row) => {
+      const area = hitArea(row);
+      return [nameOf(row), area.width >= 48 && area.height >= 48];
+    })).toEqual(meals.map((name) => [name, true]));
+  });
+
+  describe('Schriftfaktor 2,0', () => {
+    const initial = { window: Dimensions.get('window'), screen: Dimensions.get('screen') };
+    beforeEach(() => Dimensions.set({ window: { ...initial.window, fontScale: 2 }, screen: { ...initial.screen, fontScale: 2 } }));
+    afterEach(() => Dimensions.set(initial));
+
+    it('Texte wachsen mit, und die Wahl bleibt bedienbar', async () => {
+      await openAccount();
+      await renderRouter(appDir, { initialUrl: '/capture/food' });
+      await screen.findByRole('header', { name: 'Zu welcher Mahlzeit?' });
+
+      const limits = Object.entries(textScale.limit).map(([token, limit]) => [typeTokens[token as keyof typeof textScale.limit].fontSize, limit] as const);
+      for (const text of screen.queryAllByText(/[\s\S]+/, { includeHiddenElements: true })) {
+        const { fontSize } = StyleSheet.flatten(text.props.style as TextStyle) ?? {};
+        expect(text.props.allowFontScaling).not.toBe(false);
+        expect(text.props.maxFontSizeMultiplier).toBeGreaterThanOrEqual(limits.find(([size]) => size === fontSize)?.[1] ?? textScale.max);
+      }
+
+      await user.press(screen.getByRole('button', { name: 'Abendessen' }));
+      expect(await screen.findByText('Abendessen · Heute')).toBeOnTheScreen();
+    });
+  });
+});

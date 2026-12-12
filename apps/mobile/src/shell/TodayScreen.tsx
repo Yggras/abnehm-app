@@ -12,7 +12,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { useClock } from '../clock/clock-context';
-import { boxShadow, Button, Card, color, EnergySymbol, Icon, IconButton, Notice, ProgressBar, radius, size, space, Text, useLargeTextLayout, Skeleton, type IconName, type IconTone } from '../design';
+import { boxShadow, Button, CalorieRing, Card, color, EnergySymbol, Icon, IconButton, Notice, ProgressBar, radius, size, space, Text, useLargeTextLayout, Skeleton, type IconName, type IconTone } from '../design';
 import { openTarget } from '../navigation';
 import { dataAgeOf, partnerHeadline, partnerTexts, standText } from '../partner';
 import { PartnerAvatar } from '../partner/PartnerAvatar';
@@ -195,13 +195,31 @@ function MomoSlot({ registry, large }: { registry: TodayRegistry; large: boolean
   </Card>;
 }
 
+/**
+ * Ernährungskarte (Spezifikation 0, Abschnitt 6; Spezifikation 2, Abschnitt 10): Kalorienring aus `nutrition.log`
+ * und `nutrition.budget`, daneben groß, was übrig oder drüber ist, und der Weg ins Tagesprotokoll. Mit großer
+ * Schrift steht die Zahl unter dem Ring, damit sie nicht mitten im Wort umbricht.
+ */
 function Nutrition({ budget, log, stale }: { budget: NutritionBudgetReady; log: NutritionLogReady; stale?: Instant }) {
   const remaining = budget.budgetKcal - log.intakeKcal;
+  const largeText = useLargeTextLayout();
+  const remainingLabel = `kcal ${remaining < 0 ? 'drüber' : 'übrig'}`;
+  const remainingValue = Math.abs(remaining).toLocaleString('de-DE');
+  const ofBudget = `${log.intakeKcal.toLocaleString('de-DE')} von ${budget.budgetKcal.toLocaleString('de-DE')} kcal`;
   return <Card>
     <Text variant="headline" accessibilityRole="header">Ernährung</Text>
     {stale ? <Text tone="inkMuted">{staleLabel(stale)}</Text> : null}
-    <Text variant="numberXl">{Math.abs(remaining).toLocaleString('de-DE')} kcal {remaining < 0 ? 'drüber' : 'übrig'}</Text>
-    <Text tone="inkMuted">{log.intakeKcal.toLocaleString('de-DE')} von {budget.budgetKcal.toLocaleString('de-DE')} kcal · {budget.maintenanceReason ? 'Haltemodus' : 'Kalorienbudget'}</Text>
+    <View style={[styles.nutrition, largeText && styles.stack]}>
+      <CalorieRing label="Kalorien heute" intakeKcal={log.intakeKcal} budgetKcal={budget.budgetKcal}
+        valueText={remaining < 0 ? `${ofBudget}, ${remainingValue} ${remainingLabel}` : ofBudget} />
+      <View style={styles.nutritionText}>
+        <View accessible accessibilityLabel={`${remainingValue} ${remainingLabel}`}>
+          <Text variant="numberXl">{remainingValue}</Text>
+          <Text variant="bodyStrong">{remainingLabel}</Text>
+        </View>
+        <Text tone="inkMuted">{ofBudget} · {budget.maintenanceReason ? 'Haltemodus' : 'Kalorienbudget'}</Text>
+      </View>
+    </View>
     {budget.notice ? <BudgetNotice notice={budget.notice} /> : null}
     <Button label="Tagesprotokoll öffnen" variant="secondary" onPress={() => action(log.logAction)} />
   </Card>;
@@ -359,6 +377,8 @@ const styles = StyleSheet.create({
   flex: { flex: 1 }, row: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
   momo: { flexDirection: 'row', gap: space[4], alignItems: 'center' },
   momoStage: { backgroundColor: color.momoStage, borderRadius: size.momoToday / 2 },
+  nutrition: { flexDirection: 'row', alignItems: 'center', gap: space[4] },
+  nutritionText: { flex: 1, minWidth: 0, gap: space[2] },
   group: { gap: space[2] }, trackers: { flexDirection: 'row', gap: space[2] }, stack: { flexDirection: 'column' },
   trackerColumn: { flex: 1, minWidth: 0 },
   goals: { gap: space[2] },

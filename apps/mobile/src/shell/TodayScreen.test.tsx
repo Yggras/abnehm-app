@@ -75,7 +75,7 @@ test('eine zusammengesetzte Ernährungskarte kennzeichnet veraltete Teildaten mi
   } });
   await render(<ClockProvider clock={clock}><MessageHostProvider><TodayContent registry={registry} /></MessageHostProvider></ClockProvider>);
   expect(screen.getByText('Stand: 14.10.2026 · 12:00 UTC')).toBeOnTheScreen();
-  expect(screen.getByText(/2.120 kcal übrig/)).toBeOnTheScreen();
+  expect(screen.getByLabelText(/2.120 kcal übrig/)).toBeOnTheScreen();
 });
 
 test('ohne Kopplung ersetzt die Laichkugel den Momo-Bereich', async () => {

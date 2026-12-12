@@ -1,12 +1,11 @@
-import type { EntityId, LocalDate, MealKey } from '@abnehm/contracts/base';
+import { MealKey, type EntityId, type LocalDate } from '@abnehm/contracts/base';
 import { foodRefKey, foodValuesOf, sameFoodValues, type CaptureMethod, type DisplayUnit, type FoodValues } from '@abnehm/contracts/nutrition';
 import { useMemo, useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { useClock } from '../clock/clock-context';
 import { Button, ListGroup, ListRow, Sheet, size, Skeleton, space, Text, TextField } from '../design';
-import { closeRoute, openTarget, type RouteScreenProps } from '../navigation';
-import { Placeholder } from '../shell/Placeholder';
+import { closeRoute, openTarget, setTargetParams, type RouteScreenProps } from '../navigation';
 import { ScreenFrame } from '../shell/ScreenFrame';
 import { UnknownTarget } from '../shell/UnknownTarget';
 import { useUndoableMessage, type UndoableOutcome } from '../shell/use-undoable-message';
@@ -26,7 +25,7 @@ import type { CapturedPhoto } from './photo-analysis';
 import { PhotoCapture } from './PhotoCapture';
 import { SearchHits } from './SearchHits';
 import type { QuickFood, QuickFoods } from './quick-foods';
-import { amountText, captureTargetText, nutritionTexts } from './texts';
+import { amountText, captureTargetText, mealNames, nutritionTexts } from './texts';
 import { useLocalToday } from './use-day-log';
 import { useNutritionOnline } from './use-online';
 
@@ -57,12 +56,32 @@ const listPreview = 5;
 
 export function FoodCaptureScreen({ target }: RouteScreenProps<'capture.food'>) {
   const today = useLocalToday(useClock());
-  // Ohne Mahlzeit kommt erst der Auswahlschritt; ihn liefert #168 zusammen mit „Essen“ im ＋-Sheet.
-  if (target.meal === undefined) return <Placeholder target={target} />;
+  if (target.meal === undefined) return <ChooseMeal today={today} />;
   const localDate = target.localDate ?? today;
   // Künftige Tage sind nicht erreichbar (Spezifikation 2, Abschnitt 6), auch nicht per Link.
   if (localDate > today) return <UnknownTarget />;
   return <AddFood meal={target.meal} localDate={localDate} today={today} />;
+}
+
+/**
+ * Auswahlschritt nach „Essen“ im ＋ (Spezifikation 2, Abschnitt 6; #168): die vier Mahlzeiten, danach der
+ * Hinzufügen-Bildschirm mit der gewählten Mahlzeit und heute. Die Wahl ergänzt die Parameter derselben Route,
+ * statt einen zweiten Bildschirm darüberzulegen: Nach dem Speichern und mit „Fertig“ geht es so zurück zum
+ * Aufrufer, nicht erneut in die Auswahl.
+ */
+function ChooseMeal({ today }: { today: LocalDate }) {
+  return (
+    <ScreenFrame title={nutritionTexts.capture} presentation="modal">
+      <Text variant="title" accessibilityRole="header">
+        {nutritionTexts.chooseMeal}
+      </Text>
+      <ListGroup>
+        {MealKey.options.map((meal) => (
+          <ListRow key={meal} title={mealNames[meal]} onPress={() => setTargetParams('capture.food', { meal, localDate: today })} />
+        ))}
+      </ListGroup>
+    </ScreenFrame>
+  );
 }
 
 function AddFood({ meal, localDate, today }: { meal: MealKey; localDate: LocalDate; today: LocalDate }) {

@@ -224,6 +224,8 @@ const needsInternet = 'Braucht Internet. Such das Essen oder leg es selbst an.';
 export const nutritionTexts = {
   log: 'Protokoll',
   capture: 'Essen',
+  /** Auswahlschritt nach „Essen“ im ＋ (#168): erst die Mahlzeit, dann der Hinzufügen-Bildschirm. */
+  chooseMeal: 'Zu welcher Mahlzeit?',
   today: 'Heute',
   intakeLabel: 'erfasst',
   intake: (today: boolean, kcal: number) => `${today ? 'Erfasst heute' : 'Erfasst'}: ${kcalText(kcal)}`,
