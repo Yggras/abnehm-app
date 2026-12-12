@@ -25,23 +25,19 @@ name: Gewichtsverlauf erkennen
     element: "Alles"
     direction: DOWN
     centerElement: true
-- assertVisible:
-    text: "3 Monate"
-    checked: true
+# Der Zustand der Chips steht auf iOS nur im Wert („radio button, checked“), nicht in `checked`; den
+# Zeitraum belegt deshalb die Textzusammenfassung, der zugängliche Name des Diagramms.
+- assertVisible: "Gewichtsverlauf der letzten 3 Monate, .*"
 - takeScreenshot: gewichtsdiagramm-2-drei-monate
 
 # Kurzfristig: 4 Wochen ----------------------------------------------------------------------------
 - tapOn: "4 Wochen"
-- assertVisible:
-    text: "4 Wochen"
-    checked: true
+- assertVisible: "Gewichtsverlauf der letzten 4 Wochen, .*"
 - takeScreenshot: gewichtsdiagramm-3-vier-wochen
 
 # Langfristig: Alles -------------------------------------------------------------------------------
 - tapOn: "Alles"
-- assertVisible:
-    text: "Alles"
-    checked: true
+- assertVisible: "Gesamter Gewichtsverlauf, .*"
 - takeScreenshot: gewichtsdiagramm-4-alles
 
 # Unter drei Tagesgewichten: nur Punkte ------------------------------------------------------------
