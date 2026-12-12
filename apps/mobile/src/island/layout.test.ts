@@ -19,8 +19,16 @@ test('die Grundinsel des ausgelieferten Katalogs mit den Besitzern der Inselfeld
   expect(field('grundinsel:0:0')).toEqual({ key: 'grundinsel:0:0', x: 0, y: 0, kind: 'ecke', ownerPersonId: philipp });
   expect(field('grundinsel:10:5')).toEqual({ key: 'grundinsel:10:5', x: 10, y: 5, kind: 'rollenbereich', ownerPersonId: anna });
   expect(field('grundinsel:7:7')).toEqual({ key: 'grundinsel:7:7', x: 7, y: 7, kind: 'lichtung', ownerPersonId: null });
-  // Gebiet 1 liegt bis Level 4 unter Nebel (#204).
-  expect(fog.map(({ area, cells }) => [area, cells.length])).toEqual([['schilfwiese', 80]]);
+  // Die sieben Gebiete liegen bis zu ihrem Formlevel unter Nebel (#204, #205); der Dünenstrand bringt dazu 32 Felder Strand.
+  expect(fog.map(({ area, cells }) => [area, cells.length])).toEqual([
+    ['schilfwiese', 80],
+    ['kieselbucht', 80],
+    ['waldrand', 80],
+    ['duenenstrand', 112],
+    ['steingarten', 80],
+    ['windhoehe', 80],
+    ['lagunenriff', 80],
+  ]);
 });
 
 test('gesperrte Gebiete liegen mit ihren Rasterzellen unter Nebel', () => {

@@ -40,6 +40,9 @@ afterEach(() => {
 const fog = () =>
   screen.container.queryAll((node) => node.type === 'skPath' && node.props.color === color.surfaceCard && String(node.props.path).includes(' a'));
 
+/** Die Gebiete 2–7 bleiben auf Level 4 unter Nebel (#205); gezählt wird, was darüber hinaus über der Schilfwiese liegt. */
+const fogOverSchilfwiese = () => fog().length - 6;
+
 async function openTab(arrange: (world: LaichkugelWorld) => void = () => {}) {
   const world = await createLaichkugelWorld(clock);
   cleanups.push(() => world.close());
@@ -63,7 +66,7 @@ async function openTab(arrange: (world: LaichkugelWorld) => void = () => {}) {
 test('Tracer: Kommt Level 4 per Pull, während der Tab offen ist, folgt die Verwandlung beim nächsten Öffnen; danach zieht der Nebel von der Schilfwiese ab', async () => {
   const world = await openTab();
   // Vor Level 4 liegt die Schilfwiese unter Nebel.
-  expect(fog()).toHaveLength(1);
+  expect(fogOverSchilfwiese()).toBe(1);
 
   await act(() => {
     world.pullProgress(4, [2, 3, 4]);
@@ -72,17 +75,17 @@ test('Tracer: Kommt Level 4 per Pull, während der Tab offen ist, folgt die Verw
 
   // Im offenen Tab feiert Momo; die Schilfwiese ist schon freigeschaltet, die Verwandlung wartet.
   expect(screen.getByRole('image', { name: 'Momos Insel, Level 4, 0 eigene Objekte' })).toBeOnTheScreen();
-  expect(fog()).toHaveLength(0);
+  expect(fogOverSchilfwiese()).toBe(0);
 
   await act(() => router.replace('/'));
   await act(() => router.replace('/momo'));
   await fireEvent(screen.getByTestId('insel'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, ...testScreen } } });
 
   // Über der Schilfwiese liegt der Nebel, der nach der Überblendung abzieht.
-  expect(fog()).toHaveLength(1);
+  expect(fogOverSchilfwiese()).toBe(1);
   // Überblendung, Schwenk und Abziehen (`transformationDuration`); danach ist der Nebel weg.
   await act(() => jest.advanceTimersByTime(transformationDuration(false, true)));
-  expect(fog()).toHaveLength(0);
+  expect(fogOverSchilfwiese()).toBe(0);
 });
 
 test('beim nächsten Öffnen nach einem Pull im Hintergrund kommt die Verwandlung genau einmal', async () => {
@@ -95,13 +98,13 @@ test('beim nächsten Öffnen nach einem Pull im Hintergrund kommt die Verwandlun
 
   await act(() => router.replace('/momo'));
   await fireEvent(screen.getByTestId('insel'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, ...testScreen } } });
-  expect(fog()).toHaveLength(1);
+  expect(fogOverSchilfwiese()).toBe(1);
   await act(() => jest.advanceTimersByTime(transformationDuration(false, true)));
-  expect(fog()).toHaveLength(0);
+  expect(fogOverSchilfwiese()).toBe(0);
 
   await act(() => router.replace('/'));
   await act(() => router.replace('/momo'));
-  expect(fog()).toHaveLength(0);
+  expect(fogOverSchilfwiese()).toBe(0);
 });
 
 test('ohne gemerktes Level zeigt der Tab die Insel still im aktuellen Stand, ohne Nebel über der Schilfwiese', async () => {
@@ -111,5 +114,5 @@ test('ohne gemerktes Level zeigt der Tab die Insel still im aktuellen Stand, ohn
   });
 
   expect(screen.getByRole('image', { name: 'Momos Insel, Level 4, 0 eigene Objekte' })).toBeOnTheScreen();
-  expect(fog()).toHaveLength(0);
+  expect(fogOverSchilfwiese()).toBe(0);
 });

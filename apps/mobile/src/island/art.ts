@@ -4,6 +4,7 @@ import { gameCatalog } from '@abnehm/game-rules/content';
 
 import { opacity, size, type ColorToken } from '../design';
 import { ball, box, dot, rect, scaled, shadow, type ArtPoint, type ArtPrimitive, type Motif } from './art-shapes';
+import { areaDecorations, areaMotifs } from './art-areas';
 import { bauenLevelMotifs } from './art-levels-bauen';
 import { naturLevelMotifs } from './art-levels-natur';
 
@@ -16,7 +17,7 @@ import { naturLevelMotifs } from './art-levels-natur';
 // und hat ein Detail mehr. Als Daten lassen sich diese Regeln prüfen (`art.test.ts`), gezeichnet wird mit
 // Skia (`IslandArt.tsx`). Motive und Maße sind Designwerte aus #192, nicht belegt. Die Grundformen und
 // Bausteine stehen in `art-shapes.ts`, die Motive der Level-Baupläne je Rolle in eigenen Dateien
-// (`art-levels-bauen.ts`, #214; `art-levels-natur.ts`, #217).
+// (`art-levels-bauen.ts`, #214; `art-levels-natur.ts`, #217), die der Gebiete 2–7 in `art-areas.ts` (#205).
 
 /** Wie die Inselansicht eine Grafik zeichnet; `light` ist, wo sie abends in `island-lamp` leuchtet. */
 export type ArtSpec = Readonly<{ stage: Stage; lit: boolean; light: ArtPoint | null; drawing: readonly ArtPrimitive[] }>;
@@ -591,6 +592,7 @@ const motifs: Readonly<Record<string, Motif>> = {
   schilfgras: { draw: schilfgras, light: null },
   ...bauenLevelMotifs,
   ...naturLevelMotifs,
+  ...areaMotifs,
 };
 
 /** Deko und Tiere haben keine Stufen; sie stehen als Stufe 1 ohne Licht. */
@@ -598,7 +600,7 @@ const flat = (drawing: readonly ArtPrimitive[]): ArtSpec => ({ stage: 1, lit: fa
 
 const flatArt: (readonly [ArtKey, ArtSpec])[] = [
   ...gameCatalog.deko.flatMap((entry) => {
-    const draw = decorations[entry.art];
+    const draw = decorations[entry.art] ?? areaDecorations[entry.art];
     return draw === undefined ? [] : [[entry.art, flat(draw())] as const];
   }),
   ...gameCatalog.visitorTemplates.flatMap((visitor) => {

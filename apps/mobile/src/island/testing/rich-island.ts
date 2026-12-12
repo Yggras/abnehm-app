@@ -37,12 +37,6 @@ const placed: readonly [string, string, string][] = [
   ['grundinsel:10:3', 'blumenwiese_1', anna],
 ];
 
-/** Vorschau eines gesperrten Gebiets nördlich der Grundinsel; die echten Gebiete kommen mit #204 und #205. */
-const lockedPreview = {
-  area: 'fixture_insel_nebel',
-  cells: Array.from({ length: 16 * 3 }, (_, index) => ({ x: index % 16, y: -3 + Math.floor(index / 16) })),
-};
-
 /**
  * Verbaute Energie je Person auf dieser Insel (`S_p`). Die Spielregeln machen daraus Level 6:
  * Schwelle(6) = 65, Bedarf(6) = 16; Philipp 9 von 16 (56 %), Anna 13 von 16 (81 %).
@@ -57,7 +51,6 @@ export function richIsland(): RichIsland {
         fields: hatching(gameCatalog, { proposerPersonId: philipp, proposerRole: 'bauen', partnerPersonId: anna }).fields,
         unlockedAreas: [],
       }),
-      fog: [lockedPreview],
       objects: placed.map(([fieldKey, art, ownerPersonId], index) => ({ id: fixtureId(index + 1), fieldKey, art, ownerPersonId })),
       momo: MomoAppearance.parse({ stage: 'geschluepft', formKey: 'huepfer', moodKey: 'zufrieden', accessories: { kopf: null, hals: null } }),
       landmarks: [],

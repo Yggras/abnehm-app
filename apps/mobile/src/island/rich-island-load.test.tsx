@@ -37,8 +37,9 @@ test('die volle Insel zeichnet weniger Elemente und Animationen als der Spike', 
   const isShared = (value: unknown) => typeof value === 'object' && value !== null && 'value' in value && 'modify' in value;
   const animated = nodes.filter((node) => Object.values(node.props).some(isShared));
 
-  // Gemessen am 29.10.2026: 431 Elemente, 26 animierte Gruppen.
-  expect(drawn.length).toBeGreaterThan(300);
+  // Gemessen am 12.12.2026 mit allen sieben Gebieten unter Nebel und gebündeltem Boden (#205): 140 Elemente, 26 animierte
+  // Gruppen. Vorher (29.10.2026, ein Pfad je Feld): 431 Elemente mit einem Gebiet unter Nebel.
+  expect(drawn.length).toBeGreaterThan(100);
   expect(drawn.length).toBeLessThan(1382);
   expect(animated.length).toBeGreaterThan(0);
   expect(animated.length).toBeLessThan(157);

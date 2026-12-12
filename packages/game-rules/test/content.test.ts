@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { gameCatalog } from '../content/index.ts';
 import { areaUnlockAt, fieldPlacement } from '../src/areas.ts';
 import { indexCatalog } from '../src/catalog.ts';
+import { fieldQuota } from '../src/fields.ts';
 import { basePrice, upgradePrice } from '../src/prices.ts';
 import { unlocksAt } from '../src/unlocks.ts';
 
@@ -79,33 +80,145 @@ describe('Besucher mit Wunsch (#202)', () => {
   });
 });
 
-describe('Gebiet 1 (#204)', () => {
+// Nachweis für #204 und #205: die sieben festen Gebiete (Abschnitte 4 und 5 von #83). Lage, Namen und Motive sind
+// Designwerte, nicht belegt; die Lage beschreibt `content/areas.ts`.
+describe('Gebiete 1–7 (#204, #205)', () => {
   const placeField = fieldPlacement(gameCatalog);
   const sides = { a: 'person-a', b: 'person-b' } as const;
-  const unlock = areaUnlockAt(gameCatalog, { level: 4, sides })!;
+  const index = indexCatalog(gameCatalog);
+  const formLevels = [
+    { level: 4, form: 'huepfer', area: 'schilfwiese' },
+    { level: 8, form: 'krabbler', area: 'kieselbucht' },
+    { level: 13, form: 'aufrechter', area: 'waldrand' },
+    { level: 19, form: 'springer', area: 'duenenstrand' },
+    { level: 26, form: 'spirale', area: 'steingarten' },
+    { level: 34, form: 'fluegling', area: 'windhoehe' },
+    { level: 43, form: 'lagunendrache', area: 'lagunenriff' },
+  ] as const;
+  const roleOf = (key: string) => {
+    const found = index.find('bauplan', key);
+    return found.type === 'found' ? found.entry.role : null;
+  };
+  const owned = (fields: readonly { key: string }[], side: 'a' | 'b', kind: string) =>
+    fields.filter(({ key }) => {
+      const field = placeField(key)!;
+      return field.kind === kind && 'side' in field && field.side === side;
+    }).length;
+
+  it('sind genau die sieben Gebiete der Formlevel', () => {
+    expect(gameCatalog.areas.map(({ key, unlockLevel }) => [unlockLevel, key])).toEqual(formLevels.map(({ level, area }) => [level, area]));
+  });
+
+  it.each(formLevels)('schaltet mit der Form $form bei Level $level das Gebiet $area frei', ({ level, form, area }) => {
+    expect(unlocksAt(gameCatalog, level)).toMatchObject({ form, area: { type: 'gebiet', key: area } });
+  });
+
+  it.each(formLevels)('Level $level: je Person 10 Felder Ecke und 30 Felder Rollenbereich, mit stabilen Feldschlüsseln', ({ level, area }) => {
+    const unlock = areaUnlockAt(gameCatalog, { level, sides })!;
+    for (const person of Object.values(sides)) {
+      const kinds = unlock.fields.filter((field) => field.ownerPersonId === person).map((field) => placeField(field.key)!.kind);
+      expect(kinds.filter((kind) => kind === 'ecke')).toHaveLength(10);
+      expect(kinds.filter((kind) => kind === 'rollenbereich')).toHaveLength(30);
+    }
+    for (const field of unlock.fields) {
+      const { x, y } = placeField(field.key)!;
+      expect(field.key).toBe(`${area}:${x}:${y}`);
+    }
+  });
+
+  it.each(formLevels)('Level $level: zwei Entdeckungs-Baupläne je Rolle mit Grafiken je Stufe 1–3 und Entdeckungs-Deko', ({ level }) => {
+    const { discovery } = areaUnlockAt(gameCatalog, { level, sides })!;
+    expect(discovery.blueprints.map(roleOf)).toEqual(['bauen', 'bauen', 'natur', 'natur']);
+    for (const key of discovery.blueprints) {
+      const found = index.find('bauplan', key);
+      expect(found).toMatchObject({ type: 'found', entry: { origin: 'entdeckung', priceLevel: level } });
+      expect(found.type === 'found' && new Set(found.entry.art).size).toBe(3);
+    }
+    expect(discovery.deko).toHaveLength(1);
+    expect(index.find('deko', discovery.deko[0]!)).toMatchObject({ type: 'found', entry: { origin: 'entdeckung' } });
+  });
+
+  it('nutzt jeden Entdeckungs-Bauplan nur in einem Gebiet', () => {
+    const keys = gameCatalog.areas.flatMap((area) => [...area.discoveryBlueprints.bauen, ...area.discoveryBlueprints.natur]);
+    expect(new Set(keys).size).toBe(28);
+  });
+
+  // Spielregel (Abschnitt 3): zum Schlüpfen 20 Ecke und 40 Rollenbereich je Person, je Gebiet +10 und +30.
+  it.each([0, 1, 2, 3, 4, 5, 6, 7])('nach %i Gebieten stimmen die Felder je Person mit dem Feldkontingent überein', (areas) => {
+    const fields = [
+      ...gameCatalog.baseIsland.fields.map((field) => ({ key: `grundinsel:${field.x}:${field.y}` })),
+      ...formLevels.slice(0, areas).flatMap(({ level }) => areaUnlockAt(gameCatalog, { level, sides })!.fields),
+    ];
+    for (const side of ['a', 'b'] as const) {
+      expect({ ecke: owned(fields, side, 'ecke'), rollenbereich: owned(fields, side, 'rollenbereich') }).toEqual(fieldQuota(areas));
+    }
+  });
+
+  it('legt die Gebiete ohne Lücke an die Insel: Jedes grenzt an Felder, die vor ihm da waren', () => {
+    const occupied = new Set(gameCatalog.baseIsland.fields.map(({ x, y }) => `${x}:${y}`));
+    for (const area of gameCatalog.areas) {
+      const touches = area.fields.some(({ x, y }) => [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => occupied.has(`${x + dx!}:${y + dy!}`)));
+      expect(touches, area.key).toBe(true);
+      for (const { x, y } of area.fields) occupied.add(`${x}:${y}`);
+    }
+  });
+
+  it('setzt die Ecke jedes Gebiets an die Ecke derselben Seite', () => {
+    const corner = new Map(gameCatalog.baseIsland.fields.flatMap((field) => (field.kind === 'ecke' ? [[`${field.x}:${field.y}`, field.side] as const] : [])));
+    for (const area of gameCatalog.areas) {
+      const ecke = area.fields.filter((field) => field.kind === 'ecke');
+      const touches = ecke.some((field) => 'side' in field && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => corner.get(`${field.x + dx!}:${field.y + dy!}`) === field.side));
+      expect(touches, area.key).toBe(true);
+      for (const field of ecke) if ('side' in field) corner.set(`${field.x}:${field.y}`, field.side);
+    }
+  });
+});
+
+// Nachweis für #205: Landschaftsvorlagen der endlosen Gebiete ab Level 49 (Abschnitte 4 und 5 von #83).
+describe('Landschaftsvorlagen (#205)', () => {
+  const sides = { a: 'person-a', b: 'person-b' } as const;
+  const fixedDiscoveries = new Set(gameCatalog.areas.flatMap((area) => [...area.discoveryBlueprints.bauen, ...area.discoveryBlueprints.natur]));
   const index = indexCatalog(gameCatalog);
 
-  it('schaltet mit dem Hüpfer bei Level 4 die Schilfwiese frei', () => {
-    expect(unlocksAt(gameCatalog, 4)).toMatchObject({ form: 'huepfer', area: { type: 'gebiet', key: 'schilfwiese' } });
-  });
-
-  it('bringt je Person 10 Felder Ecke und 30 Felder Rollenbereich, angrenzend an die Grundinsel', () => {
-    const kinds = (person: string) =>
-      unlock.fields.filter((field) => field.ownerPersonId === person).map((field) => placeField(field.key)!.kind);
-    for (const person of Object.values(sides)) {
-      expect(kinds(person).filter((kind) => kind === 'ecke')).toHaveLength(10);
-      expect(kinds(person).filter((kind) => kind === 'rollenbereich')).toHaveLength(30);
+  it('gibt es mindestens drei, je mit einem wiederverwendeten Entdeckungs-Bauplan je Rolle', () => {
+    expect(gameCatalog.landscapeTemplates.length).toBeGreaterThanOrEqual(3);
+    for (const template of gameCatalog.landscapeTemplates) {
+      for (const role of ['bauen', 'natur'] as const) {
+        const key = template.discoveryBlueprints[role];
+        expect(fixedDiscoveries.has(key), key).toBe(true);
+        expect(index.find('bauplan', key)).toMatchObject({ type: 'found', entry: { role, origin: 'entdeckung' } });
+      }
     }
-    expect(placeField('schilfwiese:0:-1')).toEqual({ x: 0, y: -1, kind: 'ecke', side: 'a' });
   });
 
-  it('bringt zwei Entdeckungs-Baupläne je Rolle und Entdeckungs-Deko', () => {
-    const roleOf = (key: string) => {
-      const found = index.find('bauplan', key);
-      return found.type === 'found' ? found.entry.role : null;
-    };
-    expect(unlock.discovery.blueprints.map(roleOf)).toEqual(['bauen', 'bauen', 'natur', 'natur']);
-    expect(unlock.discovery.deko).toEqual(['steinfrosch']);
+  it('gibt jeder Vorlage eine eigene Aufteilung der Ecke', () => {
+    const corners = gameCatalog.landscapeTemplates.map((template) => JSON.stringify(template.fields.filter((field) => field.kind === 'ecke')));
+    expect(new Set(corners).size).toBe(gameCatalog.landscapeTemplates.length);
+  });
+
+  it.each([
+    { level: 49, k: 1 },
+    { level: 55, k: 2 },
+    { level: 61, k: 3 },
+  ])('Level $level bringt das endlose Gebiet $k aus Vorlage $k, ohne neue Form', ({ level, k }) => {
+    const template = gameCatalog.landscapeTemplates[k - 1]!;
+    const unlock = areaUnlockAt(gameCatalog, { level, sides })!;
+    expect(unlocksAt(gameCatalog, level)).toMatchObject({ form: null, area: { type: 'endlos', template: template.key, k } });
+    expect(unlock.discovery).toEqual({
+      areaKey: `endlos_${k}_${template.key}`,
+      blueprints: [template.discoveryBlueprints.bauen, template.discoveryBlueprints.natur],
+      deko: [],
+    });
+    for (const person of Object.values(sides)) expect(unlock.fields.filter((field) => field.ownerPersonId === person)).toHaveLength(40);
+  });
+
+  it('legt das erste endlose Gebiet direkt hinter Gebiet 7', () => {
+    const placeField = fieldPlacement(gameCatalog);
+    const top = Math.min(...gameCatalog.areas.flatMap((area) => area.fields.map(({ y }) => y)));
+    const { fields } = areaUnlockAt(gameCatalog, { level: 49, sides })!;
+    expect(Math.max(...fields.map(({ key }) => placeField(key)!.y))).toBe(top - 1);
+    const lagune = new Set(gameCatalog.areas.at(-1)!.fields.filter(({ y }) => y === top).map(({ x }) => x));
+    expect(fields.some(({ key }) => lagune.has(placeField(key)!.x))).toBe(true);
   });
 });
 
