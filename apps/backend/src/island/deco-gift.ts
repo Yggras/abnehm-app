@@ -10,10 +10,11 @@ import { gameCatalog } from '@abnehm/game-rules/content';
 import { changeWriter, updated } from '../coupling/change-writer.ts';
 import type { SharedActionKind } from '../coupling/shared-actions.ts';
 import type { DbExecutor } from '../database.ts';
-import { couplingMember, island, islandEvent, islandObject, sharedAction } from '../db/schema/index.ts';
+import { island, islandEvent, islandObject, sharedAction } from '../db/schema/index.ts';
 import { CommandRejection } from '../sync/commands.ts';
 import { insertNotificationIntent } from '../sync/notification-intents.ts';
 import { gameRejection } from './game-rejection.ts';
+import { requesterDisplayName } from './role-request.ts';
 
 // Deko schenken (Spezifikation 4, Abschnitt 7, „Lager“; #198): Eine Person verschenkt Deko aus ihrem Lager, der
 // Partner nimmt an oder lehnt ab. Den Rahmen samt Beteiligung, Zurückziehen und Ablehnen liefert
@@ -62,11 +63,7 @@ export const decoGiftKind: SharedActionKind<'deko_schenken'> = {
     if (decision.type === 'verboten') throw gameRejection(decision);
     if (await giftPending(tx, action.payload.islandObjectId, action.id)) throw new CommandRejection('conflict');
 
-    const [requester] = await tx
-      .select({ displayName: couplingMember.displayName })
-      .from(couplingMember)
-      .where(and(eq(couplingMember.couplingId, action.couplingId), eq(couplingMember.personId, action.requesterPersonId)));
-    if (requester === undefined) throw new Error('Antragsteller ist kein Mitglied der Kopplung');
+    const senderDisplayName = await requesterDisplayName(tx, action);
     await insertNotificationIntent(tx, {
       intentId: notificationIntentId({ sourceEventId: action.id, recipientPersonId: partnerPersonId, type: 'deko_geschenk' }),
       sourceEventId: action.id,
@@ -74,7 +71,7 @@ export const decoGiftKind: SharedActionKind<'deko_schenken'> = {
       type: 'deko_geschenk',
       messageKey: 'deko_geschenk',
       createdAt: Instant.parse(at.toISOString()),
-      payload: { actionId: action.id, decoKey: action.payload.decoKey, senderDisplayName: requester.displayName },
+      payload: { actionId: action.id, decoKey: action.payload.decoKey, senderDisplayName },
     });
   },
   async accept(tx, { action, partnerPersonId, at }) {

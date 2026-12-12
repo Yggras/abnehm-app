@@ -17,7 +17,7 @@ import { islandField, islandObject } from '../db/schema/index.ts';
 import { insertBooking, readBookings } from '../energy/bookings.ts';
 import { CommandRejection, type ServerCommand } from '../sync/commands.ts';
 import { canonicalAfterWrite } from '../sync/sync.ts';
-import { giftPending } from './deko-gift.ts';
+import { giftPending } from './deco-gift.ts';
 import { vacateField } from './field-occupancy.ts';
 import { gameRejection, type GameRefusal } from './game-rejection.ts';
 import { islandObjectEntity } from './island-entities.ts';

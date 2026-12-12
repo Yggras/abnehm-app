@@ -836,7 +836,7 @@ const dekoGeschenk: SeedPart = {
 };
 
 /** Der Intent `deko_geschenk` an Philipp, wie der Antrag des Geschenks ihn anlegt (nur Server). */
-export const decoGiftIntent: SeedRow = {
+const decoGiftIntent: SeedRow = {
   intent_id: notificationIntentId({ sourceEventId: EntityId.parse(decoGift.actionId), recipientPersonId: EntityId.parse(philipp), type: 'deko_geschenk' }),
   source_event_id: decoGift.actionId,
   recipient_person_id: philipp,

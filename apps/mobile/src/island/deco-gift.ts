@@ -90,7 +90,7 @@ export function readDecoGifts(tx: ReadContext, { couplingId, personId }: Readonl
 }
 
 /** Ob die eigene Person das Geschenk beantworten kann: ein vom Server bestätigtes des Partners, noch nicht angenommen. */
-export function answerableGift(gift: DecoGift): boolean {
+export function answerableGift(gift: DecoGift): gift is DecoGift & Readonly<{ createdAt: Instant }> {
   return gift.by === 'partner' && gift.createdAt !== null && !gift.accepted;
 }
 

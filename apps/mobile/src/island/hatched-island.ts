@@ -21,7 +21,7 @@ import { islandProgressOf } from './island-entities';
 import { readProjects, type IslandProject } from './community-project';
 import { readIslandEvents, type IslandEvents } from './island-events';
 import { readWardrobe, type Wardrobe } from './momo-wardrobe';
-import { readDecoGifts, type DecoGift } from './deko-gift';
+import { readDecoGifts, type DecoGift } from './deco-gift';
 import { readRoleSwap, type RoleSwap } from './role-swap';
 
 // Die geschlüpfte Insel aus den lokalen Daten (Spezifikation 4, Abschnitte 2.1, 6, 7 und 11; #184, #191):

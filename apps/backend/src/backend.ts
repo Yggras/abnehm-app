@@ -24,7 +24,7 @@ import { generateIslandEvents, islandEventCommands } from './island/island-event
 import { dressMomoCommand } from './island/momo-outfit.ts';
 import { roleChoiceKind } from './island/role-choice.ts';
 import { roleSwapKind } from './island/role-swap.ts';
-import { decoGiftKind } from './island/deko-gift.ts';
+import { decoGiftKind } from './island/deco-gift.ts';
 import type { Database } from './database.ts';
 import { createJobRegistry } from './jobs/job-registry.ts';
 import { createLogout } from './logout/logout.ts';

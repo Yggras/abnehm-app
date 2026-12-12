@@ -184,11 +184,15 @@ _Avoid_: Auftrag, Aufgabe
 
 **Deko**:
 Ein Inselobjekt aus einem Insel-Ereignis, das ohne Energie platziert wird und als einziges Inselobjekt an den Partner verschenkt werden kann.
-_Avoid_: Item, Geschenk
+_Avoid_: Item, Geschenk (für Deko an sich; ein Geschenk ist ein verschenktes Stück)
 
 **Deko schenken**:
-Die gemeinsame Aktion, mit der eine Person ein Stück Deko aus ihrem Lager dem Partner schenkt. Bis der Partner annimmt oder ablehnt, ist das Stück vorgemerkt: Es bleibt im Lager der schenkenden Person und lässt sich nicht platzieren. Nimmt der Partner an, wechselt es in sein Lager; lehnt er ab oder wird das Geschenk zurückgezogen, ist es wieder frei.
-_Avoid_: Verschenken von Gebautem, Tauschen
+Die gemeinsame Aktion, mit der eine Person ein Stück Deko aus ihrem Lager dem Partner schenkt; Gebautes und Challenge-Deko lassen sich nicht verschenken. Bis der Partner annimmt oder ablehnt, ist das Stück vorgemerkt: Es bleibt im Lager der schenkenden Person und lässt sich nicht platzieren. Nimmt der Partner an, wechselt es in sein Lager; lehnt er ab oder wird das Geschenk zurückgezogen, ist es wieder frei.
+_Avoid_: Tauschen, Übertragen
+
+**Geschenk**:
+Ein Stück Deko, das eine Person dem Partner über „Deko schenken“ schenkt: offen, solange der Partner nicht entschieden hat, danach im Lager der beschenkten Person als „Geschenk von ‹Name›“.
+_Avoid_: Präsent, Gabe
 
 **Jahreszeiten-Deko**:
 Deko aus dem Inselwetter einer Jahreszeit; kommt jedes Jahr wieder, sodass Verpasstes nachgeholt werden kann.

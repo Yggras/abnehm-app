@@ -3,7 +3,7 @@ import { indexCatalog } from '@abnehm/game-rules/catalog';
 import { gameCatalog } from '@abnehm/game-rules/content';
 import { hatching } from '@abnehm/game-rules/hatching';
 
-import type { DecoGift } from './deko-gift';
+import type { DecoGift } from './deco-gift';
 import type { PlacedObject, StoredObject } from './hatched-island';
 import { objectOptions, type ObjectSituation } from './object-options';
 import { anna, philipp } from './testing/persons';
@@ -145,10 +145,10 @@ describe('Lager', () => {
       stored(6, 'kranz', { origin: 'jahreszeit', art: 'kranz' }),
     ];
     expect(objectOptions(catalog, situation({ storage })).storage).toEqual([
-      // Gebautes ist nie verschenkbar, Deko jeder Herkunft schon, auch ein Geschenk (#198).
+      // Gebautes und Challenge-Deko sind nicht verschenkbar, Deko aus Insel-Ereignissen schon, auch ein Geschenk (#198).
       { id: id(3), name: 'Laterne', art: 'laterne_2', kind: { type: 'gebaut', level: 2 }, canPlace: true, gift: { type: 'keins' } },
       { id: id(4), name: 'Muschelkette', art: 'muschelkette', kind: { type: 'geschenk', from: 'Anna' }, canPlace: true, gift: { type: 'verschenkbar' } },
-      { id: id(5), name: 'Sternfisch', art: 'sternfisch', kind: { type: 'challenge' }, canPlace: true, gift: { type: 'verschenkbar' } },
+      { id: id(5), name: 'Sternfisch', art: 'sternfisch', kind: { type: 'challenge' }, canPlace: true, gift: { type: 'keins' } },
       { id: id(6), name: 'Kranz', art: 'kranz', kind: { type: 'deko' }, canPlace: true, gift: { type: 'verschenkbar' } },
     ]);
   });

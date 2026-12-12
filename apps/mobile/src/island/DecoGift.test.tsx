@@ -12,7 +12,7 @@ import type * as mockSkia from './testing/skia-mock';
 
 // Nachweis für #198: Deko schenken im Lager-Sheet des Tabs „Momo“ auf echter SQLite mit dem echten Spieldienst
 // (Spezifikation 4, Abschnitt 7, „Lager“). Philipp hat eine Muschel aus einem Besucherwunsch und eine eingelagerte
-// Laterne. Offline ist jeder Befehl nur vorgemerkt; was der Server daraus macht, belegt `deko-gift-app.test.ts`.
+// Laterne. Offline ist jeder Befehl nur vorgemerkt; was der Server daraus macht, belegt `deco-gift-app.test.ts`.
 jest.mock('@shopify/react-native-skia', () => jest.requireActual<typeof mockSkia>('./testing/skia-mock').skiaWithCanvasKit());
 jest.mock('../design/native/Sheet', () => jest.requireActual('../design/testing/inline-sheet'));
 

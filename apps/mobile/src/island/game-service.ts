@@ -30,7 +30,7 @@ import {
   type ChallengeStage,
 } from './challenges';
 import { contributeToProject, type ContributeOutcome } from './community-project';
-import { answerableGift, decoGiftCommands } from './deko-gift';
+import { answerableGift, decoGiftCommands } from './deco-gift';
 import { takeGrowthIntro } from './growth-intro';
 import { takeTransformation, type Transformation } from './transformation';
 import { claimEventReward, markEventsSeen, type ClaimOutcome } from './island-events';
@@ -376,20 +376,16 @@ export function wirContributionsOf(stage: IslandStage): ContributionState<WirCon
               } satisfies WirContribution,
             ]
           : []),
-        ...gifts.flatMap((gift): WirContribution[] =>
-          gift.createdAt !== null && answerableGift(gift)
-            ? [
-                {
-                  type: 'pending_shared_action',
-                  id: gift.actionId,
-                  dataAsOf: gift.createdAt,
-                  action: answerDecoGiftAction,
-                  actionId: gift.actionId,
-                  kind: 'deko_schenken',
-                  requesterDisplayName: partnerDisplayName,
-                },
-              ]
-            : [],
+        ...gifts.filter(answerableGift).map(
+          (gift): WirContribution => ({
+            type: 'pending_shared_action',
+            id: gift.actionId,
+            dataAsOf: gift.createdAt,
+            action: answerDecoGiftAction,
+            actionId: gift.actionId,
+            kind: 'deko_schenken',
+            requesterDisplayName: partnerDisplayName,
+          }),
         ),
         {
           type: 'community_project',

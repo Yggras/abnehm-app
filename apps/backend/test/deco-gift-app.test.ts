@@ -6,7 +6,7 @@ import type { WirContribution } from '@abnehm/contracts/wir';
 
 import { island } from '../src/db/schema/index.ts';
 import { worldStart } from './support/coupled-world.ts';
-import { storeDeko } from './support/deko-gift.ts';
+import { storeDeko } from './support/deco-gift.ts';
 import { fieldOn, hatchedPhones, islandOf, type GamePhone } from './support/game-phones.ts';
 
 // Nachweis für #198 auf zwei Geräten: Deko schenken im Spieldienst der App mit Engine, Outbox und Adaptern auf echtem

@@ -171,9 +171,13 @@ describe('Platzieren prüfen', () => {
 
 // Nachweis für #198: Was App und Server vor einem Deko-Geschenk prüfen (Spezifikation 4, Abschnitt 7, „Lager“).
 describe('Verschenken prüfen', () => {
-  it('erlaubt Deko aus dem eigenen Lager, gleich welcher Herkunft', () => {
+  it('erlaubt Deko aus Insel-Ereignissen im eigenen Lager', () => {
     expect(decideGift(catalog, { object: { catalogKey: 'muschel', origin: 'besucher' }, inStorage: true })).toEqual({ type: 'erlaubt' });
-    expect(decideGift(withDeko, { object: { catalogKey: 'muschelkette', origin: 'challenge' }, inStorage: true })).toEqual({ type: 'erlaubt' });
+    expect(decideGift(withDeko, { object: { catalogKey: 'muschelkette', origin: 'entdeckung' }, inStorage: true })).toEqual({ type: 'erlaubt' });
+  });
+
+  it('Challenge-Deko ist nicht verschenkbar (Nutzerentscheidung in #198)', () => {
+    expect(decideGift(withDeko, { object: { catalogKey: 'muschelkette', origin: 'challenge' }, inStorage: true })).toEqual({ type: 'verboten', reason: 'nicht_verschenkbar' });
   });
 
   it('mit Energie Gebautes ist nie verschenkbar, auch nicht aus dem Lager', () => {

@@ -10,7 +10,7 @@ import { islandObject } from '../src/db/schema/index.ts';
 import { authorizationCases } from './support/authorization.ts';
 import { buildAs, fieldKeys } from './support/building.ts';
 import { worldStart } from './support/coupled-world.ts';
-import { giftOp, giftRequested, giftWorld } from './support/deko-gift.ts';
+import { giftOp, giftRequested, giftWorld } from './support/deco-gift.ts';
 import {
   actionIdOf,
   decideOp,

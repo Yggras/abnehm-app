@@ -117,11 +117,13 @@ export type GiftDecision = Readonly<{ type: 'erlaubt' }> | Readonly<{ type: 'ver
 
 /**
  * Verschenken (Spezifikation 4, Abschnitt 7, „Lager“; #198): nur Deko aus dem eigenen Lager. Mit Energie
- * Gebautes ist nie verschenkbar ([#28](https://github.com/Yggras/abnehm-app/issues/28)). Ob das Stück der
- * Person gehört und schon vorgemerkt ist, prüfen Autorisierung und Lesemodell.
+ * Gebautes ist nie verschenkbar ([#28](https://github.com/Yggras/abnehm-app/issues/28)). Challenge-Deko auch
+ * nicht: Abschnitt 7 nennt sie im Lager neben Deko, und nur Deko lässt sich verschenken (Nutzerentscheidung
+ * vom 12.12.2026 in #198). Ob das Stück der Person gehört und schon vorgemerkt ist, prüfen Autorisierung und
+ * Lesemodell.
  */
 export function decideGift(catalog: CatalogIndex, { object, inStorage }: GiftRequest): GiftDecision {
-  if (object.origin === 'gebaut') return { type: 'verboten', reason: 'nicht_verschenkbar' };
+  if (object.origin === 'gebaut' || object.origin === 'challenge') return { type: 'verboten', reason: 'nicht_verschenkbar' };
   if (catalog.find('deko', object.catalogKey).type !== 'found') return { type: 'verboten', reason: 'unbekannter_schluessel' };
   return inStorage ? { type: 'erlaubt' } : { type: 'verboten', reason: 'nicht_im_lager' };
 }

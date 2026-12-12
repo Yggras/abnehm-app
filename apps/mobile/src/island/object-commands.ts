@@ -15,7 +15,7 @@ import { islandField, islandObject } from '../local-db/schema';
 import { sqliteOf } from '../local-db/sqlite';
 import type { LocalCommand } from '../sync';
 import { buildObjectCommand } from './build-object';
-import { readDecoGifts } from './deko-gift';
+import { readDecoGifts } from './deco-gift';
 import { occupantOf, onlyTheGameService, playingRole, type IslandCommandDependencies } from './island-access';
 
 // Aufwerten und Platzieren in der App (Spezifikation 4, Abschnitte 2.5, 7 und 11; Spezifikation 0,
@@ -96,7 +96,7 @@ export function placeObject(tx: TransactionContext, { writer, newId, clock }: Is
   const found = ownObject(tx, request.islandObjectId);
   if (found === null) return noOwnObject;
   const { object, personId, role } = found;
-  if (readDecoGifts(tx, { couplingId: EntityId.parse(object.couplingId), personId }).some((gift) => gift.islandObjectId === object.id)) {
+  if (readDecoGifts(tx, { couplingId: EntityId.parse(object.couplingId), personId }).some((gift) => gift.by === 'self' && gift.islandObjectId === object.id)) {
     return { type: 'verboten', reason: 'vorgemerkt' };
   }
   const db = sqliteOf(tx);

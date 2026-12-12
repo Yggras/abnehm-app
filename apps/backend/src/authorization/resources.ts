@@ -510,20 +510,26 @@ const sharedActionRequestRule = byId(
     if (found !== null && found.requester !== personId) return denied;
     const membership = await activeCouplingOf(context.db, personId);
     if (membership === null || (found !== null && found.couplingId !== membership.couplingId)) return denied;
-    if (context.target.islandObjectId !== undefined && !(await ownObjectIn(context.db, context.target.islandObjectId, personId, membership.couplingId))) return denied;
+    if (context.target.islandObjectId !== undefined && (await ownIslandObject(context.db, context.target.islandObjectId, personId))?.couplingId !== membership.couplingId) return denied;
     return allowed({ exists: found !== null, ownerPersonId: personId, ...membership });
   },
   { onlyOperations: ['befehl'] },
 );
 
-/** Ob `islandObjectId` ein eigenes, nicht gelöschtes Objekt der Kopplung ist. */
-async function ownObjectIn(db: DbExecutor, islandObjectId: unknown, personId: string, couplingId: string): Promise<boolean> {
+/**
+ * Ein eigenes, nicht gelöschtes Inselobjekt der Person mit Kopplung und Insel; sonst `null`. Gemeinsam für
+ * `island_object_own` (#194) und das verschenkte Stück eines Antrags `deko_schenken` (#198).
+ */
+async function ownIslandObject(db: DbExecutor, islandObjectId: unknown, personId: string) {
   const id = EntityId.safeParse(islandObjectId);
-  if (!id.success) return false;
+  if (!id.success) return null;
   const found = await first(
-    db.select({ couplingId: islandObject.couplingId, owner: islandObject.ownerPersonId, deletedAt: islandObject.deletedAt }).from(islandObject).where(eq(islandObject.id, id.data)),
+    db
+      .select({ couplingId: islandObject.couplingId, islandId: islandObject.islandId, owner: islandObject.ownerPersonId, deletedAt: islandObject.deletedAt })
+      .from(islandObject)
+      .where(eq(islandObject.id, id.data)),
   );
-  return found !== null && found.owner === personId && found.deletedAt === null && found.couplingId === couplingId;
+  return found !== null && found.owner === personId && found.deletedAt === null ? found : null;
 }
 
 /**
@@ -668,13 +674,8 @@ const ownObjectRule = byId(
   islandObject,
   async (context, id) => {
     const { personId } = context.actor;
-    const found = await first(
-      context.db
-        .select({ couplingId: islandObject.couplingId, islandId: islandObject.islandId, owner: islandObject.ownerPersonId, deletedAt: islandObject.deletedAt })
-        .from(islandObject)
-        .where(eq(islandObject.id, id)),
-    );
-    if (found === null || found.owner !== personId || found.deletedAt !== null) return denied;
+    const found = await ownIslandObject(context.db, id, personId);
+    if (found === null) return denied;
     if (context.target.fieldId !== undefined) {
       const fieldId = EntityId.safeParse(context.target.fieldId);
       const field = fieldId.success

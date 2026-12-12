@@ -14,7 +14,7 @@ import type { TestBackend } from './support/app.ts';
 import { personWithSession } from './support/authorization.ts';
 import { buildAs, fieldKeys, onField, otherHatchedPair, placeOp } from './support/building.ts';
 import { worldStart } from './support/coupled-world.ts';
-import { giftOp, giftRequested, giftWorld, storeDeko, type GiftWorld } from './support/deko-gift.ts';
+import { giftOp, giftRequested, giftWorld, storeDeko, type GiftWorld } from './support/deco-gift.ts';
 import { actionIdOf, decideOp, recordsOf, uncoupleAs } from './support/shared-actions.ts';
 import { pullAll, push, pushOutcome } from './support/sync.ts';
 
@@ -124,7 +124,7 @@ describe('Deko schenken', { timeout: 20_000 }, () => {
     expect(await decoInDb(world)).toEqual({ ownerPersonId: world.philipp.personId, fieldId: world.fieldId(fieldKeys.philippsEcke) });
   });
 
-  it('mit Energie Gebautes ist nie verschenkbar, auch nicht aus dem Lager; ebenso keine Deko auf einem Feld', async () => {
+  it('mit Energie Gebautes ist nie verschenkbar, auch nicht aus dem Lager; ebenso keine Deko auf einem Feld und keine Challenge-Deko', async () => {
     const world = await giftWorld();
     const laterne = await buildAs(world, world.philipp.device, { fieldId: world.fieldId(fieldKeys.philippsEcke) });
     const onFieldDeko = await storeDeko(world, world.philipp, { catalogKey: 'treibholz' });
@@ -134,6 +134,9 @@ describe('Deko schenken', { timeout: 20_000 }, () => {
     await push(world.backend, world.philipp.device, [placeOp(laterne, { type: 'lager' })]);
     expect(await push(world.backend, world.philipp.device, [giftOp(laterne, 'laterne')])).toMatchObject(rejected('conflict'));
     expect(await push(world.backend, world.philipp.device, [giftOp(onFieldDeko, 'treibholz')])).toMatchObject(rejected('conflict'));
+    // Challenge-Deko ist ebenfalls nicht verschenkbar (Nutzerentscheidung in #198).
+    const trinkbrunnen = await storeDeko(world, world.philipp, { catalogKey: 'trinkbrunnen', origin: 'challenge' });
+    expect(await push(world.backend, world.philipp.device, [giftOp(trinkbrunnen, 'trinkbrunnen')])).toMatchObject(rejected('conflict'));
     const actions = Object.values(recordsOf((await pullAll(world.backend, world.anna.device)).changes, 'shared_action'));
     expect(actions.filter((action) => action.type === 'deko_schenken')).toEqual([]);
     expect(await giftIntents(world.backend)).toEqual([]);

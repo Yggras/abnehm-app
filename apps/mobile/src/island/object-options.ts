@@ -5,7 +5,7 @@ import { decideGift, decidePlacement, decideUpgrade, nextStage } from '@abnehm/g
 import type { ArtKey, CatalogIndex } from '@abnehm/game-rules/catalog';
 import type { IslandFieldOwner } from '@abnehm/game-rules/hatching';
 
-import { answerableGift, type DecoGift } from './deko-gift';
+import type { DecoGift } from './deco-gift';
 import type { ObjectFacts, PlacedObject, StoredObject } from './hatched-island';
 
 // Optionen für Objekt-Sheet, Lager und Umstellen (Spezifikation 4, Abschnitte 3 und 7; #194): was ein
@@ -85,7 +85,8 @@ export function objectOptions(catalog: CatalogIndex, situation: ObjectSituation)
     const deko = catalog.find('deko', catalogKey);
     return deko.type === 'found' ? deko.entry.name : catalogKey;
   };
-  const reserved = new Set<string>(gifts.filter((gift) => gift.by === 'self').map((gift) => gift.islandObjectId));
+  // Vorgemerkt ist, wofür das Lesemodell ein eigenes offenes Geschenk nennt (`StoredObject.giftActionId`).
+  const reserved = new Set<string>(storage.flatMap((object) => (object.giftActionId === null ? [] : [object.id])));
   const placeFields = (objectId: string): ReadonlySet<string> => {
     const object = own.get(objectId);
     if (object === undefined || reserved.has(objectId)) return new Set();
@@ -129,6 +130,6 @@ export function objectOptions(catalog: CatalogIndex, situation: ObjectSituation)
     })),
     incoming: gifts
       .filter((gift) => gift.by === 'partner' && gift.createdAt !== null)
-      .map((gift) => ({ actionId: gift.actionId, name: nameOf(gift.decoKey), art: gift.art, from: partnerDisplayName, accepted: !answerableGift(gift) })),
+      .map((gift) => ({ actionId: gift.actionId, name: nameOf(gift.decoKey), art: gift.art, from: partnerDisplayName, accepted: gift.accepted })),
   };
 }
