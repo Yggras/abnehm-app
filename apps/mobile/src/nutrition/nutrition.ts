@@ -15,6 +15,8 @@ import type { DailyGoalPersistence } from '../daily-goals';
 import type { CatalogDatabase, LocalDatabase, ReadContext } from '../local-db';
 import { readOwnPerson, requireOwnPerson } from '../local-db/person-header';
 import type { OnlineResult } from '../online/online-result';
+import type { Refresh } from '../shell/followed-source';
+import type { TodaySource } from '../shell/today-registry';
 import { createUndoTokens, type UndoOutcome } from '../shell/undo-tokens';
 import type { SyncWriter } from '../sync';
 import { amountPrefill, type AmountPrefill } from './amount-prefill';
@@ -45,6 +47,7 @@ import type { CapturedPhoto, MealPhotoAnalysis, PhotoAnalysisOutcome } from './p
 import type { MealPhotoImage, MealPhotoImages } from './photo-images';
 import { overlaidOrigins, searchOwnFoods, type OwnFoodChoice } from './own-food-repository';
 import { searchCachedProducts } from './off-cache-repository';
+import { nutritionTodaySource } from './nutrition-today';
 import { deleteOwnFood, isOwnFoodDeletable, saveOwnFood, type OwnFoodBase } from './own-foods';
 import { recentFoods, type QuickFoods } from './quick-foods';
 
@@ -126,6 +129,13 @@ export type Nutrition = Readonly<{
    * der Kontodatenbank. `null`, bis die eigene Person mit dem ersten Pull angekommen ist.
    */
   observeDayLog(localDate: LocalDate, listener: (log: DayLog | null) => void): () => void;
+  /**
+   * Beitrag `nutrition.log` für „Heute“ (Spezifikation 2, Abschnitt 10): `loading`, bis die eigene Person
+   * mit dem ersten Pull angekommen ist, danach `ready` mit der heutigen Tagesaufnahme in kcal (auch 0) und
+   * der Aktion zum Tagesprotokoll. Liest nach jedem Commit neu und auf Anstoß von `refresh`, etwa am
+   * Tageswechsel.
+   */
+  today(refresh: Refresh): TodaySource<'nutrition.log'>;
   /** Ein nicht gelöschter eigener Eintrag für die Mengenansicht; sonst `null`. */
   entryDetail(entryId: EntityId): EntryDetail | null;
   /**
@@ -270,6 +280,7 @@ export function createNutrition(dependencies: NutritionDependencies): Nutrition 
     undo: (undoToken) => tokens.undo(undoToken),
     expire: (undoToken) => tokens.expire(undoToken),
     observeDayLog: (localDate, listener) => database.observe((tx) => readDayLog(tx, localDate), listener),
+    today: (refresh) => nutritionTodaySource(dependencies, refresh),
     entryDetail: (entryId) => database.read((tx) => readEntryDetail(tx, entryId)),
     observeMealPhoto: (photoId, listener) => database.observe((tx) => readMealPhotoDetail(tx, photoId), listener),
     mealPhotoImage: (photoId, variant) => dependencies.photoImages(photoId, variant),
