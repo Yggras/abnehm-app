@@ -1,0 +1,106 @@
+# Gerätelauf Deko schenken (Spezifikation 4, Abschnitt 7, „Lager“; #198). Die Bildschirmfotos sind die Vorlage der
+# Impeccable-Kritik des Lagers mit der Hauptaufgabe „ein Deko-Stück verschenken oder das Geschenk zurückziehen“.
+#
+# Teil 1: Seed `gekoppelt` als Philipp. Annas Seestern ist für ihn vorgemerkt; „Wir“ zeigt die Karte, „Ansehen“ öffnet
+# das Lager mit „Geschenke für dich“. Philipp nimmt an; mit dem Sync liegt der Seestern in seinem Lager. Er verschenkt
+# ihn zurück an Anna und zieht das Geschenk wieder zurück.
+# Teil 2: Derselbe Seed als Anna. Ihr Seestern ist für Philipp vorgemerkt; sie zieht zurück und verschenkt erneut.
+#
+# „So wächst Momo“ erscheint beim ersten Öffnen des Tabs „Momo“ nach dem Schlüpfen (siehe `bau-modus`); deshalb
+# öffnet jeder Teil zuerst die Insel. Nicht im Standardumfang von `scripts/e2e-run`; Aufruf mit `--ablauf deko-schenken`.
+appId: ${APP_ID}
+name: Deko schenken
+---
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - setAirplaneMode: disabled
+
+# Teil 1: Philipp nimmt an, verschenkt den Seestern zurück und zieht zurück ---------------------------------
+- launchApp:
+    clearState: true
+    clearKeychain: true
+- runFlow:
+    file: teilablaeufe/link.yaml
+    env:
+      LINK: seed?szenario=gekoppelt&installation=philipp-iphone&ziel=/momo
+- extendedWaitUntil:
+    visible: "Verstanden|Momos Insel, Level 3.*"
+    timeout: 30000
+- runFlow:
+    when:
+      visible: "Verstanden"
+    commands:
+      - tapOn: "Verstanden"
+- tapOn:
+    id: tab-partner
+- extendedWaitUntil:
+    visible: "Anna schenkt dir Deko"
+    timeout: 10000
+- takeScreenshot: geschenk-1-wir
+- tapOn: "Ansehen"
+- extendedWaitUntil:
+    visible: "Geschenke für dich"
+    timeout: 10000
+- assertVisible: "Seestern"
+- assertVisible: "Geschenk von Anna"
+- assertVisible: "Ablehnen"
+- takeScreenshot: geschenk-2-fuer-dich
+- tapOn: "Annehmen"
+# Vorgemerkt, dann übertragen: Der Sync bringt den Seestern in Philipps Lager, dort bietet er „Verschenken“.
+- extendedWaitUntil:
+    visible: "Verschenken"
+    timeout: 30000
+- assertNotVisible: "Geschenke für dich"
+- assertVisible: "Geschenk von Anna"
+- assertVisible: "Platzieren"
+- takeScreenshot: geschenk-3-angenommen
+- tapOn: "Verschenken"
+- extendedWaitUntil:
+    visible: "Vorgemerkt für Anna · Anna entscheidet in „Wir“"
+    timeout: 10000
+- assertNotVisible: "Platzieren"
+- assertVisible: "Zurückziehen"
+- takeScreenshot: geschenk-4-vorgemerkt
+- tapOn: "Zurückziehen"
+- extendedWaitUntil:
+    visible: "Verschenken"
+    timeout: 10000
+- assertVisible: "Platzieren"
+- takeScreenshot: geschenk-5-zurueckgezogen
+
+# Teil 2: Anna zieht ihr Geschenk zurück und verschenkt erneut ---------------------------------------------
+- launchApp:
+    clearState: true
+    clearKeychain: true
+- runFlow:
+    file: teilablaeufe/link.yaml
+    env:
+      LINK: seed?szenario=gekoppelt&installation=anna-android&ziel=/momo
+- extendedWaitUntil:
+    visible: "Verstanden|Momos Insel, Level 3.*"
+    timeout: 30000
+- runFlow:
+    when:
+      visible: "Verstanden"
+    commands:
+      - tapOn: "Verstanden"
+- tapOn: "Lager"
+- extendedWaitUntil:
+    visible: "Vorgemerkt für Philipp · Philipp entscheidet in „Wir“"
+    timeout: 10000
+- assertVisible: "Seestern"
+- assertNotVisible: "Platzieren"
+- takeScreenshot: geschenk-6-anna-vorgemerkt
+- tapOn: "Zurückziehen"
+- extendedWaitUntil:
+    visible: "Verschenken"
+    timeout: 10000
+- assertVisible: "Platzieren"
+- takeScreenshot: geschenk-7-anna-frei
+- tapOn: "Verschenken"
+- extendedWaitUntil:
+    visible: "Vorgemerkt für Philipp · Philipp entscheidet in „Wir“"
+    timeout: 10000
+- takeScreenshot: geschenk-8-anna-erneut
