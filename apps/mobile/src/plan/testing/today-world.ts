@@ -6,7 +6,16 @@ import type { RecordManualWeight, WeightRecorder } from '@abnehm/contracts/ports
 
 import { fakeWeightRecorder } from '../../area-ports/testing/fakes';
 
-import { createDailyGoalPersistence, createDailyGoalRegistry, createDaysChangedDispatcher, dailyGoalCompletionEntity, type DailyGoalPersistence, type DailyGoalRegistry } from '../../daily-goals';
+import {
+  createDailyGoalPersistence,
+  createDailyGoalRegistry,
+  createDaysChangedDispatcher,
+  dailyGoalCompletionEntity,
+  type DailyGoalPersistence,
+  type DailyGoalRegistry,
+  type DaysChangedDispatcher,
+  type DaysChangedObserver,
+} from '../../daily-goals';
 import { insertPersonForTest } from '../../daily-goals/testing/persisted';
 import { createTestFactsStore, testBausteinEvaluators, testCheckInEvaluators, type TestDayFacts } from '../../daily-goals/testing/test-evaluators';
 import { energyBookingEntity } from '../../energy';
@@ -57,12 +66,16 @@ export type PlanTodayWorldOptions = Readonly<{
   notices?: BudgetNoticeReaders;
   /** Umhüllt den Fixture-`WeightRecorder` aus #104, etwa um ihn scheitern zu lassen. */
   weightRecorder?: (recorder: WeightRecorder) => WeightRecorder;
+  /** Beobachter von `onDaysChanged`; sie erhalten auch das Plan-Modul der Welt. */
+  daysChanged?: readonly ((plan: Plan) => DaysChangedObserver)[];
 }>;
 
 export type PlanTodayWorld = Readonly<{
   database: LocalDatabase;
   plan: Plan;
   persistence: DailyGoalPersistence;
+  /** Zustellung von `onDaysChanged` an die Beobachter aus `daysChanged`. */
+  dispatcher: DaysChangedDispatcher;
   /** „Heute“-Registry mit `momo.daily_goals` und `nutrition.budget` dieses Plan-Moduls. */
   registry: TodayRegistry;
   /** Stößt beide Beiträge ohne Datenbankänderung an. */
@@ -79,7 +92,7 @@ export type PlanTodayWorld = Readonly<{
 /** Neue Welt über der Uhr des Tests, in der Regel der Testuhr; `close` sperrt die Datenbank und löscht ihre Datei. */
 export async function createPlanTodayWorld(
   clock: Clock,
-  { person = true, evaluator = (registry) => registry, notices, weightRecorder = (recorder) => recorder }: PlanTodayWorldOptions = {},
+  { person = true, evaluator = (registry) => registry, notices, weightRecorder = (recorder) => recorder, daysChanged = [] }: PlanTodayWorldOptions = {},
 ): Promise<PlanTodayWorld> {
   const files = createBetterSqliteFiles();
   const databases = createLocalDatabases({ openSqlite: files.openSqlite, onError: (error) => { throw error; } });
@@ -96,11 +109,14 @@ export async function createPlanTodayWorld(
     clock,
     newId,
   });
-  const dispatcher = createDaysChangedDispatcher({ database, observers: [], onError: (error) => { throw error; } });
+  // Die Beobachter brauchen das Plan-Modul, das erst nach dem Dispatcher entsteht, wie im Composition Root.
+  const observers: DaysChangedObserver[] = [];
+  const dispatcher = createDaysChangedDispatcher({ database, observers, onError: (error) => { throw error; } });
   const persistence = createDailyGoalPersistence({ registry: dailyGoals, clock, writer, dispatcher });
   const weights = fakeWeightRecorder((measuredAt) => LocalDate.parse(readingOf(measuredAt, clock.read().timeZone).localDate));
   const plan = createPlan({ database, clock, writer, newId, persistence, weightRecorder: weightRecorder(weights) });
   persistence.registerMissingDaysHook(plan.materializeMissingDays);
+  observers.push(...daysChanged.map((observer) => observer(plan)));
 
   const updates = new Set<() => void>();
   const refresh = (update: () => void) => {
@@ -118,6 +134,7 @@ export async function createPlanTodayWorld(
     database,
     plan,
     persistence,
+    dispatcher,
     registry,
     refresh() {
       for (const update of updates) update();

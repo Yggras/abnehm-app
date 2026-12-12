@@ -204,6 +204,8 @@ export const messageTexts: Readonly<Record<string, MessageTextEntry>> = {
   'wochenplan.ab_morgen_gespeichert': messageText(z.strictObject({}), () => ({ text: 'Wochenplan gespeichert · gilt ab morgen' })),
   /** Spezifikation 1, Abschnitt 7: Budgetvorschlag angenommen; die Zielversion gilt ab morgen (#151). */
   'ziele.budgetvorschlag_uebernommen': messageText(z.strictObject({}), () => ({ text: 'Budget übernommen · gilt ab morgen' })),
+  /** Spezifikation 1, Abschnitt 8: „Gewicht halten“ nach erreichtem Zielgewicht; der Haltemodus gilt ab morgen (#152). */
+  'ziele.halten_ab_morgen': messageText(z.strictObject({}), () => ({ text: 'Gewicht halten · gilt ab morgen' })),
   /** Spezifikation 5: Benachrichtigungseinstellung gespeichert (#132). */
   'benachrichtigungen.gespeichert': messageText(z.strictObject({}), () => ({ text: 'Benachrichtigungen gespeichert' })),
   /** Spezifikation 5: Passwort geändert; das Backend hat dabei alle anderen Sitzungen widerrufen. */

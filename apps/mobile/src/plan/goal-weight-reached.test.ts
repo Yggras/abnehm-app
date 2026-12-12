@@ -314,3 +314,25 @@ describe('Zielgewicht erreicht: Wahl', () => {
     expect(world.notice()).toBeUndefined();
   });
 });
+
+describe('Zielgewicht erreicht: Auslöser', () => {
+  it('prüft nach einer über onDaysChanged gemeldeten Gewichtsänderung, wie der Composition Root es verdrahtet', async () => {
+    let current = latest(76_400);
+    const trendReader = { latest: async () => current };
+    const clock = createTestClock({ instant: wednesdayNoon, timeZone: berlin });
+    // Wie in `session/device-session.ts`: Jede Zustellung von `onDaysChanged` stößt die Prüfung an.
+    const world = await createPlanTodayWorld(clock, { daysChanged: [(plan) => async () => void (await plan.checkGoalWeightReached(trendReader))] });
+    cleanups.push(() => world.close());
+    await world.saveInitialPlan();
+    await world.dispatcher.deliver();
+    const marking = () => world.database.read((tx) => sqliteOf(tx).select({ g: person.goalWeightReachedG }).from(person).get());
+    expect(marking()).toEqual({ g: null });
+
+    // Ein neues Gewicht senkt den Trend aufs Ziel; der Bereich meldet den Tag an `reevaluateDailyGoals`.
+    current = latest(goalWeightG);
+    world.enter(wednesday, { weightEntryCount: 2 });
+    await world.dispatcher.deliver();
+
+    expect(marking()).toEqual({ g: goalWeightG });
+  });
+});
