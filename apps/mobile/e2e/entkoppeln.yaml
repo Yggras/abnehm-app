@@ -4,8 +4,9 @@
 # Seed „gekoppelt“ öffnet als Philipp direkt „Partner & Freigaben“. Der Bestätigungsdialog nennt die Folgen;
 # „Gekoppelt bleiben“ ändert nichts. Ohne Netz ist die Entkopplung nur vorgemerkt: Der Hinweis sagt, dass Anna die
 # Daten noch sieht, und „Zurückziehen“ nimmt sie zurück. Ohne Netz heißt auf Android Flugmodus, auf iOS der
-# Transport-Fehlermodus des E2E-Builds (`fehler?transport=offline`, wie in `anfeuern.yaml`). Mit Netz nimmt der Server
-# die Entkopplung sofort an, und die Seite zeigt „Nicht gekoppelt“.
+# Transport-Fehlermodus des E2E-Builds (`fehler?transport=offline`, wie in `anfeuern.yaml`); sein Link führt zu
+# „Heute“, `teilablaeufe/partner-freigaben.yaml` öffnet die Seite wieder. Mit Netz nimmt der Server die Entkopplung
+# sofort an, und die Seite zeigt „Nicht gekoppelt“.
 #
 # Annas Seite (Intent, leerer Partnercache, solo) belegen die Integrationstests
 # (`apps/backend/test/uncoupling-request-app.test.ts`, `uncoupling-request-sync-app.test.ts`), die Zustände der Seite
@@ -68,6 +69,7 @@ name: Kopplung beenden
       - extendedWaitUntil:
           visible: ".*Transport-Fehlermodus: kein Netz.*"
           timeout: 10000
+      - runFlow: teilablaeufe/partner-freigaben.yaml
 - scrollUntilVisible:
     element:
       text: "Kopplung beenden"
@@ -83,7 +85,12 @@ name: Kopplung beenden
 - extendedWaitUntil:
     visible: "Entkopplung vorgemerkt – Anna sieht deine Daten noch, bis du wieder online bist"
     timeout: 10000
-- assertVisible: "Mit Anna gekoppelt.*"
+# Der Seitenkopf „Mit Anna gekoppelt“ liegt jetzt oberhalb; der Hinweis steht am Seitenende und kommt ganz ins Bild.
+- scrollUntilVisible:
+    element:
+      text: "Zurückziehen"
+    direction: DOWN
+    centerElement: true
 - takeScreenshot: entkoppeln-3-vorgemerkt
 - tapOn: "Zurückziehen"
 - extendedWaitUntil:
@@ -105,6 +112,7 @@ name: Kopplung beenden
           file: teilablaeufe/link.yaml
           env:
             LINK: fehler
+      - runFlow: teilablaeufe/partner-freigaben.yaml
 - scrollUntilVisible:
     element:
       text: "Kopplung beenden"
