@@ -74,6 +74,8 @@ export type SeedPhone = Readonly<{
   ensureDailyGoals(step: Extract<SeedStep, { type: 'tagesziele_sicherstellen' }>): Promise<void>;
   /** Schritt `budgetvorschlag_pruefen` über das Plan-Modul mit den echten Readern der Gerätedatenbank (#150). */
   checkBudgetSuggestion(step: Extract<SeedStep, { type: 'budgetvorschlag_pruefen' }>): Promise<void>;
+  /** Schritt `zielgewicht_pruefen` über das Plan-Modul mit dem echten `WeightTrendReader` der Gerätedatenbank (#152). */
+  checkGoalWeightReached(step: Extract<SeedStep, { type: 'zielgewicht_pruefen' }>): Promise<void>;
   partner(): ReturnType<typeof readPartnerCache>;
   setSharing(area: AreaKey, level: PartnerSharingLevel): void;
   /** Alle gesendeten Operationen, in Reihenfolge; ein Retry sendet dieselbe noch einmal. */
@@ -184,6 +186,13 @@ export async function seedPhone(backend: TestBackend, manifest: SeedManifest, ke
       const unused = operationIds.splice(0);
       expect(unused, 'Der Schritt legt weniger Operationen an, als er Operations-IDs nennt').toEqual([]);
     },
+    async checkGoalWeightReached(step) {
+      operationIds.push(...step.operationIds);
+      // Der Gewichtstrend über den echten Port wie im Composition Root.
+      await plan.checkGoalWeightReached(trackers.weightTrendReader);
+      const unused = operationIds.splice(0);
+      expect(unused, 'Der Schritt legt weniger Operationen an, als er Operations-IDs nennt').toEqual([]);
+    },
     partner: () => database.read((tx) => readPartnerCache(tx)),
     setSharing: (area, level) => database.transaction((tx) => setPartnerSharing(tx, writer, { area, level }, Instant.parse(clock.read().instant))),
     pushedOperations: () => [...pushedOperations],
@@ -218,6 +227,9 @@ export async function runSteps({ backend, manifest, phones }: SeedWorld): Promis
         break;
       case 'budgetvorschlag_pruefen':
         await phones[step.installation]!.checkBudgetSuggestion(step);
+        break;
+      case 'zielgewicht_pruefen':
+        await phones[step.installation]!.checkGoalWeightReached(step);
         break;
       case 'entkoppeln': {
         const { at, ...request } = uncouplingRequestOf(step, manifest.accounts);

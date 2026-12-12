@@ -40,6 +40,7 @@ export const seedFormatVersion = 1;
  * Abschnitt 13 (#166). `levelaufstieg-ausstehend` ist „Levelaufstieg ausstehend vor und nach dem Pull“ aus
  * Spezifikation 4, Abschnitt 13 (#200), `formwechsel` „Formwechsel bei Level 4“ (#204). `onboarding-unterbrochen`
  * und `zweites-geraet` sind „Onboarding unterbrochen“ und „zweites Gerät“ aus Spezifikation 1, Abschnitt 12 (#146).
+ * `zielgewicht-erreicht` ist „Zielgewicht erreicht“ aus Spezifikation 1, Abschnitt 12 (#152).
  */
 export const SeedScenarioKey = z.enum([
   'solo',
@@ -101,6 +102,7 @@ export const SeedScenarioKey = z.enum([
   'budgetvorschlag-anheben',
   'onboarding-unterbrochen',
   'zweites-geraet',
+  'zielgewicht-erreicht',
 ]);
 export type SeedScenarioKey = z.infer<typeof SeedScenarioKey>;
 
@@ -222,6 +224,12 @@ export const SeedStep = z.discriminatedUnion('type', [
    * Ports der Spezifikationen 2 und 3 aus der Gerätedatenbank.
    */
   z.strictObject({ type: z.literal('budgetvorschlag_pruefen'), installation: SeedKey, operationIds: z.array(EntityId) }),
+  /**
+   * App-Öffnung mit der Prüfung „Zielgewicht erreicht“ des Plan-Moduls (Spezifikation 1, Abschnitt 8; #152).
+   * Die ID des Person-Upserts vergibt der Sync-Writer aus `operationIds`. Den Gewichtstrend liest die Prüfung
+   * über den `WeightTrendReader` der Spezifikation 3 aus der Gerätedatenbank.
+   */
+  z.strictObject({ type: z.literal('zielgewicht_pruefen'), installation: SeedKey, operationIds: z.array(EntityId) }),
   /**
    * Ein Mitglied entkoppelt über den Entkopplungs-Kern (#107) in eigener Transaktion, wie es der Befehl
    * `requestUncoupling` (Spezifikation 5) tun wird. Der Server nimmt die Entkopplung sofort an.
