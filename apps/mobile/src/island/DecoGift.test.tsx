@@ -4,7 +4,7 @@
 import { screen, userEvent, within } from '@testing-library/react-native';
 
 import { createTestClock } from '@abnehm/clock/testing';
-import { Instant, TimeZone } from '@abnehm/contracts/base';
+import { EntityId, Instant, TimeZone } from '@abnehm/contracts/base';
 
 import { openIslandScreen } from './testing/island-screen';
 import type { LaichkugelWorld } from './testing/laichkugel-world';
@@ -27,7 +27,7 @@ const commands = (world: LaichkugelWorld) =>
   world.operations().flatMap((operation) => ('businessKey' in operation ? [{ type: operation.type, payload: operation.payload }] : []));
 
 async function openStorage(arrange?: (world: LaichkugelWorld) => void) {
-  let muschel = '';
+  let muschel = EntityId.parse('00000000-0000-4000-8000-000000000000');
   const world = await openIslandScreen(clock, cleanups, {
     energy: 0,
     view: 'lager',
