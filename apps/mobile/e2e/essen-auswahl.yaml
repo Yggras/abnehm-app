@@ -18,7 +18,8 @@ name: Über ＋ eine Mahlzeit wählen und erfassen
 - scrollUntilVisible:
     element: "Tagesprotokoll öffnen"
     direction: DOWN
-    timeout: 30000
+    # Im Emulator dauerte ein Wisch mit Hierarchieabruf 17 s (12.12.2026); 30 s reichten für zwei.
+    timeout: 90000
 - assertVisible: "296 von .* kcal · Kalorienbudget"
 - takeScreenshot: essen-auswahl-1-heute
 
@@ -59,6 +60,6 @@ name: Über ＋ eine Mahlzeit wählen und erfassen
 - scrollUntilVisible:
     element: "Tagesprotokoll öffnen"
     direction: DOWN
-    timeout: 10000
+    timeout: 90000
 - assertNotVisible: "296 von .* kcal · Kalorienbudget"
 - takeScreenshot: essen-auswahl-4-heute-danach
