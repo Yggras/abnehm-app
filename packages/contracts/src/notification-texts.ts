@@ -8,6 +8,7 @@ import {
   ChallengeSuccessPayload,
   CheckInTextValues,
   type CheckInTopic,
+  DecoGiftPayload,
   EncouragementNotificationPayload,
   LevelUpPayload,
   RoleRequestPayload,
@@ -165,6 +166,14 @@ export const notificationTexts = defineNotificationTexts({
   'rollen_anfrage.rollentausch': notificationText(
     RoleRequestPayload.extend({ kind: z.literal('rollentausch') }),
     ({ senderDisplayName }) => ({ title: `${senderDisplayName} möchte die Rollen tauschen`, body: 'Du entscheidest in „Wir“.' }),
+  ),
+  /**
+   * Spezifikation 4, Abschnitt 12: an die beschenkte Person (#198); entschieden wird auf „Wir“. Den Namen der Deko
+   * ergänzt der Zusteller aus dem Spielkatalog (`decoName`); der Text nennt ihn nicht.
+   */
+  deko_geschenk: notificationText(
+    DecoGiftPayload.extend({ decoName: z.string().min(1).max(80).optional() }),
+    ({ senderDisplayName }) => ({ title: `${senderDisplayName} schenkt dir Deko 🎁`, body: 'Nimm sie in „Wir“ an.' }),
   ),
   /**
    * Spezifikation 4, Abschnitt 12: an den Partner (#210). Den Namen der Vorlage ergänzt der Zusteller aus

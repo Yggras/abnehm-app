@@ -74,6 +74,16 @@ describe('Textkatalog für Benachrichtigungen', () => {
     });
   });
 
+  it('der gemeinsame Katalog: Deko-Geschenk (Spezifikation 4, Abschnitt 12; #198)', () => {
+    const values = { actionId: sharedAction, decoKey: 'muschel', senderDisplayName: 'Anna' } as const;
+    expect(notificationTexts.render('deko_geschenk', values)).toEqual({ title: 'Anna schenkt dir Deko 🎁', body: 'Nimm sie in „Wir“ an.' });
+    // Den Namen der Deko ergänzt der Zusteller aus dem Spielkatalog; der Text nennt ihn nicht.
+    expect(notificationTexts.renderStored('deko_geschenk', { ...values, decoName: 'Muschel' })).toEqual({
+      type: 'rendered',
+      text: { title: 'Anna schenkt dir Deko 🎁', body: 'Nimm sie in „Wir“ an.' },
+    });
+  });
+
   it('der gemeinsame Katalog: Levelaufstieg (Spezifikation 4, Abschnitt 12; #200)', () => {
     expect(notificationTexts.render('levelaufstieg', { level: 7 })).toEqual({
       title: 'Momo ist jetzt auf Level 7 🎉',

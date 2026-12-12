@@ -1,7 +1,5 @@
 import { randomUUID } from 'node:crypto';
 
-import { and, eq } from 'drizzle-orm';
-
 import { createTestClock } from '@abnehm/clock/testing';
 import { EntityId, Instant, TimeZone } from '@abnehm/contracts/base';
 import {
@@ -14,20 +12,15 @@ import {
 import { currentSyncSchemaVersion, type CanonicalChange, type OutboxOperation } from '@abnehm/contracts/sync';
 
 import { policies } from '../../src/authorization/authorization.ts';
-import { changeWriter, updated } from '../../src/coupling/change-writer.ts';
-import type { SharedActionKind } from '../../src/coupling/shared-actions.ts';
-import type { DbExecutor } from '../../src/database.ts';
-import { couplingMember } from '../../src/db/schema/index.ts';
-import { CommandRejection } from '../../src/sync/commands.ts';
 import { createTestBackend, type TestBackend } from './app.ts';
 import type { Device } from './auth-client.ts';
 import { httpOutcome, personWithSession, resourceProbe, type AuthorizationScenario } from './authorization.ts';
 import { coupleByInvitation, coupledWorld, otherCouple, worldStart, type CoupledWorld, type WorldPerson } from './coupled-world.ts';
 import { pullAll, pushOutcome } from './sync.ts';
 
-// Gemeinsame Aktionen in Tests (#107): Push-Operationen der beiden Fachbefehle, die Test-Art für Deko schenken
-// und die Negativtest-Szenarien für `registeredCommandCases`. Rollenwahl (#180) und Rollentausch (#196) meldet
-// `createBackend` selbst an; Tests des Rahmens nutzen die Rollenwahl, weil sie ohne geschlüpfte Insel auskommt.
+// Gemeinsame Aktionen in Tests (#107): Push-Operationen der beiden Fachbefehle und die Negativtest-Szenarien für
+// `registeredCommandCases`. Rollenwahl (#180), Rollentausch (#196) und Deko schenken (#198) meldet `createBackend`
+// selbst an; Tests des Rahmens nutzen die Rollenwahl, weil sie ohne geschlüpfte Insel auskommt.
 
 type CommandOperation = Extract<OutboxOperation, { businessKey: string }>;
 
@@ -72,36 +65,6 @@ export function decideOp(
   };
 }
 
-/** Setzt die Rolle eines Mitglieds samt Serverversion, damit sie im Pull ankommt. */
-async function assignRole(tx: DbExecutor, couplingId: string, personId: string, role: IslandRole, at: Date) {
-  const [member] = await tx
-    .select({ id: couplingMember.id })
-    .from(couplingMember)
-    .where(and(eq(couplingMember.couplingId, couplingId), eq(couplingMember.personId, personId)));
-  await changeWriter(tx, at)({ entityType: 'coupling_member', couplingId }, async (stamp) => {
-    await tx.update(couplingMember).set({ role, ...updated(stamp) }).where(eq(couplingMember.id, member!.id));
-    return member!.id;
-  });
-}
-
-/** Deko, die die Test-Art `deko_schenken` schon beim Beantragen ablehnt. */
-export const unverschenkbar = 'unverschenkbar';
-
-/**
- * Test-Art auf `deko_schenken`: Der Antrag scheitert für `unverschenkbar`, die Annahme scheitert immer
- * erst nach einer Änderung. So zeigt sie, dass Antrag und Entscheidung samt Zustandsänderung atomar sind.
- */
-export const testGiftKind: SharedActionKind<'deko_schenken'> = {
-  type: 'deko_schenken',
-  async request(_tx, { action }) {
-    if (action.payload.decoKey === unverschenkbar) throw new CommandRejection('conflict');
-  },
-  async accept(tx, { action, partnerPersonId, at }) {
-    await assignRole(tx, action.couplingId, partnerPersonId, 'natur', at);
-    throw new CommandRejection('conflict');
-  },
-};
-
 export type SharedActionWorld = CoupledWorld & { actor: Device; actionId: EntityId };
 
 /** Gekoppelte Welt mit einer offenen Rollenwahl, die Anna beantragt hat. */
@@ -135,13 +98,11 @@ export function uncoupleAs(
 export const uncoupleWorld = (world: CoupledWorld) => uncoupleAs(world.backend, { couplingId: world.couplingId, requesterPersonId: world.anna.personId });
 
 /**
- * Anna und Philipp, gekoppelt über die echte Einladung, mit der Test-Art für Deko schenken (oder ohne) und dem
- * Cursor nach dem ersten Pull; der materialisiert auch den Partner-Tageszielstatus beider Personen. Rollenwahl
- * und Rollentausch meldet `createBackend` selbst an (#180, #196).
+ * Anna und Philipp, gekoppelt über die echte Einladung, mit dem Cursor nach dem ersten Pull; der materialisiert
+ * auch den Partner-Tageszielstatus beider Personen. Alle Arten meldet `createBackend` selbst an (#180, #196, #198).
  */
-export async function invitedCouple({ kinds = [testGiftKind] }: { kinds?: readonly (typeof testGiftKind)[] } = {}) {
+export async function invitedCouple() {
   const backend = await createTestBackend({ clock: createTestClock(worldStart) });
-  for (const kind of kinds) backend.sharedActions.registerKind(kind);
   const anna = await personWithSession(backend, 'anna@example.test', 'Anna');
   const philipp = await personWithSession(backend, 'philipp@example.test', 'Philipp');
   const { couplingId } = await coupleByInvitation(backend, anna.device, philipp.device);

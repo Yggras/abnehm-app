@@ -100,6 +100,8 @@ export type ResourceTarget = Readonly<{
   claimedParticipation?: SharedActionParticipation;
   /** Zielfeld einer Platzierung (#194); die Regel prüft, dass es der handelnden Person gehört. */
   fieldId?: unknown;
+  /** Verschenktes Stück eines Antrags `deko_schenken` (#198); die Regel prüft, dass es der handelnden Person gehört. */
+  islandObjectId?: unknown;
   /** Alle Ressourcen eines Sammelbefehls, etwa der Anfeuerungen eines Dankes (#126); die Regel prüft jede. */
   ids?: unknown;
 }>;
@@ -495,7 +497,9 @@ const sharedActionRule = byId('kopplungsinhalte', sharedAction, async (context, 
 
 /**
  * Gemeinsame Aktion beantragen: nur als aktives Mitglied, in der eigenen Kopplung. Ein Retry derselben
- * ID durch den Antragsteller ist erlaubt, damit der Fachbefehl idempotent bleibt.
+ * ID durch den Antragsteller ist erlaubt, damit der Fachbefehl idempotent bleibt. Nennt der Antrag ein
+ * Stück (`islandObjectId`, Deko schenken; #198), muss es ein eigenes, nicht gelöschtes Objekt derselben
+ * Kopplung sein; Stücke des Partners und fremder Inseln sind damit verboten.
  */
 const sharedActionRequestRule = byId(
   'kopplungsinhalte',
@@ -506,10 +510,21 @@ const sharedActionRequestRule = byId(
     if (found !== null && found.requester !== personId) return denied;
     const membership = await activeCouplingOf(context.db, personId);
     if (membership === null || (found !== null && found.couplingId !== membership.couplingId)) return denied;
+    if (context.target.islandObjectId !== undefined && !(await ownObjectIn(context.db, context.target.islandObjectId, personId, membership.couplingId))) return denied;
     return allowed({ exists: found !== null, ownerPersonId: personId, ...membership });
   },
   { onlyOperations: ['befehl'] },
 );
+
+/** Ob `islandObjectId` ein eigenes, nicht gelöschtes Objekt der Kopplung ist. */
+async function ownObjectIn(db: DbExecutor, islandObjectId: unknown, personId: string, couplingId: string): Promise<boolean> {
+  const id = EntityId.safeParse(islandObjectId);
+  if (!id.success) return false;
+  const found = await first(
+    db.select({ couplingId: islandObject.couplingId, owner: islandObject.ownerPersonId, deletedAt: islandObject.deletedAt }).from(islandObject).where(eq(islandObject.id, id.data)),
+  );
+  return found !== null && found.owner === personId && found.deletedAt === null && found.couplingId === couplingId;
+}
 
 /**
  * Über eine gemeinsame Aktion entscheiden: nur aktive Mitglieder ihrer Kopplung und nur in der

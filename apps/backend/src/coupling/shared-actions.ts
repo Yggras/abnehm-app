@@ -72,7 +72,11 @@ export function createSharedActions(): SharedActions {
     identity: 'none',
     policy: policies.resource('shared_action_request', 'befehl'),
     payload: RequestSharedAction,
-    target: (operation) => ({ id: RequestSharedAction.parse(operation.payload).actionId }),
+    target(operation) {
+      const request = RequestSharedAction.parse(operation.payload);
+      // Ein Geschenk nennt ein Stück; dass es der antragstellenden Person gehört, prüft die Autorisierung (#198).
+      return request.type === 'deko_schenken' ? { id: request.actionId, islandObjectId: request.payload.islandObjectId } : { id: request.actionId };
+    },
     canonicalRequest: (operation) => RequestSharedAction.parse(operation.payload),
     // Die ID vergibt das Gerät; ein Duplikat ist nur der Retry desselben Antrags.
     duplicate: () => [],

@@ -107,6 +107,30 @@ export function decidePlacement(catalog: CatalogIndex, { object, field, person }
   return placement({ field: kind, person, object: placed });
 }
 
+export type GiftRequest = Readonly<{
+  object: ObjectRef;
+  /** Liegt das Stück im eigenen Lager, also auf keinem Feld? */
+  inStorage: boolean;
+}>;
+
+export type GiftDecision = Readonly<{ type: 'erlaubt' }> | Readonly<{ type: 'verboten'; reason: 'unbekannter_schluessel' | 'nicht_verschenkbar' | 'nicht_im_lager' }>;
+
+/**
+ * Verschenken (Spezifikation 4, Abschnitt 7, „Lager“; #198): nur Deko aus dem eigenen Lager. Mit Energie
+ * Gebautes ist nie verschenkbar ([#28](https://github.com/Yggras/abnehm-app/issues/28)). Ob das Stück der
+ * Person gehört und schon vorgemerkt ist, prüfen Autorisierung und Lesemodell.
+ */
+export function decideGift(catalog: CatalogIndex, { object, inStorage }: GiftRequest): GiftDecision {
+  if (object.origin === 'gebaut') return { type: 'verboten', reason: 'nicht_verschenkbar' };
+  if (catalog.find('deko', object.catalogKey).type !== 'found') return { type: 'verboten', reason: 'unbekannter_schluessel' };
+  return inStorage ? { type: 'erlaubt' } : { type: 'verboten', reason: 'nicht_im_lager' };
+}
+
+/** Anlassschlüssel des gemeinsamen Ereignisses „Deko geschenkt“: je angenommenem Geschenk genau eines. */
+export function giftOccasionKey(actionId: string): string {
+  return `deko_geschenk:${actionId}`;
+}
+
 /** Feldart aus dem Katalog samt Besitzer; `null` bei einem unbekannten Feldschlüssel. */
 function fieldKind(catalog: CatalogIndex, field: FieldRef): PlacementRequest['field'] | null {
   const found = catalog.find('feld', field.key);

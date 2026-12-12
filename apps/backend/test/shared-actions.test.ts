@@ -1,12 +1,16 @@
 import { randomUUID } from 'node:crypto';
 
+import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 
 import { EntityId } from '@abnehm/contracts/base';
 import { sharedActionRequestKey } from '@abnehm/contracts/island';
 
+import { islandObject } from '../src/db/schema/index.ts';
 import { authorizationCases } from './support/authorization.ts';
+import { buildAs, fieldKeys } from './support/building.ts';
 import { worldStart } from './support/coupled-world.ts';
+import { giftOp, giftRequested, giftWorld } from './support/deko-gift.ts';
 import {
   actionIdOf,
   decideOp,
@@ -17,13 +21,12 @@ import {
   sharedActionCommandScenarios,
   sharedActionWorld,
   uncoupleWorld,
-  unverschenkbar,
 } from './support/shared-actions.ts';
 import { pullAll, push, pushOutcome } from './support/sync.ts';
 
 // Nachweis für #107: der Rahmen gemeinsamer Aktionen (Spezifikation 0, Abschnitt 9) über Push und Pull
 // der echten Hono-App. Als Art dient die Rollenwahl aus Spezifikation 4 (#180), die ohne geschlüpfte Insel
-// auskommt; eine Test-Art steht für Deko schenken. Der Rahmen selbst kennt keine Art.
+// auskommt; die Atomarität zeigt ein Deko-Geschenk (#198). Der Rahmen selbst kennt keine Art.
 
 describe('Gemeinsame Aktion beantragen und entscheiden', () => {
   it('Tracer Bullet: Anna beantragt eine Rollenwahl, Philipp nimmt an, und die Zustandsänderung kommt mit der Entscheidung', async () => {
@@ -128,49 +131,48 @@ describe('Autorisierung', () => {
   });
 });
 
-describe('Atomarität', () => {
-  const gift = (actionId: EntityId, decoKey = 'muschelkranz') =>
-    requestOp({ actionId, type: 'deko_schenken', payload: { islandObjectId: EntityId.parse(randomUUID()), decoKey } });
-
+describe('Atomarität', { timeout: 20_000 }, () => {
   it('scheitert die Zustandsänderung der Annahme, bleibt die Aktion offen und nichts davon bestehen', async () => {
-    const { backend, anna, philipp } = await setup();
-    const actionId = EntityId.parse(randomUUID());
-    await push(backend, anna.device, [gift(actionId)]);
+    // Ein echtes Geschenk (#198), dessen Stück vor der Annahme am Fachbefehl vorbei auf ein Feld gerückt ist: Die Art
+    // lehnt die Annahme dann ab, nachdem der Rahmen die Entscheidung schon geschrieben hat.
+    const world = await giftWorld();
+    const actionId = await giftRequested(world);
+    await world.backend.database.db.update(islandObject).set({ fieldId: world.fieldId(fieldKeys.philippsEcke) }).where(eq(islandObject.id, world.decoId));
 
-    const [accepted] = await push(backend, philipp.device, [decideOp(actionId, 'annehmen')]);
+    const [accepted] = await push(world.backend, world.anna.device, [decideOp(actionId, 'annehmen')]);
 
     expect(accepted).toMatchObject({ type: 'permanently_rejected', error: { code: 'conflict' } });
-    const { changes } = await pullAll(backend, anna.device);
+    const { changes } = await pullAll(world.backend, world.philipp.device);
     expect(recordsOf(changes, 'shared_action')[actionId]).toMatchObject({ status: 'offen', decidedAt: null });
-    expect(Object.values(recordsOf(changes, 'coupling_member')).map((member) => member.role)).toEqual([null, null]);
-    // Offen heißt: Philipp kann weiterhin ablehnen.
-    expect((await push(backend, philipp.device, [decideOp(actionId, 'ablehnen')]))[0]?.type).toBe('applied');
+    expect(recordsOf(changes, 'island_object')[world.decoId]).toMatchObject({ ownerPersonId: world.philipp.personId });
+    expect(Object.values(recordsOf(changes, 'island_event')).filter((event) => event.type === 'deko_geschenkt')).toEqual([]);
+    // Offen heißt: Anna kann weiterhin ablehnen.
+    expect((await push(world.backend, world.anna.device, [decideOp(actionId, 'ablehnen')]))[0]?.type).toBe('applied');
   });
 
   it('lehnt die Art einen Antrag ab, entsteht keine Aktion', async () => {
-    const { backend, anna } = await setup();
+    const world = await giftWorld();
+    const laterne = await buildAs(world, world.philipp.device, { fieldId: world.fieldId(fieldKeys.philippsEcke) });
 
-    const [requested] = await push(backend, anna.device, [gift(EntityId.parse(randomUUID()), unverschenkbar)]);
+    const [requested] = await push(world.backend, world.philipp.device, [giftOp(laterne, 'laterne')]);
 
     expect(requested).toMatchObject({ type: 'permanently_rejected', error: { code: 'conflict' } });
-    expect(recordsOf((await pullAll(backend, anna.device)).changes, 'shared_action')).toEqual({});
+    const actions = Object.values(recordsOf((await pullAll(world.backend, world.philipp.device)).changes, 'shared_action'));
+    expect(actions.map((action) => action.type)).toEqual(['rollenwahl']);
   });
 
-  it('lehnt nicht angemeldete Arten, Entkoppeln, eine falsche Nutzlast der Art und einen fremden Schlüssel als ungültig ab', async () => {
-    // Ohne Test-Art ist Deko schenken nicht angemeldet.
-    const { backend, anna } = await setup({ kinds: [] });
+  it('lehnt Entkoppeln, eine falsche Nutzlast der Art und einen fremden Schlüssel als ungültig ab', async () => {
+    const { backend, anna } = await setup();
     const id = () => EntityId.parse(randomUUID());
     const raw = (payload: object) => ({ ...roleChoiceRequest(), payload: { actionId: id(), ...payload } }) as never;
 
     const results = await push(backend, anna.device, [
-      requestOp({ actionId: id(), type: 'deko_schenken', payload: { islandObjectId: id(), decoKey: 'muschelkranz' } }),
       raw({ type: 'entkoppeln', payload: {} }),
       raw({ type: 'rollentausch', payload: { proposerRole: 'bauen' } }),
       requestOp({ actionId: id(), type: 'rollenwahl', payload: { proposerRole: 'bauen' } }, { businessKey: sharedActionRequestKey(id()) }),
     ]);
 
     expect(results.map((result) => (result.type === 'permanently_rejected' ? result.error.code : result.type))).toEqual([
-      'invalid_payload',
       'invalid_payload',
       'invalid_payload',
       'invalid_payload',
