@@ -3,7 +3,7 @@
 
 export { color, fontFamily, motion, opacity, radius, size, space, textScale, type, type ColorToken, type TypeToken } from './tokens';
 export { boxShadow } from './elevation';
-export { skiaLabelFontSource, useDesignFonts } from './fonts';
+export { useDesignFonts, useSkiaLabelFont } from './fonts';
 export { motionFor, useMotion, useReducedMotion, type Motion, type MotionIntent } from './motion';
 export { useLargeTextLayout } from './text-scale';
 export { pressedEdge, touchSlop } from './press';

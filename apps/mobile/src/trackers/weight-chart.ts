@@ -4,7 +4,7 @@ import { showsTrend } from '@abnehm/contracts/tracker-rules';
 import type { WeightDay } from './weight-detail';
 
 // Reihen des Gewichtsdiagramms (Spezifikation 3, Abschnitt 5; #177): Aus allen Tagesgewichten des
-// Lesemodells werden die eines Zeitraums, in kg. Die Diagramm-Hülle (`WeightChart`) zeichnet sie nur noch.
+// Lesemodells werden die eines Zeitraums, weiter in g. Die Diagramm-Hülle (`WeightChart`) zeichnet sie nur noch.
 
 export const chartRanges = ['4_wochen', '3_monate', 'alles'] as const;
 export type ChartRange = (typeof chartRanges)[number];
@@ -13,7 +13,7 @@ export type ChartRange = (typeof chartRanges)[number];
 export const defaultChartRange: ChartRange = '3_monate';
 
 /** Ein Wert im Diagramm: `day` zählt die Tage ab Beginn des Zeitraums (0 = erster Tag). */
-export type ChartPoint = Readonly<{ day: number; kg: number }>;
+export type ChartPoint = Readonly<{ day: number; weightG: number }>;
 
 export type WeightChartSeries = Readonly<{
   /** Erster und letzter Tag des Zeitraums, beide eingeschlossen; der letzte ist heute. */
@@ -23,7 +23,7 @@ export type WeightChartSeries = Readonly<{
   days: readonly ChartPoint[];
   /** Trendwerte an den Tagen mit Tagesgewicht; leer unter drei Tagesgewichten insgesamt. */
   trend: readonly ChartPoint[];
-  goalKg: number | null;
+  goalWeightG: number | null;
 }>;
 
 /** Tage eines Zeitraums für „4 Wochen“ (Spezifikation 3, Abschnitt 5). */
@@ -45,13 +45,13 @@ export function weightChartSeries(
 ): WeightChartSeries {
   const from = rangeStart(range, today, days[0]?.localDate ?? null);
   const visible = days.filter((day) => day.localDate >= from && day.localDate <= today);
-  const point = (day: WeightDay, grams: number): ChartPoint => ({ day: localDaysBetween(from, day.localDate), kg: grams / 1000 });
+  const point = (day: WeightDay, weightG: number): ChartPoint => ({ day: localDaysBetween(from, day.localDate), weightG });
   return {
     from,
     to: today,
     days: visible.map((day) => point(day, day.dayWeightG)),
     trend: showsTrend(days.length) ? visible.map((day) => point(day, day.trendG)) : [],
-    goalKg: goalWeightG === null ? null : goalWeightG / 1000,
+    goalWeightG,
   };
 }
 

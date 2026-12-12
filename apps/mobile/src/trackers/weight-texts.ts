@@ -37,17 +37,23 @@ export function spokenChange(change: WeightChange): string {
   return `Trend ${signedTenthKgText(change.changeKg, true)} in 2 Wochen`;
 }
 
-const rangeNames: Readonly<Record<ChartRange, string>> = { '4_wochen': '4 Wochen', '3_monate': '3 Monate', alles: 'Alles' };
-const rangeIntros: Readonly<Record<ChartRange, string>> = {
-  '4_wochen': 'Gewichtsverlauf der letzten 4 Wochen',
-  '3_monate': 'Gewichtsverlauf der letzten 3 Monate',
-  alles: 'Gesamter Gewichtsverlauf',
+/** Je Zeitraum: Name der Wahl, Anfang der Zusammenfassung und Hinweis ohne Tagesgewicht. */
+const rangeTexts: Readonly<Record<ChartRange, Readonly<{ name: string; intro: string; empty: string }>>> = {
+  '4_wochen': {
+    name: '4 Wochen',
+    intro: 'Gewichtsverlauf der letzten 4 Wochen',
+    empty: 'In den letzten 4 Wochen gibt es kein Tagesgewicht.',
+  },
+  '3_monate': {
+    name: '3 Monate',
+    intro: 'Gewichtsverlauf der letzten 3 Monate',
+    empty: 'In den letzten 3 Monaten gibt es kein Tagesgewicht.',
+  },
+  alles: { name: 'Alles', intro: 'Gesamter Gewichtsverlauf', empty: 'Noch kein Tagesgewicht bis heute.' },
 };
-const rangeEmpty: Readonly<Record<ChartRange, string>> = {
-  '4_wochen': 'In den letzten 4 Wochen gibt es kein Tagesgewicht.',
-  '3_monate': 'In den letzten 3 Monaten gibt es kein Tagesgewicht.',
-  alles: 'Noch kein Tagesgewicht bis heute.',
-};
+
+/** Achsenbeschriftung in kg mit höchstens einer Nachkommastelle, etwa „95“ oder „92,5“. */
+export const axisKgText = (kg: number) => kg.toLocaleString('de-DE', { maximumFractionDigits: 1 });
 
 const dayWeightCount = (count: number) => (count === 1 ? '1 Tagesgewicht' : `${count} Tagesgewichte`);
 
@@ -64,17 +70,18 @@ export type ChartSummaryFacts = Readonly<{
  * Zielgewicht 75,0 kg.“
  */
 export function chartSummary({ range, series, trend }: ChartSummaryFacts): string {
+  const { intro } = rangeTexts[range];
   const count = series.days.length;
-  if (count === 0) return `${rangeIntros[range]}: kein Tagesgewicht.`;
-  const goal = series.goalKg === null ? null : `Zielgewicht ${kgText(series.goalKg * 1000)}`;
+  if (count === 0) return `${intro}: kein Tagesgewicht.`;
+  const goal = series.goalWeightG === null ? null : `Zielgewicht ${kgText(series.goalWeightG)}`;
   if (trend === null) {
     const last = series.days[count - 1]!;
-    return [`${rangeIntros[range]}, ${dayWeightCount(count)}, zuletzt ${kgText(last.kg * 1000)}.`, weightTexts.belowThree, goal === null ? null : `${goal}.`]
+    return [`${intro}, ${dayWeightCount(count)}, zuletzt ${kgText(last.weightG)}.`, weightTexts.belowThree, goal === null ? null : `${goal}.`]
       .filter(Boolean)
       .join(' ');
   }
   const change = trend.change.changeKg === null ? null : `${signedTenthKgText(trend.change.changeKg, true)} in 2 Wochen`;
-  return `${rangeIntros[range]}, ${dayWeightCount(count)}. ${[`Trend ${kgText(trend.trendG)}`, change, goal].filter(Boolean).join(', ')}.`;
+  return `${intro}, ${dayWeightCount(count)}. ${[`Trend ${kgText(trend.trendG)}`, change, goal].filter(Boolean).join(', ')}.`;
 }
 
 export const weightTexts = {
@@ -95,8 +102,8 @@ export const weightTexts = {
   delete: 'Löschen',
   chartTitle: 'Verlauf',
   chartRange: 'Zeitraum',
-  rangeName: (range: ChartRange) => rangeNames[range],
-  rangeEmpty: (range: ChartRange) => rangeEmpty[range],
+  rangeName: (range: ChartRange) => rangeTexts[range].name,
+  rangeEmpty: (range: ChartRange) => rangeTexts[range].empty,
   loading: 'Gewicht lädt …',
   failed: 'Das Gewicht lässt sich gerade nicht laden.',
 } as const;
