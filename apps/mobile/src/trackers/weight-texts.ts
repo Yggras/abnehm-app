@@ -2,6 +2,7 @@ import type { LocalDate } from '@abnehm/contracts/base';
 import { changeInTenthKg, type WeightChange } from '@abnehm/contracts/tracker-rules';
 
 import { dayText, longDateText, thousandthsWithOneDecimal as kg } from '../shell/texts';
+import type { ChartRange, WeightChartSeries } from './weight-chart';
 
 // Texte des Gewicht-Detailbildschirms (Spezifikation 3, Abschnitt 5). Gewichte stehen in g und werden nur
 // hier auf 0,1 kg gerundet. Veränderungen sind neutral formuliert: Ein steigender Trend ist eine Zahl mit
@@ -36,6 +37,46 @@ export function spokenChange(change: WeightChange): string {
   return `Trend ${signedTenthKgText(change.changeKg, true)} in 2 Wochen`;
 }
 
+const rangeNames: Readonly<Record<ChartRange, string>> = { '4_wochen': '4 Wochen', '3_monate': '3 Monate', alles: 'Alles' };
+const rangeIntros: Readonly<Record<ChartRange, string>> = {
+  '4_wochen': 'Gewichtsverlauf der letzten 4 Wochen',
+  '3_monate': 'Gewichtsverlauf der letzten 3 Monate',
+  alles: 'Gesamter Gewichtsverlauf',
+};
+const rangeEmpty: Readonly<Record<ChartRange, string>> = {
+  '4_wochen': 'In den letzten 4 Wochen gibt es kein Tagesgewicht.',
+  '3_monate': 'In den letzten 3 Monaten gibt es kein Tagesgewicht.',
+  alles: 'Noch kein Tagesgewicht bis heute.',
+};
+
+const dayWeightCount = (count: number) => (count === 1 ? '1 Tagesgewicht' : `${count} Tagesgewichte`);
+
+export type ChartSummaryFacts = Readonly<{
+  range: ChartRange;
+  series: WeightChartSeries;
+  /** Aktueller Trend samt Veränderung, wie im Kopfbereich; unter drei Tagesgewichten `null`. */
+  trend: Readonly<{ trendG: number; change: WeightChange }> | null;
+}>;
+
+/**
+ * Textzusammenfassung des Gewichtsdiagramms als zugängliche Beschreibung (Spezifikation 3, Abschnitt 5),
+ * etwa „Gewichtsverlauf der letzten 3 Monate, 4 Tagesgewichte. Trend 79,2 kg, minus 0,8 kg in 2 Wochen,
+ * Zielgewicht 75,0 kg.“
+ */
+export function chartSummary({ range, series, trend }: ChartSummaryFacts): string {
+  const count = series.days.length;
+  if (count === 0) return `${rangeIntros[range]}: kein Tagesgewicht.`;
+  const goal = series.goalKg === null ? null : `Zielgewicht ${kgText(series.goalKg * 1000)}`;
+  if (trend === null) {
+    const last = series.days[count - 1]!;
+    return [`${rangeIntros[range]}, ${dayWeightCount(count)}, zuletzt ${kgText(last.kg * 1000)}.`, weightTexts.belowThree, goal === null ? null : `${goal}.`]
+      .filter(Boolean)
+      .join(' ');
+  }
+  const change = trend.change.changeKg === null ? null : `${signedTenthKgText(trend.change.changeKg, true)} in 2 Wochen`;
+  return `${rangeIntros[range]}, ${dayWeightCount(count)}. ${[`Trend ${kgText(trend.trendG)}`, change, goal].filter(Boolean).join(', ')}.`;
+}
+
 export const weightTexts = {
   trendLabel: 'Trendgewicht',
   trendExplained: 'Geglättet aus deinen Tagesgewichten: Einzelne Tage schwanken, der Trend zeigt die Richtung.',
@@ -52,6 +93,10 @@ export const weightTexts = {
   dayWeightMark: 'Tagesgewicht',
   editTitle: 'Messung bearbeiten',
   delete: 'Löschen',
+  chartTitle: 'Verlauf',
+  chartRange: 'Zeitraum',
+  rangeName: (range: ChartRange) => rangeNames[range],
+  rangeEmpty: (range: ChartRange) => rangeEmpty[range],
   loading: 'Gewicht lädt …',
   failed: 'Das Gewicht lässt sich gerade nicht laden.',
 } as const;

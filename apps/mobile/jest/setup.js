@@ -15,7 +15,30 @@ require('react-native-gesture-handler/jestSetup');
 jest.mock('@shopify/react-native-skia', () => {
   const { View } = require('react-native');
   const nothing = () => null;
-  return { Canvas: View, Circle: nothing, Fill: nothing, Group: nothing, Oval: nothing, Path: nothing, PathOp: {}, Skia: { Path: { MakeFromSVGString: nothing, MakeFromOp: nothing } } };
+  const { createElement } = require('react');
+  // Die Strichelung bleibt als View mit ihren Intervallen sichtbar, etwa für das Zielgewicht im Gewichtsdiagramm (#177).
+  const DashPathEffect = (props) => createElement(View, { testID: 'skia-dash-path-effect', ...props });
+  return { Canvas: View, Circle: nothing, DashPathEffect, Fill: nothing, Group: nothing, Oval: nothing, Path: nothing, PathOp: {}, Skia: { Path: { MakeFromSVGString: nothing, MakeFromOp: nothing } }, useFont: nothing };
+});
+
+// Victory Native (#177) zeichnet mit Skia; im Test ersetzt es eine Attrappe ohne Zeichnung. Sie ruft die
+// Zeichenfunktion des Diagramms mit den Punkten der übergebenen Daten auf (x und y unskaliert) und legt das
+// Diagramm und jede Reihe (`Line`, `Scatter`) als View mit ihren Eigenschaften ab. So prüfen Tests die
+// übergebenen Reihen, keine Pixel.
+jest.mock('victory-native', () => {
+  const { createElement } = require('react');
+  const { View } = require('react-native');
+  const series = (type) =>
+    function Series({ children, ...props }) {
+      return createElement(View, { testID: `victory-${type}`, ...props }, children);
+    };
+  function CartesianChart({ data, xKey, yKeys, domain, children }) {
+    const points = Object.fromEntries(yKeys.map((key) => [key, data.map((row) => ({ x: row[xKey], xValue: row[xKey], y: row[key], yValue: row[key] }))]));
+    const bounds = { left: 0, right: 0, top: 0, bottom: 0 };
+    const scale = (value) => value;
+    return createElement(View, { testID: 'victory-chart', domain }, children({ points, chartBounds: bounds, xScale: scale, yScale: scale, xTicks: [], yTicks: [], canvasSize: { width: 0, height: 0 } }));
+  }
+  return { CartesianChart, Line: series('line'), Scatter: series('scatter') };
 });
 
 // Mitteilungs-Port (#125): Die Jest-Attrappe von expo-notifications ist unvollständig (etwa

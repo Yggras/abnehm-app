@@ -3,19 +3,21 @@ import { StyleSheet, View } from 'react-native';
 
 import { manualOrigin } from '@abnehm/contracts/tracker-rules';
 
-import { Button, Card, color, ListGroup, ListRow, Notice, radius, Sheet, space, Text } from '../design';
+import { Button, Card, Chip, color, ListGroup, ListRow, Notice, radius, Sheet, space, Text } from '../design';
 import { openTarget } from '../navigation';
 import type { WeightDetail, WeightHistoryEntry } from './weight-detail';
 import { dayText } from '../shell/texts';
 import { originNames, shortDayText, sourceAppText, timeText } from './entry-texts';
-import { changeText, kgText, spokenChange, weightTexts } from './weight-texts';
+import { chartRanges, defaultChartRange, weightChartSeries, type ChartRange } from './weight-chart';
+import { changeText, chartSummary, kgText, spokenChange, weightTexts } from './weight-texts';
+import { WeightChart } from './WeightChart';
 import { ImportedEntrySheet, type ImportedSheetTrackers } from './ImportedEntrySheet';
 import { WeightEntryForm, type EditedWeight, type WeightFormTrackers } from './WeightEntryForm';
 
 // Inhalt des Gewicht-Detailbildschirms `capture.weight` (Spezifikation 3, Abschnitt 5; #38), von oben nach
 // unten: Trendgewicht groß und Tagesgewicht klein, „seit Start“, Veränderung in 2 Wochen und Prognose als
-// „Schätzung“; darunter alle Messungen mit Herkunft, das Tagesgewicht gekennzeichnet. Das Diagramm
-// dazwischen liefert #177. Steigende Werte stehen neutral als Zahl mit Vorzeichen, nie in `problem`.
+// „Schätzung“; darunter das Gewichtsdiagramm mit Zeitraumwahl (#177) und alle Messungen mit Herkunft, das
+// Tagesgewicht gekennzeichnet. Steigende Werte stehen neutral als Zahl mit Vorzeichen, nie in `problem`.
 // Manuelle Messungen öffnen das Bearbeitungs-Sheet, importierte ihr schreibgeschütztes Sheet mit
 // „Ausblenden“ (#186).
 
@@ -34,6 +36,7 @@ export function WeightDetailContent({ detail, trackers }: WeightDetailContentPro
     <>
       <WeightSummary detail={detail} />
       <Button variant="secondary" label={weightTexts.add} block onPress={() => openTarget(addTarget)} />
+      <WeightChartSection detail={detail} />
       <View style={styles.section}>
         <Text variant="headline" accessibilityRole="header">
           {weightTexts.measurements}
@@ -131,6 +134,31 @@ function WeightSummary({ detail }: { detail: WeightDetail }) {
   );
 }
 
+/** Gewichtsdiagramm mit den Zeiträumen 4 Wochen, 3 Monate (Standard) und Alles. */
+function WeightChartSection({ detail }: { detail: WeightDetail }) {
+  const [range, setRange] = useState<ChartRange>(defaultChartRange);
+  const series = weightChartSeries(detail, range);
+  return (
+    <View style={styles.section}>
+      <Text variant="headline" accessibilityRole="header">
+        {weightTexts.chartTitle}
+      </Text>
+      <View accessibilityRole="radiogroup" accessibilityLabel={weightTexts.chartRange} style={styles.ranges}>
+        {chartRanges.map((choice) => (
+          <Chip key={choice} label={weightTexts.rangeName(choice)} selection="single" selected={range === choice} onPress={() => setRange(choice)} />
+        ))}
+      </View>
+      <Card>
+        {series.days.length === 0 ? (
+          <Text tone="inkMuted">{weightTexts.rangeEmpty(range)}</Text>
+        ) : (
+          <WeightChart series={series} summary={chartSummary({ range, series, trend: detail.trend })} />
+        )}
+      </Card>
+    </View>
+  );
+}
+
 type MeasurementRowProps = {
   entry: WeightHistoryEntry;
   today: WeightDetail['today'];
@@ -156,6 +184,7 @@ function MeasurementRow({ entry, today, onEdit, onView }: MeasurementRowProps) {
 
 const styles = StyleSheet.create({
   section: { gap: space[2] },
+  ranges: { flexDirection: 'row', flexWrap: 'wrap', gap: space[2] },
   summary: { gap: space[3] },
   trend: { gap: space[1] },
   facts: { gap: space[1] },

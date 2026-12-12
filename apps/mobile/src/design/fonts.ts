@@ -7,6 +7,13 @@ import { useFonts } from 'expo-font';
 import { fontFamily } from './tokens';
 
 /**
+ * Rubik 400 als Schriftdatei für Beschriftungen, die Skia selbst zeichnet, etwa die Achsen des
+ * Gewichtsdiagramms (#177). Skia lädt eigene Schriften aus der Datei (`useFont`,
+ * https://shopify.github.io/react-native-skia/docs/text/fonts/), nicht aus den Familien von `expo-font`.
+ */
+export const skiaLabelFontSource: number = Rubik_400Regular;
+
+/**
  * Lädt Rubik in 400, 500, 600 und 700 unter den Familiennamen der Tokens. Jeder Schnitt ist eine
  * eigene Familie, damit Android den Schnitt nicht über `fontWeight` erraten muss. Importiert werden
  * nur die vier Schnitte, nicht alle 14 Dateien des Pakets.
