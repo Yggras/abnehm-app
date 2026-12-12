@@ -34,7 +34,8 @@ export function UncouplingArea({ partner, sharing }: { partner: Partner; sharing
           tone="hint"
           icon={sharing.online ? undefined : 'offline'}
           text={sharing.online ? texts.pendingOnline : texts.pendingOffline(name)}
-          action={pending.withdrawable ? { label: texts.withdraw, onPress: () => void partner.withdrawUncoupling() } : undefined}
+          // Unter dem Satz: daneben brach er auf dem iPhone SE in fünf schmale Zeilen um (Impeccable-Kritik, #130).
+          action={pending.withdrawable ? { label: texts.withdraw, onPress: () => void partner.withdrawUncoupling(), below: true } : undefined}
         />
       )}
       <Sheet visible={confirming && pending === null} onClose={() => setConfirming(false)}>
