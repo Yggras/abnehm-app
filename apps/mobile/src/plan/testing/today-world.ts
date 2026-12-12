@@ -62,7 +62,7 @@ export type PlanTodayWorldOptions = Readonly<{
   person?: boolean;
   /** Registry der Beiträge; ohne Angabe dieselbe wie im Persistenzdienst. */
   evaluator?: (registry: DailyGoalRegistry) => Pick<DailyGoalRegistry, 'evaluateDailyGoal'>;
-  /** Hinweis-Leser statt der des Moduls, etwa bis #152 „Zielgewicht erreicht“ liefert; ohne Angabe die des Moduls über `Plan.today`. */
+  /** Hinweis-Leser statt der des Moduls, etwa um den Vorrang zu prüfen; ohne Angabe die des Moduls über `Plan.today`. */
   notices?: BudgetNoticeReaders;
   /** Umhüllt den Fixture-`WeightRecorder` aus #104, etwa um ihn scheitern zu lassen. */
   weightRecorder?: (recorder: WeightRecorder) => WeightRecorder;
