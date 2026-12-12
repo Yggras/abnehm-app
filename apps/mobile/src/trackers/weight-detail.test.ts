@@ -63,7 +63,7 @@ async function setup(planReader: PlanReader = fakePlanReader({ goals: [goal], we
 it('ist ohne Messung leer, ohne Trend und ohne Prognose', async () => {
   const { detail } = await setup();
 
-  expect(detail()).toEqual({ today: '2026-10-14', lastDayWeight: null, trend: null, forecast: null, entries: [] });
+  expect(detail()).toEqual({ today: '2026-10-14', lastDayWeight: null, trend: null, forecast: null, entries: [], days: [], goalWeightG: 75_000 });
 });
 
 it('zeigt unter drei Tagesgewichten nur das Tagesgewicht und die Messungen', async () => {
