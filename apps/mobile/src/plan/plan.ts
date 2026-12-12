@@ -22,12 +22,13 @@ import type { Refresh, Source } from '../shell/followed-source';
 import { updateOwnPerson, type SyncWriter } from '../sync';
 import { createBudgetSuggestions, type BudgetSuggestionCheck, type BudgetSuggestionReaders, type BudgetSuggestionView } from './budget-suggestion';
 import { createDailyGoalMaterialization } from './daily-goals';
-import { calculatorInput, keptSuggestedBudget, personFieldsOf, previewGoals, sameFields, type GoalDraft } from './goal-draft';
+import { calculatorInput, goalDraftOf, keptSuggestedBudget, personFieldsOf, previewGoals, sameFields, type GoalDraft } from './goal-draft';
 import type { GoalRecalculation } from './goal-recalculation';
+import { createGoalWeightReached, type GoalReachedView, type GoalWeightReachedCheck } from './goal-weight-reached';
 import { goalSettingsSource, readGoalVersionsAround, upcomingGoalOf, type GoalSettingsState, type GoalVersionField } from './goal-settings';
 import { goalVersionEntity, weeklyPlanVersionEntity } from './plan-entities';
 import { hasGoalVersion, readGoalVersionOn, readWeeklyPlanOn, writeGoalVersion, writeWeeklyPlan, type GoalVersionValues, type StoredGoalVersion } from './plan-repository';
-import { createPlanToday, noBudgetNotices, type DailyGoalEvaluator, type PlanToday } from './today-contributions';
+import { createPlanToday, type DailyGoalEvaluator, type PlanToday } from './today-contributions';
 import { freeWeeklyPlan, standardWeeklyPlan, type WeekChoice, type WeekChoiceError, type WeeklyPlanDayError, type WeeklyPlanInput } from './weekly-plan';
 import { readWeeklyPlansAround, weeklyPlanSettingsSource, type WeeklyPlanSettingsState } from './weekly-plan-settings';
 
@@ -76,6 +77,11 @@ export type BudgetSuggestionDecision =
   | Readonly<{ type: 'angenommen'; validFrom: LocalDate; goalVersionId: EntityId }>
   | Readonly<{ type: 'abgelehnt' }>
   /** Der Vorschlag ist schon entschieden, überholt oder unbekannt; es gibt nichts mehr zu entscheiden. */
+  | Readonly<{ type: 'nicht_offen' }>;
+
+export type HoldWeightResult =
+  | Extract<GoalChangeResult, { type: 'gespeichert' | 'unveraendert' }>
+  /** Es gibt keine offene Feier, etwa weil die Person schon gewählt hat; es entstand keine Fassung. */
   | Readonly<{ type: 'nicht_offen' }>;
 
 export type WeeklyPlanChangeResult =
@@ -194,6 +200,26 @@ export type Plan = Readonly<{
    */
   decideBudgetSuggestion(suggestionId: EntityId, decision: 'annehmen' | 'ablehnen'): BudgetSuggestionDecision;
   /**
+   * Zielgewicht erreicht prüfen (Spezifikation 1, Abschnitt 8; #152), beim App-Start, im Vordergrund und nach
+   * jeder gemeldeten Gewichtsänderung. Gilt heute eine Zielversion mit Defizit und liegt der Trend aus
+   * `WeightTrendReader.latest` (ab drei Tagesgewichten) auf oder unter ihrem Zielgewicht, markiert es dieses
+   * beim ersten Erkennen an der Person (`goal_weight_reached_g`, `goal_weight_reached_at`) samt Person-Upsert
+   * in einer lokalen Transaktion. Weitere Folgen hat das nicht. Wiederholen ist folgenlos; ohne eigene
+   * Person tut es nichts.
+   */
+  checkGoalWeightReached(weightTrendReader: Pick<WeightTrendReader, 'latest'>): Promise<GoalWeightReachedCheck>;
+  /**
+   * Lesemodell der Feier `plan.goal_reached` (#152): offen, solange die Markierung dem heutigen Zielgewicht
+   * entspricht und keine spätere Zielversion den Haltemodus oder ein anderes Zielgewicht gewählt hat.
+   */
+  goalReached(): GoalReachedView;
+  /**
+   * „Gewicht halten“ aus der offenen Feier (#152): eine Zielversion ab morgen mit Haltemodus (Grund
+   * `gewaehlt`), sonst die Werte der ab morgen ohnehin gültigen Fassung, wie „Ziele ändern“ samt
+   * `createGoalVersion` und der Meldung der Tage mit `planaenderung`. Ohne offene Feier entsteht nichts.
+   */
+  holdWeight(): HoldWeightResult;
+  /**
    * „Heute“-Beiträge `momo.daily_goals` und `nutrition.budget` (Spezifikation 1, Abschnitt 6). Sie werten
    * mit derselben Registry aus wie der Persistenzdienst der Tagesziele.
    */
@@ -209,6 +235,7 @@ export function createPlan(dependencies: PlanDependencies): Plan {
   const { database, clock, writer, persistence, weightRecorder, newId } = dependencies;
   const dailyGoals = createDailyGoalMaterialization({ clock, writer, persistence });
   const budgetSuggestions = createBudgetSuggestions({ database, clock, writer });
+  const goalWeight = createGoalWeightReached({ database, clock, writer });
 
   return {
     preview: (draft) => previewGoals(draft, readClock().today),
@@ -354,7 +381,31 @@ export function createPlan(dependencies: PlanDependencies): Plan {
       });
     },
 
-    today: (evaluator) => createPlanToday({ database, clock, dailyGoals: evaluator }, { ...noBudgetNotices, budgetSuggestion: budgetSuggestions.notice }),
+    checkGoalWeightReached: (weightTrendReader) => goalWeight.check(weightTrendReader),
+
+    goalReached() {
+      const { today } = readClock();
+      return database.read((tx) => goalWeight.view(tx, EntityId.parse(requireOwnPerson(tx).id), today));
+    },
+
+    holdWeight() {
+      const clockReading = readClock();
+      const { today, tomorrow } = clockReading;
+      return database.transaction((tx): HoldWeightResult => {
+        const own = requireOwnPerson(tx);
+        const personId = EntityId.parse(own.id);
+        if (goalWeight.view(tx, personId, today).type !== 'offen') return { type: 'nicht_offen' };
+        const next = readGoalVersionOn(tx, personId, tomorrow);
+        const draft = next === undefined ? null : goalDraftOf(next.values, own);
+        if (draft === null) return { type: 'nicht_offen' };
+        const held = changeGoalsIn(tx, personId, { ...draft, pace: null, manualBudgetKcal: null }, clockReading);
+        // Der Entwurf stammt aus einer gespeicherten Fassung und hält die Eingabegrenzen ein.
+        if (held.type === 'ungueltig') throw new Error(`Haltemodus nicht angelegt: ${held.errors.join(', ')}`);
+        return held;
+      });
+    },
+
+    today: (evaluator) => createPlanToday({ database, clock, dailyGoals: evaluator }, { goalWeightReached: goalWeight.notice, budgetSuggestion: budgetSuggestions.notice }),
   };
 
   /**
