@@ -41,6 +41,7 @@ const stored = (n: number, catalogKey: string, overrides: Partial<StoredObject> 
   level: 1,
   art: `${catalogKey}_1`,
   giftFrom: null,
+  giftActionId: null,
   ...overrides,
 });
 
@@ -53,6 +54,7 @@ function situation(overrides: Partial<ObjectSituation> = {}): ObjectSituation {
     fields: plan.fields,
     objects: [placed(1, 'grundinsel:0:0', 'laterne'), placed(2, 'grundinsel:12:0', 'apfelbaum', 2, anna)],
     storage: [],
+    gifts: [],
     ...overrides,
   };
 }

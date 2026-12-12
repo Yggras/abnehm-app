@@ -21,6 +21,7 @@ import { islandProgressOf } from './island-entities';
 import { readProjects, type IslandProject } from './community-project';
 import { readIslandEvents, type IslandEvents } from './island-events';
 import { readWardrobe, type Wardrobe } from './momo-wardrobe';
+import { readDecoGifts, type DecoGift } from './deko-gift';
 import { readRoleSwap, type RoleSwap } from './role-swap';
 
 // Die geschlüpfte Insel aus den lokalen Daten (Spezifikation 4, Abschnitte 2.1, 6, 7 und 11; #184, #191):
@@ -43,8 +44,9 @@ export type PlacedObject = ObjectFacts & Readonly<{ id: EntityId; fieldKey: stri
 /**
  * Ein Objekt im eigenen Lager (#194): eingelagert oder verdrängt, Deko und Challenge-Deko. Ein Geschenk
  * nennt, wer es geschenkt hat; das ist ein angenommenes `deko_schenken` des Partners für dieses Stück (#198).
+ * `giftActionId` nennt das eigene offene Geschenk, für das das Stück vorgemerkt ist (#198).
  */
-export type StoredObject = ObjectFacts & Readonly<{ id: EntityId; art: ArtKey; giftFrom: string | null }>;
+export type StoredObject = ObjectFacts & Readonly<{ id: EntityId; art: ArtKey; giftFrom: string | null; giftActionId: EntityId | null }>;
 
 /** Ein materialisiertes Inselfeld; über seine ID baut der Spieldienst darauf. */
 export type IslandField = IslandFieldOwner & Readonly<{ id: EntityId }>;
@@ -87,6 +89,8 @@ export type HatchedIsland = Readonly<{
   landmarks: readonly Landmark[];
   /** Der offene Rollentausch samt vorgemerkter Befehle (#196). */
   roleSwap: RoleSwap | null;
+  /** Offene Deko-Geschenke in beide Richtungen samt vorgemerkter Befehle, älteste zuerst (#198). */
+  gifts: readonly DecoGift[];
 }>;
 
 /**
@@ -113,6 +117,7 @@ export function readHatchedIsland(tx: ReadContext, { couplingId, personId, energ
   const projects = readProjects(tx, { islandId, progress, personId, ownRole, energy });
   if (projects === null) return null;
   const wardrobe = readWardrobe(tx, islandId);
+  const gifts = readDecoGifts(tx, { couplingId, personId });
   // Verbaute Energie dieser Insel: alle ihre Objekte und Projekte, auch eingelagerte Objekte.
   const holdings = {
     objectIds: new Set(db.select({ id: islandObject.id }).from(islandObject).where(eq(islandObject.islandId, islandId)).all().map((row) => row.id)),
@@ -150,7 +155,7 @@ export function readHatchedIsland(tx: ReadContext, { couplingId, personId, energ
       .orderBy(asc(islandField.fieldKey))
       .all()
       .map(({ id, origin, ...object }) => ({ ...object, id: EntityId.parse(id), origin: IslandObjectOrigin.parse(origin), art: artOf(object.catalogKey, object.level) })),
-    storage: readStorage(tx, { islandId, couplingId, personId, partnerPersonId: partner.personId, partnerDisplayName: partner.displayName }),
+    storage: readStorage(tx, { islandId, couplingId, personId, partnerPersonId: partner.personId, partnerDisplayName: partner.displayName, gifts }),
     unlockedAreas: db
       .select({ key: areaUnlock.areaKey })
       .from(areaUnlock)
@@ -183,14 +188,26 @@ export function readHatchedIsland(tx: ReadContext, { couplingId, personId, energ
     events: readIslandEvents(tx, { islandId, personId }),
     ...projects,
     roleSwap: readRoleSwap(tx, { couplingId, personId }),
+    gifts,
   };
 }
 
-/** Das eigene Lager: eigene, nicht gelöschte Objekte ohne Feld, Geschenke mit dem Namen des Partners. */
+/**
+ * Das eigene Lager: eigene, nicht gelöschte Objekte ohne Feld, Geschenke mit dem Namen des Partners, vorgemerkte
+ * Stücke mit ihrem offenen Geschenk.
+ */
 function readStorage(
   tx: ReadContext,
-  { islandId, couplingId, personId, partnerPersonId, partnerDisplayName }: Readonly<{ islandId: EntityId; couplingId: EntityId; personId: EntityId; partnerPersonId: string; partnerDisplayName: string }>,
+  {
+    islandId,
+    couplingId,
+    personId,
+    partnerPersonId,
+    partnerDisplayName,
+    gifts: openGifts,
+  }: Readonly<{ islandId: EntityId; couplingId: EntityId; personId: EntityId; partnerPersonId: string; partnerDisplayName: string; gifts: readonly DecoGift[] }>,
 ): StoredObject[] {
+  const reserved = new Map(openGifts.filter((gift) => gift.by === 'self').map((gift) => [gift.islandObjectId as string, gift.actionId]));
   const db = sqliteOf(tx);
   const gifts = new Set(
     db
@@ -214,6 +231,7 @@ function readStorage(
       level,
       art: artOf(catalogKey, level),
       giftFrom: gifts.has(id) ? partnerDisplayName : null,
+      giftActionId: reserved.get(id) ?? null,
     }));
 }
 

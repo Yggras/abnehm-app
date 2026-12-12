@@ -30,6 +30,7 @@ import {
   type ChallengeStage,
 } from './challenges';
 import { contributeToProject, type ContributeOutcome } from './community-project';
+import { answerableGift, decoGiftCommands } from './deko-gift';
 import { takeGrowthIntro } from './growth-intro';
 import { takeTransformation, type Transformation } from './transformation';
 import { claimEventReward, markEventsSeen, type ClaimOutcome } from './island-events';
@@ -38,11 +39,12 @@ import { dressMomo, type DressOutcome } from './momo-wardrobe';
 import { createMoodState, distinct } from './mood-state';
 import { placeObject, upgradeObject, type PlaceOutcome, type UpgradeOutcome } from './object-commands';
 import { readIslandStage, roleChoiceCommands, type IslandStage, type RoleChoiceOutcome } from './role-choice';
+import type { SharedActionOutcome } from './pending-shared-actions';
 import { answerable, roleSwapCommands, type RoleSwapOutcome } from './role-swap';
 
 // Spieldienst der App für den Tab „Momo“ (Spezifikation 4, Abschnitt 1): ein Lesemodell der Stufe von
 // der Laichkugel über die Rollenwahl (#180) bis zur geschlüpften Insel (#184), die Befehle der Rollenwahl und des
-// Rollentauschs (#196), Bauen (#191), Aufwerten und Platzieren (#194), Ansehen und Abholen der Insel-Ereignisse (#202), Momo ankleiden (#206), das Einmal-Flag „So wächst Momo“, Momos Reaktionen und Stimmungen (#188) samt Levelfeier (#200), gemeinsame Challenges (#210) und die Beiträge an „Heute“
+// Rollentauschs (#196), Deko schenken (#198), Bauen (#191), Aufwerten und Platzieren (#194), Ansehen und Abholen der Insel-Ereignisse (#202), Momo ankleiden (#206), das Einmal-Flag „So wächst Momo“, Momos Reaktionen und Stimmungen (#188) samt Levelfeier (#200), gemeinsame Challenges (#210) und die Beiträge an „Heute“
 // (`momo.character`) und „Wir“ (`pending_shared_action`, `shared_event`, `challenge`). Die App-Sitzung erzeugt ihn je
 // geöffneter Kontodatenbank und meldet ihn an (`src/session/device-session.ts`).
 
@@ -89,6 +91,14 @@ export type GameService = Readonly<{
   declineRoleSwap(actionId: EntityId): RoleSwapOutcome;
   /** Zieht den eigenen offenen Rollentausch zurück. */
   withdrawRoleSwap(actionId: EntityId): RoleSwapOutcome;
+  /** Verschenkt eigene Deko aus dem Lager an den Partner; bis zur Entscheidung ist sie vorgemerkt, offline nur in der Outbox (#198). */
+  giftDeco(islandObjectId: EntityId): SharedActionOutcome;
+  /** Nimmt ein Geschenk des Partners an; das Stück kommt mit dem nächsten Sync ins eigene Lager. */
+  acceptDecoGift(actionId: EntityId): SharedActionOutcome;
+  /** Lehnt ein Geschenk des Partners ab; es bleibt bei ihm. */
+  declineDecoGift(actionId: EntityId): SharedActionOutcome;
+  /** Zieht ein eigenes offenes Geschenk zurück; das Stück ist wieder platzierbar. */
+  withdrawDecoGift(actionId: EntityId): SharedActionOutcome;
   /**
    * Baut einen Bauplan auf ein eigenes freies Feld; die eigene Hälfte wächst sofort, auch offline. Ein
    * Levelaufstieg entsteht erst über den Sync (#191).
@@ -158,6 +168,8 @@ const answerRoleChoiceAction = { actionId: 'wir.answer_role_choice', target: { t
  * der Routenkatalog aus Spezifikation 0 unverändert (Entscheidung dieses Tickets, nicht belegt).
  */
 const answerRoleSwapAction = { actionId: 'wir.answer_role_swap', target: { type: 'momo', view: 'rollenwahl' } } as const;
+/** Ein Geschenk beantwortet die beschenkte Person im Lager-Sheet, oben über dem eigenen Lager (#198). */
+const answerDecoGiftAction = { actionId: 'wir.answer_deco_gift', target: { type: 'momo', view: 'lager' } } as const;
 const openIslandAction = { actionId: 'wir.open_island', target: { type: 'momo' } } as const;
 const openProjectAction = { actionId: 'wir.open_project', target: { type: 'momo', view: 'projekt' } } as const;
 
@@ -172,6 +184,7 @@ export function createGameService({ database, writer, clock, newId, haptics, ref
   const timeZone = () => TimeZone.parse(clock.read().timeZone);
   const commands = roleChoiceCommands({ writer, newId, timeZone });
   const swaps = roleSwapCommands({ writer, newId, timeZone });
+  const gifts = decoGiftCommands({ writer, newId, timeZone });
   const challenges = challengeCommands({ writer, newId });
 
   /** Eigener Anteil je Vorlage aus den sieben lokalen Tagen ab heute. */
@@ -270,6 +283,10 @@ export function createGameService({ database, writer, clock, newId, haptics, ref
     acceptRoleSwap: (actionId) => database.transaction((tx) => swaps.accept(tx, actionId)),
     declineRoleSwap: (actionId) => database.transaction((tx) => swaps.decline(tx, actionId)),
     withdrawRoleSwap: (actionId) => database.transaction((tx) => swaps.withdraw(tx, actionId)),
+    giftDeco: (islandObjectId) => database.transaction((tx) => gifts.gift(tx, islandObjectId)),
+    acceptDecoGift: (actionId) => database.transaction((tx) => gifts.accept(tx, actionId)),
+    declineDecoGift: (actionId) => database.transaction((tx) => gifts.decline(tx, actionId)),
+    withdrawDecoGift: (actionId) => database.transaction((tx) => gifts.withdraw(tx, actionId)),
     build: (request) => database.transaction((tx) => buildObject(tx, { writer, newId, clock }, request)),
     upgrade: (islandObjectId) => database.transaction((tx) => upgradeObject(tx, { writer, newId, clock }, { islandObjectId })),
     place: (islandObjectId, target) => database.transaction((tx) => placeObject(tx, { writer, newId, clock }, { islandObjectId, target })),
@@ -332,7 +349,7 @@ export function momoCharacterOf(stage: IslandStage): TodayState<'momo.character'
 /**
  * Beiträge an „Wir“: `pending_shared_action` nur für die Person, die antworten muss, also für den
  * bestätigten Vorschlag des Partners in der aktiven Kopplung, solange sie ihn nicht schon angenommen hat: vor dem
- * Schlüpfen die Rollenwahl, danach der Rollentausch (#196).
+ * Schlüpfen die Rollenwahl, danach der Rollentausch (#196) und jedes Deko-Geschenk des Partners (#198).
  * Aktionen einer archivierten Kopplung sind beendet, auch wenn sie lokal noch offen sind (#107);
  * `readIslandStage` liest nur die aktive. Nach dem Schlüpfen die gemeinsamen Ereignisse der Insel für
  * „Neu bei euch“ als `shared_event`, etwa „Momo ist geschlüpft“ (#184), „Levelaufstieg“ (#200) und „Projekt fertig“
@@ -342,7 +359,7 @@ export function wirContributionsOf(stage: IslandStage): ContributionState<WirCon
   if (stage.type === 'ohne_person') return { type: 'loading' };
   if (stage.type === 'geschluepft') {
     if (stage.island === null) return { type: 'loading' };
-    const { islandId, sharedEvents, project, roleSwap, partnerDisplayName } = stage.island;
+    const { islandId, sharedEvents, project, roleSwap, gifts, partnerDisplayName } = stage.island;
     return {
       type: 'ready',
       data: [
@@ -359,6 +376,21 @@ export function wirContributionsOf(stage: IslandStage): ContributionState<WirCon
               } satisfies WirContribution,
             ]
           : []),
+        ...gifts.flatMap((gift): WirContribution[] =>
+          gift.createdAt !== null && answerableGift(gift)
+            ? [
+                {
+                  type: 'pending_shared_action',
+                  id: gift.actionId,
+                  dataAsOf: gift.createdAt,
+                  action: answerDecoGiftAction,
+                  actionId: gift.actionId,
+                  kind: 'deko_schenken',
+                  requesterDisplayName: partnerDisplayName,
+                },
+              ]
+            : [],
+        ),
         {
           type: 'community_project',
           id: project.projectId,

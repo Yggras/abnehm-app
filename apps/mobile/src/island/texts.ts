@@ -142,6 +142,19 @@ export const objectTexts = {
   /** Titel des Platzier-Modus und zugänglicher Name von „Platzieren“ in einer Lager-Zeile. */
   placing: (name: string) => `${name} platzieren`,
   noFieldForItem: 'Kein passendes Feld frei',
+  /** Deko schenken (#198); Designwerte dieses Tickets (nicht belegt), Annehmen und Ablehnen wie beim Rollentausch. */
+  gift: 'Verschenken',
+  giftLabel: (name: string, partner: string) => `${name} an ${partner} verschenken`,
+  reservedFor: (partner: string) => `Vorgemerkt für ${partner} · ${partner} entscheidet in „Wir“`,
+  withdrawGift: 'Zurückziehen',
+  withdrawGiftLabel: (name: string) => `Geschenk ${name} zurückziehen`,
+  incomingTitle: 'Geschenke für dich',
+  acceptGift: 'Annehmen',
+  acceptGiftLabel: (name: string) => `${name} annehmen`,
+  declineGift: 'Ablehnen',
+  declineGiftLabel: (name: string) => `${name} ablehnen`,
+  giftAccepted: 'Angenommen · kommt in dein Lager, sobald deine Antwort gesichert ist',
+  ownTitle: 'Dein Lager',
   kind: {
     gebaut: (level: number) => `Gebaut · Stufe ${level}`,
     geschenk: (from: string) => `Geschenk von ${from}`,

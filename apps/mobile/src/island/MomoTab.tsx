@@ -52,6 +52,7 @@ export function MomoTab({ target }: RouteScreenProps<'momo'>) {
       claimEventReward={game.claimEventReward}
       dress={game.dress}
       roleSwap={{ propose: game.proposeRoleSwap, accept: game.acceptRoleSwap, decline: game.declineRoleSwap, withdraw: game.withdrawRoleSwap }}
+      decoGift={{ gift: game.giftDeco, accept: game.acceptDecoGift, decline: game.declineDecoGift, withdraw: game.withdrawDecoGift }}
       onOpen={(view) => openTarget({ type: 'momo', view })}
       challengeEntry={challengeEntryOf(challenge)}
       requestedView={target.view}

@@ -59,6 +59,7 @@ export function hatchedStage(): Extract<IslandStage, { type: 'geschluepft' }> {
       },
       landmarks: [],
       roleSwap: null,
+      gifts: [],
     },
   };
 }

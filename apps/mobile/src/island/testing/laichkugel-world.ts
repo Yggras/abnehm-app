@@ -111,6 +111,8 @@ export type LaichkugelWorld = Readonly<{
   fieldId(fieldKey: string): EntityId;
   /** Ein vom Server bestätigtes Inselobjekt, etwa eines des Partners, auf einem Feld oder im Lager (`null`) (#194). */
   objectOnServer(object: Readonly<{ owner: 'philipp' | 'anna'; fieldKey: string | null; catalogKey: string; level?: number; origin?: IslandObjectOrigin }>): EntityId;
+  /** Ein vom Server bestätigtes offenes Deko-Geschenk für ein Stück im Lager der schenkenden Person (#198); liefert die Aktions-ID. */
+  decoGiftOnServer(gift: Readonly<{ by: 'philipp' | 'anna'; islandObjectId: EntityId; decoKey: string }>): EntityId;
   /**
    * Ein Besucher mit Wunsch, wie der Pull ihn ablegt (#202): das Ereignis und, für Philipp, sein Ereignisstand;
    * den Stand der Partnerin bekommt Philipps Gerät nie. Liefert die ID des Ereignisstands.
@@ -233,6 +235,16 @@ export async function createLaichkugelWorld(
         sqliteOf(tx)
           .insert(sharedAction)
           .values({ id, couplingId, kind: 'rollentausch', requesterPersonId: by === 'philipp' ? philipp : anna, payload: {}, status: 'offen', ...synced })
+          .run(),
+      );
+      return id;
+    },
+    decoGiftOnServer({ by, islandObjectId, decoKey }) {
+      const id = newId();
+      database.transaction((tx) =>
+        sqliteOf(tx)
+          .insert(sharedAction)
+          .values({ id, couplingId, kind: 'deko_schenken', requesterPersonId: by === 'philipp' ? philipp : anna, payload: { islandObjectId, decoKey }, status: 'offen', ...synced })
           .run(),
       );
       return id;
