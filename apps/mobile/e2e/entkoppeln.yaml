@@ -35,13 +35,22 @@ name: Kopplung beenden
     element:
       text: "Kopplung beenden"
     direction: DOWN
+# Nach dem Seed meldet die App die Energie des Vortags am unteren Rand; auf Android verdeckte die Meldung den Button
+# und fing den Tipp ab (Emulator, 13.12.2026). Erst wenn sie weg ist, folgen Bild und Tipp; die Tipps auf den Button
+# wiederholen sich, falls eine spätere Meldung einen abfängt.
+- extendedWaitUntil:
+    notVisible: ".*Energie.*"
+    timeout: 20000
 - takeScreenshot: entkoppeln-1-seite
 
 # Bestätigungsdialog --------------------------------------------------------------------------------
-- tapOn: "Kopplung beenden"
-- extendedWaitUntil:
-    visible: "Kopplung mit Anna beenden\\?"
-    timeout: 10000
+- retry:
+    maxRetries: 2
+    commands:
+      - tapOn: "Kopplung beenden"
+      - extendedWaitUntil:
+          visible: "Kopplung mit Anna beenden\\?"
+          timeout: 5000
 - assertVisible: "Anna sieht sofort nichts mehr von dir."
 - assertVisible: "Momo und eure Insel werden archiviert."
 - assertVisible: "Koppelst du dich wieder mit Anna, kommen sie zurück."
@@ -74,10 +83,13 @@ name: Kopplung beenden
     element:
       text: "Kopplung beenden"
     direction: DOWN
-- tapOn: "Kopplung beenden"
-- extendedWaitUntil:
-    visible: "Kopplung mit Anna beenden\\?"
-    timeout: 10000
+- retry:
+    maxRetries: 2
+    commands:
+      - tapOn: "Kopplung beenden"
+      - extendedWaitUntil:
+          visible: "Kopplung mit Anna beenden\\?"
+          timeout: 5000
 # Im Dialog steht „Kopplung beenden“ unter „Gekoppelt bleiben“; der Button der Seite liegt hinter dem Dialog.
 - tapOn:
     text: "Kopplung beenden"
@@ -117,10 +129,13 @@ name: Kopplung beenden
     element:
       text: "Kopplung beenden"
     direction: DOWN
-- tapOn: "Kopplung beenden"
-- extendedWaitUntil:
-    visible: "Kopplung mit Anna beenden\\?"
-    timeout: 10000
+- retry:
+    maxRetries: 2
+    commands:
+      - tapOn: "Kopplung beenden"
+      - extendedWaitUntil:
+          visible: "Kopplung mit Anna beenden\\?"
+          timeout: 5000
 - tapOn:
     text: "Kopplung beenden"
     below: "Gekoppelt bleiben"
