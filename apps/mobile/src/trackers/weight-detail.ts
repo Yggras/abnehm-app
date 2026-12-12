@@ -62,7 +62,11 @@ export type WeightDetail = Readonly<{
   entries: readonly WeightHistoryEntry[];
   /** Alle Tagesgewichte bis heute mit dem Trend danach, aufsteigend; Grundlage des Diagramms (#177). */
   days: readonly WeightDay[];
-  /** Zielgewicht des gültigen Plans, auch im Haltemodus; ohne gültigen Plan `null`. */
+  /**
+   * Zielgewicht des gültigen Plans für die Ziellinie des Diagramms; im Haltemodus und ohne gültigen Plan `null`.
+   * Im Haltemodus entfällt es wie die Prognose im Kopfbereich (Designwert, nicht belegt: Spezifikation 3 regelt
+   * die Ziellinie im Haltemodus nicht; beim Haltemodus aus dem Sicherheits-Check soll kein Ziel erscheinen).
+   */
   goalWeightG: number | null;
 }>;
 
@@ -112,7 +116,7 @@ function weightDetailOf(rows: readonly WeightRow[], today: LocalDate, plan: Effe
     forecast: forecastDate === null || goal === null ? null : { localDate: LocalDate.parse(forecastDate), goalWeightG: goal.goalWeightG },
     entries: historyOf(rows),
     days: points.map((point) => ({ localDate: LocalDate.parse(point.localDate), dayWeightG: point.dayWeightG, trendG: point.trendG })),
-    goalWeightG: goal?.goalWeightG ?? null,
+    goalWeightG: goal === null || goal.maintenanceReason !== null ? null : goal.goalWeightG,
   };
 }
 

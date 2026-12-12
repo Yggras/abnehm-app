@@ -277,6 +277,13 @@ describe('Gewichtsdiagramm (#177)', () => {
     expect(screen.getByRole('image', { name: 'Gewichtsverlauf der letzten 3 Monate, 3 Tagesgewichte. Trend 79,2 kg, minus 0,8 kg in 2 Wochen.' })).toBeOnTheScreen();
   });
 
+  test.each(['gewaehlt', 'sicherheits_check'] as const)('im Haltemodus (%s) ohne Zielgewicht, wie im Kopfbereich', async (maintenanceReason) => {
+    await open({ weighings: falling, planReader: fakePlanReader({ goals: [{ ...goal, maintenanceReason, pace: null }], weeklyPlans: [weeklyPlan] }) });
+
+    expect(lines().map((line) => line.props.color)).toEqual([color.chartTrend]);
+    expect(screen.getByRole('image', { name: 'Gewichtsverlauf der letzten 3 Monate, 3 Tagesgewichte. Trend 79,2 kg, minus 0,8 kg in 2 Wochen.' })).toBeOnTheScreen();
+  });
+
   test('ohne Tagesgewicht im Zeitraum ein Hinweis statt des Diagramms', async () => {
     await open({ weighings: [[80_000, '2026-08-01T05:30:00.000Z'], [79_800, '2026-08-02T05:30:00.000Z'], [79_600, '2026-08-03T05:30:00.000Z']] });
 
