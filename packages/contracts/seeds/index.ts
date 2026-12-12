@@ -81,8 +81,13 @@ export const seedManifests: Readonly<Record<SeedScenarioKey, SeedManifest>> = {
   'ereignisse-voll': ereignisseVollManifest,
   'levelaufstieg-ausstehend': levelaufstiegAusstehendManifest,
   formwechsel: formwechselManifest,
-  'gebiet-43': gebiet43Manifest,
-  'endlos-49': endlos49Manifest,
+  // Erst beim Zugriff berechnet (#205): Beide Szenarien tragen den langen Energieverlauf.
+  get 'gebiet-43'() {
+    return gebiet43Manifest();
+  },
+  get 'endlos-49'() {
+    return endlos49Manifest();
+  },
   'challenge-vorgeschlagen': challengeVorgeschlagenManifest,
   'challenge-verfallen': challengeVerfallenManifest,
   'challenge-passt-nicht': challengePasstNichtManifest,

@@ -57,7 +57,7 @@ const vorgeschichte: SeedPart = energieverlaufPart(
 
 /** Seite a gehört Philipp (Bauen), Seite b Anna (Natur), wie beim Schlüpfen in `gekoppelt`. */
 const sides = { a: philipp, b: anna } as const;
-const roleOf = { [philipp]: 'bauen', [anna]: 'natur' } as const;
+const roleOf = (personId: string): 'bauen' | 'natur' => (personId === philipp ? 'bauen' : 'natur');
 
 /** Was ein Bauplan samt 0, 1 oder 2 Aufwertungen kostet. */
 function costs(blueprint: Blueprint): readonly [number, number, number] {
@@ -109,7 +109,7 @@ export function spaeteBauten(level: number): SeedBuild[] {
     if (remaining.length === 0) break;
     const { personId, left } = remaining.sort((x, y) => total(x.personId) - total(y.personId))[0]!;
     const current = progressOf(builds).level;
-    const options = unlockedBlueprints(roleOf[personId], current).flatMap((blueprint) =>
+    const options = unlockedBlueprints(roleOf(personId), current).flatMap((blueprint) =>
       costs(blueprint).map((cost, upgrades) => ({ blueprint, cost, upgrades })).filter(({ cost }) => cost <= left),
     );
     const best = options.sort((x, y) => y.cost - x.cost || x.upgrades - y.upgrades)[0]!;
@@ -167,36 +167,34 @@ function stateAt(level: number, shown: Readonly<{ celebrated: number; transforme
   return shownLevels(withIntents, shown, last.at);
 }
 
-const gebiet43State = stateAt(43, { celebrated: 43, transformed: 42 });
+/** Einmal berechnet, beim ersten Zugriff: Jedes Szenario hat rund 15.000 Zeilen (Aufbau und Prüfung dauern Sekunden). */
+function once<T>(make: () => T): () => T {
+  let value: T | undefined;
+  return () => (value ??= make());
+}
 
-export const gebiet43Manifest = SeedManifest.parse({
-  formatVersion: 1,
-  scenario: 'gebiet-43',
-  revision: 1,
-  clock: seedClock,
-  localDates: seedDays,
-  catalogVersion: null,
-  accounts: [seedAccounts.philipp, seedAccounts.anna],
-  installations: [seedInstallations.philippIphone, seedInstallations.annaAndroid],
-  initial: gebiet43State,
-  steps: [{ type: 'sync', installation: iphone }],
-  target: gebiet43State,
-  extensions: gekoppeltExtensions,
-});
+/** Manifest eines Szenarios: Ein Sync ändert nichts. */
+const manifestAt = (scenario: 'gebiet-43' | 'endlos-49', level: number, shown: Readonly<{ celebrated: number; transformed: number }>) =>
+  once(() => {
+    const state = stateAt(level, shown);
+    return SeedManifest.parse({
+      formatVersion: 1,
+      scenario,
+      revision: 1,
+      clock: seedClock,
+      localDates: seedDays,
+      catalogVersion: null,
+      accounts: [seedAccounts.philipp, seedAccounts.anna],
+      installations: [seedInstallations.philippIphone, seedInstallations.annaAndroid],
+      initial: state,
+      steps: [{ type: 'sync', installation: iphone }],
+      target: state,
+      extensions: gekoppeltExtensions,
+    });
+  });
 
-const endlos49State = stateAt(49, { celebrated: 49, transformed: 49 });
+/** `gebiet-43`, lazy: `seedManifests` liest es erst beim Zugriff, damit nicht jeder Import die Kosten trägt. */
+export const gebiet43Manifest = manifestAt('gebiet-43', 43, { celebrated: 43, transformed: 42 });
 
-export const endlos49Manifest = SeedManifest.parse({
-  formatVersion: 1,
-  scenario: 'endlos-49',
-  revision: 1,
-  clock: seedClock,
-  localDates: seedDays,
-  catalogVersion: null,
-  accounts: [seedAccounts.philipp, seedAccounts.anna],
-  installations: [seedInstallations.philippIphone, seedInstallations.annaAndroid],
-  initial: endlos49State,
-  steps: [{ type: 'sync', installation: iphone }],
-  target: endlos49State,
-  extensions: gekoppeltExtensions,
-});
+/** `endlos-49`, lazy wie `gebiet43Manifest`. */
+export const endlos49Manifest = manifestAt('endlos-49', 49, { celebrated: 49, transformed: 49 });
