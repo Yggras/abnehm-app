@@ -148,7 +148,7 @@ export function createBackend({
   sync.registerPrePullStep('island_events', generateIslandEvents);
   // Momo ankleiden (#206): Accessoire aus dem gemeinsamen Schrank an- und ablegen, Last-Write-Wins.
   sync.registerCommand(dressMomoCommand);
-  // Entkopplungs-Kern: Spezifikation 4 meldet ihre Beobachter an, Spezifikation 5 ruft ihn aus `requestUncoupling` auf.
+  // Entkopplungs-Kern: Spezifikation 4 meldet ihre Beobachter an, `requestUncoupling` (#130, unten) ruft ihn auf.
   const uncoupling = createUncoupling();
   // Gemeinsame Challenges (#210, #211): Vorschlag, Annahme mit den Anteilen aus dem Wochenplan, Beenden, der Verfall
   // nach 48 Stunden und der Ablauf vor jedem Pull; beim Entkoppeln enden offene Vorschläge und die laufende Challenge

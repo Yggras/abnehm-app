@@ -20,6 +20,15 @@ import { createLocalDatabases } from '../../../mobile/src/local-db/local-databas
 import { createBetterSqliteFiles } from '../../../mobile/src/local-db/testing/better-sqlite.ts';
 import { confirmPhotoDraftCommand, foodFavoriteEntity, mealFavoriteEntity, intakeReaderOf, saveMealFavoriteCommand, mealPhotoEntity, nutritionEntryEntity, ownFoodEntity } from '../../../mobile/src/nutrition/index.ts';
 import { readPartnerCache } from '../../../mobile/src/partner-cache/index.ts';
+import {
+  readPendingUncoupling,
+  requestUncoupling,
+  requestUncouplingCommand,
+  withdrawUncoupling,
+  type PendingUncoupling,
+  type UncouplingOutcome,
+  type WithdrawUncouplingOutcome,
+} from '../../../mobile/src/partner/uncoupling.ts';
 import { budgetSuggestionEntity, createPlan, dailyGoalEntity, goalVersionEntity, planCommands, weeklyPlanVersionEntity } from '../../../mobile/src/plan/index.ts';
 import {
   createHttpSyncTransport,
@@ -75,6 +84,12 @@ export type SeedPhone = Readonly<{
   checkBudgetSuggestion(step: Extract<SeedStep, { type: 'budgetvorschlag_pruefen' }>): Promise<void>;
   partner(): ReturnType<typeof readPartnerCache>;
   setSharing(area: AreaKey, level: PartnerSharingLevel): void;
+  /** „Kopplung beenden“ über das App-Modul (#130): Aktion `offen` und Outbox-Operation, gesendet erst mit `sync`. */
+  uncouple(): UncouplingOutcome;
+  /** „Zurückziehen“ der vorgemerkten Entkopplung, solange sie nicht gesendet wird. */
+  withdrawUncoupling(): WithdrawUncouplingOutcome;
+  /** Die vorgemerkte eigene Entkopplung, sonst `null`. */
+  pendingUncoupling(): PendingUncoupling | null;
   /** Alle gesendeten Operationen, in Reihenfolge; ein Retry sendet dieselbe noch einmal. */
   pushedOperations(): readonly OutboxOperation[];
   /** Alle Push-Ergebnisse, die das Gerät erhalten hat, in Reihenfolge. */
@@ -134,7 +149,7 @@ export async function seedPhone(backend: TestBackend, manifest: SeedManifest, ke
     clock,
     installationId: InstallationId.parse(installation.installationId),
     onCanonicalChanges: persistence.onCanonicalChanges,
-    commands: createLocalCommandRegistry({ database, writer, commands: [...foundationLocalCommands, ...dailyGoalCommands, ...planCommands, ...islandObjectCommands, ...islandEventCommands, ...momoWardrobeCommands, confirmPhotoDraftCommand({ persistence }), saveMealFavoriteCommand] }),
+    commands: createLocalCommandRegistry({ database, writer, commands: [...foundationLocalCommands, ...dailyGoalCommands, ...planCommands, ...islandObjectCommands, ...islandEventCommands, ...momoWardrobeCommands, confirmPhotoDraftCommand({ persistence }), saveMealFavoriteCommand, requestUncouplingCommand] }),
   });
   return {
     device,
@@ -185,6 +200,9 @@ export async function seedPhone(backend: TestBackend, manifest: SeedManifest, ke
     },
     partner: () => database.read((tx) => readPartnerCache(tx)),
     setSharing: (area, level) => database.transaction((tx) => setPartnerSharing(tx, writer, { area, level }, Instant.parse(clock.read().instant))),
+    uncouple: () => database.transaction((tx) => requestUncoupling(tx, { writer, newId: () => EntityId.parse(randomUUID()), clock })),
+    withdrawUncoupling: () => database.transaction((tx) => withdrawUncoupling(tx)),
+    pendingUncoupling: () => database.read((tx) => readPendingUncoupling(tx)),
     pushedOperations: () => [...pushedOperations],
     pushResults: () => [...pushResults],
   };

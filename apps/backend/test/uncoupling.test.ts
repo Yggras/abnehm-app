@@ -15,7 +15,7 @@ import { pullAll, push } from './support/sync.ts';
 // Nachweis für #107: der serverseitige Entkopplungs-Kern (Spezifikation 0, Abschnitte 9 und 10). Er nimmt
 // eine gültige Entkopplung sofort an, archiviert Kopplung und Insel, beendet offene gemeinsame Aktionen,
 // lässt registrierte Beobachter in derselben Transaktion enden und erzeugt die Revocation-Notices. Den
-// Befehl `requestUncoupling` samt Intent und Sicherheitslog liefert Spezifikation 5 (#130).
+// Befehl `requestUncoupling` samt Intent und Sicherheitslog prüft `uncoupling-request-app.test.ts` (#130).
 
 const at = new Date('2026-10-14T13:00:00.000Z');
 

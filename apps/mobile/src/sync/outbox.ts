@@ -144,6 +144,38 @@ export function hasPending(tx: ReadContext, entityType: string, entityId: string
   );
 }
 
+/**
+ * Fehlercode einer Operation, die gerade gesendet wird: Die Engine setzt ihn vor dem Netzaufruf (`recordAttempt`) und
+ * ersetzt ihn bei einem Fehlschlag; nach der Bestätigung ist die Operation weg. Endet die App mitten im Senden, bleibt er
+ * stehen, bis der nächste Versuch endet. So lange gilt die Operation als unterwegs.
+ */
+export const sendingCode = 'sending';
+
+/** Zustand eines vorgemerkten Fachbefehls: wartend, gerade unterwegs oder `null`, wenn er nicht (mehr) in der Outbox liegt. */
+export type PendingCommandState = 'vorgemerkt' | 'wird_gesendet' | null;
+
+export function pendingCommandState(tx: ReadContext, type: CommandType, businessKey: string): PendingCommandState {
+  const row = sqliteOf(tx)
+    .select({ lastErrorCode: outbox.lastErrorCode })
+    .from(outbox)
+    .where(and(eq(outbox.type, type), eq(outbox.businessKey, businessKey)))
+    .get();
+  if (row === undefined) return null;
+  return row.lastErrorCode === sendingCode ? 'wird_gesendet' : 'vorgemerkt';
+}
+
+/**
+ * Zieht einen vorgemerkten Fachbefehl zurück, solange er nicht gesendet wird, in der Transaktion des Aufrufers; der
+ * Bereich entfernt dort zugleich seine lokale Fachzeile. Ist er gerade unterwegs, bleibt er: Dann gilt das Ergebnis
+ * des Servers. Nach einem gescheiterten Versuch lässt er sich zurückziehen; hat der Server ihn trotz verlorener Antwort
+ * schon verarbeitet, kommt dessen Ergebnis mit dem nächsten Pull.
+ */
+export function withdrawCommand(tx: TransactionContext, type: CommandType, businessKey: string): PendingCommandState {
+  const state = pendingCommandState(tx, type, businessKey);
+  if (state === 'vorgemerkt') sqliteOf(tx).delete(outbox).where(and(eq(outbox.type, type), eq(outbox.businessKey, businessKey))).run();
+  return state;
+}
+
 export function removeOperation(tx: TransactionContext, operationId: string): void {
   sqliteOf(tx).delete(outbox).where(eq(outbox.operationId, operationId)).run();
 }
