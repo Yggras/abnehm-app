@@ -10,7 +10,7 @@ import { couplingMember } from '../db/schema/index.ts';
 import type { SecurityLog } from '../security-log/security-log.ts';
 import { CommandRejection, type ServerCommand } from '../sync/commands.ts';
 import { insertNotificationIntent } from '../sync/notification-intents.ts';
-import type { Uncoupling, UncouplingResult } from './uncoupling.ts';
+import type { Uncoupling as UncouplingCore, UncouplingResult } from './uncoupling.ts';
 
 // Entkoppeln beantragen (Spezifikation 5, Abschnitte 5, 10 und 11; #130). Ein Mitglied entkoppelt einseitig, ohne
 // Zustimmung des Partners. Der Befehl ruft in seiner Transaktion den Entkopplungs-Kern aus #107 auf. Der archiviert
@@ -21,33 +21,30 @@ import type { Uncoupling, UncouplingResult } from './uncoupling.ts';
 // Person auch danach lesen.
 
 /** Wer entkoppelt: Konto für das Sicherheitslog, Person für die Kopplung. */
-export type UncouplingRequester = Readonly<{ accountId: EntityId; personId: EntityId }>;
+export type Uncoupler = Readonly<{ accountId: EntityId; personId: EntityId }>;
 
-export type UncouplingRequests = {
-  /** Der Fachbefehl für die Befehls-Registry des Syncs. */
+/** Eine Entkopplung nach der Autorisierung: wer, welche Kopplung, die ID der Aktion vom Gerät und wann. */
+export type Uncoupling = Readonly<{ uncoupler: Uncoupler; couplingId: EntityId; actionId: EntityId; at: Date }>;
+
+export type UncouplingCommand = {
+  /** Der Fachbefehl `requestUncoupling` für die Befehls-Registry des Syncs. */
   command: ServerCommand<RequestUncoupling>;
   /**
    * Was der Befehl nach der Autorisierung tut, in der Transaktion des Aufrufers: Kern, Intent und Sicherheitslog.
-   * Außer dem Befehl nutzt ihn nur der Schritt `entkoppeln` der Seeds (#117), damit es keinen zweiten Weg gibt.
+   * Außer dem Befehl nutzt es nur der Schritt `entkoppeln` der Seeds (#117), damit es keinen zweiten Weg gibt.
    */
-  request(
-    tx: DbExecutor,
-    request: Readonly<{ requester: UncouplingRequester; couplingId: EntityId; actionId: EntityId; at: Date }>,
-  ): Promise<UncouplingResult>;
+  uncouple(tx: DbExecutor, uncoupling: Uncoupling): Promise<UncouplingResult>;
 };
 
-export function createUncouplingRequests({ uncoupling, securityLog }: Readonly<{ uncoupling: Uncoupling; securityLog: SecurityLog }>): UncouplingRequests {
-  async function request(
-    tx: DbExecutor,
-    { requester, couplingId, actionId, at }: Readonly<{ requester: UncouplingRequester; couplingId: EntityId; actionId: EntityId; at: Date }>,
-  ): Promise<UncouplingResult> {
-    const result = await uncoupling.uncouple(tx, { actionId, couplingId, requesterPersonId: requester.personId, at });
+export function createUncouplingCommand({ uncoupling, securityLog }: Readonly<{ uncoupling: UncouplingCore; securityLog: SecurityLog }>): UncouplingCommand {
+  async function uncouple(tx: DbExecutor, { uncoupler, couplingId, actionId, at }: Uncoupling): Promise<UncouplingResult> {
+    const result = await uncoupling.uncouple(tx, { actionId, couplingId, requesterPersonId: uncoupler.personId, at });
     if (result.status !== 'angenommen') return result;
     // Die Mitglieder samt Anzeigenamen bleiben nach dem Entkoppeln erhalten (#107).
     const [sender] = await tx
       .select({ displayName: couplingMember.displayName })
       .from(couplingMember)
-      .where(and(eq(couplingMember.couplingId, couplingId), eq(couplingMember.personId, requester.personId)));
+      .where(and(eq(couplingMember.couplingId, couplingId), eq(couplingMember.personId, uncoupler.personId)));
     if (sender === undefined) throw new Error('Entkoppelnde Person ist kein Mitglied der Kopplung');
     const recipientPersonId = result.partnerPersonId;
     await insertNotificationIntent(tx, {
@@ -59,7 +56,7 @@ export function createUncouplingRequests({ uncoupling, securityLog }: Readonly<{
       createdAt: Instant.parse(at.toISOString()),
       payload: { actionId, senderDisplayName: sender.displayName },
     });
-    await securityLog.record({ type: 'entkopplung', accountId: requester.accountId, couplingId }, tx);
+    await securityLog.record({ type: 'entkopplung', accountId: uncoupler.accountId, couplingId }, tx);
     return result;
   }
 
@@ -76,8 +73,8 @@ export function createUncouplingRequests({ uncoupling, securityLog }: Readonly<{
       if (businessKey !== requestUncouplingKey(payload.actionId)) throw new CommandRejection('invalid_payload');
       // Dieselbe ID ohne verarbeitete Operation desselben Schlüssels gibt es nur bei manipulierter Nutzlast.
       if (resource.exists) throw new CommandRejection('conflict');
-      const result = await request(tx, {
-        requester: { accountId: actor.accountId, personId: actor.personId },
+      const result = await uncouple(tx, {
+        uncoupler: { accountId: actor.accountId, personId: actor.personId },
         couplingId: EntityId.parse(resource.couplingId),
         actionId: payload.actionId,
         at,
@@ -86,5 +83,5 @@ export function createUncouplingRequests({ uncoupling, securityLog }: Readonly<{
     },
   };
 
-  return { command, request };
+  return { command, uncouple };
 }

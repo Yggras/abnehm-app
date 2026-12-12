@@ -8,7 +8,7 @@ import type { ReadContext, TransactionContext } from '../local-db';
 import { sharedAction } from '../local-db/schema';
 import { sqliteOf } from '../local-db/sqlite';
 import { pendingCommandState, withdrawCommand, type LocalCommand, type SyncWriter } from '../sync';
-import { activePartner } from './encouragement';
+import { activePartner } from './coupling-state';
 
 // Entkoppeln in der App (Spezifikation 5, Abschnitt 5; #130). „Kopplung beenden“ legt lokal die gemeinsame Aktion
 // vom Typ `entkoppeln` mit Status `offen` und die Outbox-Operation `requestUncoupling` in einer Transaktion an. Der

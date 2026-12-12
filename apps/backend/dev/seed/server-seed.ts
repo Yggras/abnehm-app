@@ -115,14 +115,14 @@ function withInviteCodeHmacs(manifest: SeedManifest, codes: Pick<InviteCodes, 'h
  */
 export async function seedScenario(
   database: Database,
-  { uncouplingRequests, photoStorage, inviteCodes }: Pick<Backend, 'uncouplingRequests' | 'photoStorage' | 'inviteCodes'>,
+  { uncouplingCommand, photoStorage, inviteCodes }: Pick<Backend, 'uncouplingCommand' | 'photoStorage' | 'inviteCodes'>,
   manifest: SeedManifest,
 ): Promise<void> {
   await seedServer(database, manifest, inviteCodes);
   await seedPhotoFiles(photoStorage, manifest);
   for (const step of manifest.steps) {
     if (step.type !== 'entkoppeln') continue;
-    const result = await uncoupleBySeedStep(database, uncouplingRequests, step, manifest.accounts);
+    const result = await uncoupleBySeedStep(database, uncouplingCommand, step, manifest.accounts);
     // Das Manifest erwartet eine angenommene Entkopplung; alles andere ist ein Fehler des Szenarios.
     if (result.status !== 'angenommen') throw new Error(`Seed: Entkopplung ${result.status}`);
   }
@@ -131,14 +131,14 @@ export async function seedScenario(
 /** Der Schritt `entkoppeln` in eigener Transaktion; den nutzen auch die Seed-Tests (`seed-world.ts`). */
 export function uncoupleBySeedStep(
   database: Database,
-  uncouplingRequests: Backend['uncouplingRequests'],
+  uncouplingCommand: Backend['uncouplingCommand'],
   step: Extract<SeedStep, { type: 'entkoppeln' }>,
   accounts: SeedManifest['accounts'],
 ) {
   const request = uncouplingRequestOf(step, accounts);
   return database.db.transaction((tx) =>
-    uncouplingRequests.request(tx, {
-      requester: { accountId: EntityId.parse(request.requesterAccountId), personId: EntityId.parse(request.requesterPersonId) },
+    uncouplingCommand.uncouple(tx, {
+      uncoupler: { accountId: EntityId.parse(request.requesterAccountId), personId: EntityId.parse(request.requesterPersonId) },
       actionId: EntityId.parse(request.actionId),
       couplingId: EntityId.parse(request.couplingId),
       at: new Date(request.at),

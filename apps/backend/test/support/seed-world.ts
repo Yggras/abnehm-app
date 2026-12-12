@@ -237,7 +237,7 @@ export async function runSteps({ backend, manifest, phones }: SeedWorld): Promis
         await phones[step.installation]!.checkBudgetSuggestion(step);
         break;
       case 'entkoppeln':
-        expect((await uncoupleBySeedStep(backend.database, backend.uncouplingRequests, step, manifest.accounts)).status).toBe('angenommen');
+        expect((await uncoupleBySeedStep(backend.database, backend.uncouplingCommand, step, manifest.accounts)).status).toBe('angenommen');
         break;
     }
   }

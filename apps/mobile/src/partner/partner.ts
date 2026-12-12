@@ -31,7 +31,7 @@ import { changeSharing, readSharing, type Sharing, type SharingChange, type Shar
 import { requestUncoupling, withdrawUncoupling, type UncouplingOutcome, type WithdrawUncouplingOutcome } from './uncoupling';
 import { wirSharedOf, type WirShared } from './wir-shared';
 
-// Partnerbereich der App (Spezifikation 5, Abschnitte 2 bis 4; #121, #123, #126) über der Datenbank eines Kontos.
+// Partnerbereich der App (Spezifikation 5, Abschnitte 2 bis 6; #121, #123, #126, #129, #130) über der Datenbank eines Kontos.
 // Er liest den Partner ausschließlich aus dem widerrufbaren Partnercache (#106): Jede Pull-Seite mit
 // Löschmarkierung oder Revocation-Notice löst einen Commit aus, nach dem „Wir“ und „Heute“ neu lesen.
 

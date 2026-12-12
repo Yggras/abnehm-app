@@ -10,7 +10,7 @@ import { createInvitationLimiter } from './coupling/invitation-limiter.ts';
 import { invitationRoutes } from './coupling/invitations.ts';
 import { createInviteCodes, type InvitationSettings } from './coupling/invite-codes.ts';
 import { createSharedActions } from './coupling/shared-actions.ts';
-import { createUncouplingRequests } from './coupling/request-uncoupling.ts';
+import { createUncouplingCommand } from './coupling/request-uncoupling.ts';
 import { createUncoupling } from './coupling/uncoupling.ts';
 import { completeDailyGoalCommand, dailyGoalCompletionEntity, grantDailyBonusCommand } from './daily-goals/completions.ts';
 import { energyBookingEntity } from './energy/bookings.ts';
@@ -208,8 +208,8 @@ export function createBackend({
   sync.registerCommand(sendEncouragementCommand);
   sync.registerCommand(thankEncouragementsCommand);
   // Entkoppeln (#130): ruft den Kern auf und ergänzt Intent und Sicherheitslog.
-  const uncouplingRequests = createUncouplingRequests({ uncoupling, securityLog });
-  sync.registerCommand(uncouplingRequests.command);
+  const uncouplingCommand = createUncouplingCommand({ uncoupling, securityLog });
+  sync.registerCommand(uncouplingCommand.command);
   // Einladungscodes unter dem Einladungs-Secret; der Seeder des Development-Backends bildet damit die HMACs geseedeter Codes (#120).
   const inviteCodes = createInviteCodes(invitationSettings.codeSecret);
   const invitations = invitationRoutes({
@@ -248,7 +248,7 @@ export function createBackend({
     partnerProjections,
     sharedActions,
     uncoupling,
-    uncouplingRequests,
+    uncouplingCommand,
     inviteCodes,
     jobs,
     pushDelivery,

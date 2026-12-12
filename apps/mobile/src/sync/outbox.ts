@@ -168,7 +168,8 @@ export function pendingCommandState(tx: ReadContext, type: CommandType, business
  * Zieht einen vorgemerkten Fachbefehl zurück, solange er nicht gesendet wird, in der Transaktion des Aufrufers; der
  * Bereich entfernt dort zugleich seine lokale Fachzeile. Ist er gerade unterwegs, bleibt er: Dann gilt das Ergebnis
  * des Servers. Nach einem gescheiterten Versuch lässt er sich zurückziehen; hat der Server ihn trotz verlorener Antwort
- * schon verarbeitet, kommt dessen Ergebnis mit dem nächsten Pull.
+ * schon verarbeitet, kommt dessen Ergebnis mit dem nächsten Pull (Nutzerentscheidung,
+ * https://github.com/Yggras/abnehm-app/issues/130#issuecomment-7660376594).
  */
 export function withdrawCommand(tx: TransactionContext, type: CommandType, businessKey: string): PendingCommandState {
   const state = pendingCommandState(tx, type, businessKey);
