@@ -147,7 +147,7 @@ test('unter drei Tagesgewichten: Tagesgewicht und der Satz zum Trend, ohne Trend
   expect(screen.getByText('Ab drei Tagesgewichten zeigen wir deinen Trend.')).toBeOnTheScreen();
   expect(screen.getByLabelText('Tagesgewicht 79,6 kg, heute')).toBeOnTheScreen();
   expect(screen.queryByText('Trendgewicht')).not.toBeOnTheScreen();
-  expect(screen.queryByText(/Seit Start|in 2 Wochen|Zielgewicht/)).not.toBeOnTheScreen();
+  expect(screen.queryByText(/Seit Start|in 2 Wochen|Zielgewicht .* etwa am/)).not.toBeOnTheScreen();
 });
 
 test('ohne Messung: Leerzustand mit genau einer Aktion „Gewicht eintragen“', async () => {
@@ -207,6 +207,26 @@ describe('Gewichtsdiagramm (#177)', () => {
     expect(within(goalLine).getByTestId('skia-dash-path-effect')).toBeOnTheScreen();
     expect(new Set(plotted(goalLine).map(([, kg]) => kg))).toEqual(new Set([75]));
     expect(plotted(goalLine).map(([x]) => x)).toEqual(expect.arrayContaining([0, 91]));
+  });
+
+  test('der Trend liegt über den Punkten, und eine Legende benennt die drei Zeichen samt Zielgewicht', async () => {
+    await open({ weighings: sinceJuly });
+
+    const drawn = within(screen.getByTestId('victory-chart')).getAllByTestId(/^victory-(line|scatter)$/);
+    expect(drawn.map((element) => (element.props.testID === 'victory-scatter' ? 'punkte' : element.props.color))).toEqual([color.chartGoal, 'punkte', color.chartTrend]);
+    const legend = within(screen.getByTestId('weight-chart-legend'));
+    expect(legend.getByText('Tagesgewicht')).toBeOnTheScreen();
+    expect(legend.getByText('Trend')).toBeOnTheScreen();
+    expect(legend.getByText('Zielgewicht 75,0 kg')).toBeOnTheScreen();
+  });
+
+  test('ohne Trendlinie und ohne Zielgewicht nennt die Legende nur die Punkte', async () => {
+    await open({ weighings: [[80_000, '2026-10-13T05:30:00.000Z'], [79_600, '2026-10-14T05:30:00.000Z']], planReader: fakePlanReader({ goals: [], weeklyPlans: [] }) });
+
+    const legend = within(screen.getByTestId('weight-chart-legend'));
+    expect(legend.getByText('Tagesgewicht')).toBeOnTheScreen();
+    expect(legend.queryByText('Trend')).not.toBeOnTheScreen();
+    expect(legend.queryByText(/Zielgewicht/)).not.toBeOnTheScreen();
   });
 
   test('4 Wochen zeigt die letzten 28 Tage, Alles den ganzen Verlauf', async () => {

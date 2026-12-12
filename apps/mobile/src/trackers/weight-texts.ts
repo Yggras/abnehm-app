@@ -102,6 +102,8 @@ export const weightTexts = {
   delete: 'Löschen',
   chartTitle: 'Verlauf',
   chartRange: 'Zeitraum',
+  chartTrend: 'Trend',
+  chartGoal: (goalWeightG: number) => `Zielgewicht ${kgText(goalWeightG)}`,
   rangeName: (range: ChartRange) => rangeTexts[range].name,
   rangeEmpty: (range: ChartRange) => rangeTexts[range].empty,
   loading: 'Gewicht lädt …',
