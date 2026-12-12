@@ -1,5 +1,5 @@
 import { buildSeedState, changedOnServer, pulledBy } from './build.ts';
-import { annasProjectionsNow, annasSummaries, gekoppeltExtensions, gekoppeltPartsWith, partnerDailyGoalStatusEntity, type AnnasProjections } from './gekoppelt.ts';
+import { annasProjectionsNow, annasSummaries, gekoppeltExtensionsOhneGeschenk, gekoppeltPartsWith, partnerDailyGoalStatusEntity, type AnnasProjections } from './gekoppelt.ts';
 import { seedAccounts, seedClock, seedDays, seedIds, seedInstallations } from './ids.ts';
 import { SeedManifest } from './manifest.ts';
 
@@ -55,5 +55,5 @@ export const veralteterPartnerstandManifest = SeedManifest.parse({
   initial,
   steps: [{ type: 'sync', installation: iphone }],
   target: pulledBy(refreshed, iphone, philipp),
-  extensions: gekoppeltExtensions,
+  extensions: gekoppeltExtensionsOhneGeschenk,
 });

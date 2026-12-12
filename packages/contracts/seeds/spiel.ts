@@ -10,7 +10,7 @@ import { notificationIntentId } from '../src/notifications.ts';
 import { currentSyncSchemaVersion, OutboxOperation } from '../src/sync.ts';
 import { buildSeedState, changedOnServer, pulledBy, withDeviceState, type SeedEntity, type SeedPart } from './build.ts';
 import { visitEntities, visitWish, type SeedVisit } from './ereignisse.ts';
-import { gekoppeltExtensions, gekoppeltParts, gekoppeltPartsBuilt, gekoppeltPartsVisited, vorDemSchluepfenParts } from './gekoppelt.ts';
+import { gekoppeltExtensions, gekoppeltExtensionsOhneGeschenk, gekoppeltParts, gekoppeltPartsBuilt, gekoppeltPartsVisited, vorDemSchluepfenParts } from './gekoppelt.ts';
 import { seedAccounts, seedClock, seedDayEnds, seedDays, seedIds, seedInstallations } from './ids.ts';
 import { SeedExtensions, SeedManifest, type SeedRow, type SeedState } from './manifest.ts';
 import { seedCompletion, seedCreated as created, seedDailyGoals } from './rows.ts';
@@ -211,7 +211,7 @@ export const haelfteVollManifest = SeedManifest.parse({
     { type: 'sync', installation: android },
   ],
   target: haelfteVollState,
-  extensions: gekoppeltExtensions,
+  extensions: gekoppeltExtensionsOhneGeschenk,
 });
 
 /** Die Geräte gehen zur Uhr des Manifests online; zu ihr nimmt der Server alles an. */
@@ -479,7 +479,7 @@ export const ereignisseVollManifest = SeedManifest.parse({
   // Philipps Pull erzeugt die Besucher des Tages: nur Annas; ihren Ereignisstand sieht Philipps Gerät nicht.
   steps: [{ type: 'sync', installation: iphone }],
   target: ereignisseVollStates.target,
-  extensions: gekoppeltExtensions,
+  extensions: gekoppeltExtensionsOhneGeschenk,
 });
 
 /**
@@ -713,7 +713,7 @@ export const levelaufstiegAusstehendManifest = SeedManifest.parse({
     { type: 'sync', installation: iphone },
   ],
   target: levelaufstiegAusstehendStates.target,
-  extensions: gekoppeltExtensions,
+  extensions: gekoppeltExtensionsOhneGeschenk,
 });
 
 /**
@@ -765,5 +765,5 @@ export const formwechselManifest = SeedManifest.parse({
   initial: formwechselState,
   steps: [{ type: 'sync', installation: iphone }],
   target: formwechselState,
-  extensions: gekoppeltExtensions,
+  extensions: gekoppeltExtensionsOhneGeschenk,
 });

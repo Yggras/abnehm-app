@@ -253,7 +253,9 @@ describe('Szenario nach_entkopplung', () => {
 
     expect(server.coupling).toEqual([expect.objectContaining({ id: couplingId, status: 'archiviert', ended_at: '2026-10-14T12:00:00.000Z' })]);
     expect(server.island).toEqual([expect.objectContaining({ state: 'archiviert' })]);
+    // Annas offenes Deko-Geschenk (#198) beendet die Entkopplung neutral.
     expect(server.shared_action).toEqual([
+      expect.objectContaining({ id: seedIds.sharedAction.dekoGeschenk, kind: 'deko_schenken', status: 'zurueckgezogen' }),
       expect.objectContaining({ id: seedIds.sharedAction.annasEntkopplung, kind: 'entkoppeln', status: 'angenommen', requester_person_id: seedIds.person.anna }),
     ]);
     expect(server.revocation_notice?.map(({ recipient_person_id, target_type, reason }) => [recipient_person_id, target_type, reason]).sort()).toEqual([

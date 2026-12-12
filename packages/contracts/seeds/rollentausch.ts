@@ -1,7 +1,7 @@
 import { EntityId } from '../src/base.ts';
 import { notificationIntentId } from '../src/notifications.ts';
 import { buildSeedState } from './build.ts';
-import { gekoppeltExtensions, gekoppeltParts } from './gekoppelt.ts';
+import { decoGiftIntent, gekoppeltExtensions, gekoppeltParts } from './gekoppelt.ts';
 import { seedAccounts, seedClock, seedDays, seedIds, seedInstallations } from './ids.ts';
 import { SeedManifest, type SeedState } from './manifest.ts';
 import { seedCreated as created } from './rows.ts';
@@ -53,7 +53,9 @@ const rollentauschOffenState: SeedState = {
   ...state,
   server: {
     ...state.server,
+    // Wie in `gekoppelt` liegt der Intent von Annas Deko-Geschenk schon auf dem Server (#198).
     notification_intent: [
+      decoGiftIntent,
       {
         intent_id: notificationIntentId({ sourceEventId: EntityId.parse(actionId), recipientPersonId: EntityId.parse(anna), type: 'rollen_anfrage' }),
         source_event_id: actionId,
