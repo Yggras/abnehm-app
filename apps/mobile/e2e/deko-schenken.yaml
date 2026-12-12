@@ -6,6 +6,9 @@
 # ihn zurück an Anna und zieht das Geschenk wieder zurück.
 # Teil 2: Derselbe Seed als Anna. Ihr Seestern ist für Philipp vorgemerkt; sie zieht zurück und verschenkt erneut.
 #
+# Knöpfe sucht der Ablauf über ihre Bedienhilfen-Beschriftung („Seestern annehmen“), denn Maestro vergleicht auf iOS
+# mit ihr statt mit dem sichtbaren Text.
+#
 # „So wächst Momo“ erscheint beim ersten Öffnen des Tabs „Momo“ nach dem Schlüpfen (siehe `bau-modus`); deshalb
 # öffnet jeder Teil zuerst die Insel. Nicht im Standardumfang von `scripts/e2e-run`; Aufruf mit `--ablauf deko-schenken`.
 appId: ${APP_ID}
@@ -45,29 +48,29 @@ name: Deko schenken
     timeout: 10000
 - assertVisible: "Seestern"
 - assertVisible: "Geschenk von Anna"
-- assertVisible: "Ablehnen"
+- assertVisible: "Seestern ablehnen"
 - takeScreenshot: geschenk-2-fuer-dich
-- tapOn: "Annehmen"
+- tapOn: "Seestern annehmen"
 # Vorgemerkt, dann übertragen: Der Sync bringt den Seestern in Philipps Lager, dort bietet er „Verschenken“.
 - extendedWaitUntil:
-    visible: "Verschenken"
+    visible: "Seestern an Anna verschenken"
     timeout: 30000
 - assertNotVisible: "Geschenke für dich"
 - assertVisible: "Geschenk von Anna"
-- assertVisible: "Platzieren"
+- assertVisible: "Seestern platzieren"
 - takeScreenshot: geschenk-3-angenommen
-- tapOn: "Verschenken"
+- tapOn: "Seestern an Anna verschenken"
 - extendedWaitUntil:
     visible: "Vorgemerkt für Anna · Anna entscheidet in „Wir“"
     timeout: 10000
-- assertNotVisible: "Platzieren"
-- assertVisible: "Zurückziehen"
+- assertNotVisible: "Seestern platzieren"
+- assertVisible: "Geschenk Seestern zurückziehen"
 - takeScreenshot: geschenk-4-vorgemerkt
-- tapOn: "Zurückziehen"
+- tapOn: "Geschenk Seestern zurückziehen"
 - extendedWaitUntil:
-    visible: "Verschenken"
+    visible: "Seestern an Anna verschenken"
     timeout: 10000
-- assertVisible: "Platzieren"
+- assertVisible: "Seestern platzieren"
 - takeScreenshot: geschenk-5-zurueckgezogen
 
 # Teil 2: Anna zieht ihr Geschenk zurück und verschenkt erneut ---------------------------------------------
@@ -91,15 +94,15 @@ name: Deko schenken
     visible: "Vorgemerkt für Philipp · Philipp entscheidet in „Wir“"
     timeout: 10000
 - assertVisible: "Seestern"
-- assertNotVisible: "Platzieren"
+- assertNotVisible: "Seestern platzieren"
 - takeScreenshot: geschenk-6-anna-vorgemerkt
-- tapOn: "Zurückziehen"
+- tapOn: "Geschenk Seestern zurückziehen"
 - extendedWaitUntil:
-    visible: "Verschenken"
+    visible: "Seestern an Philipp verschenken"
     timeout: 10000
-- assertVisible: "Platzieren"
+- assertVisible: "Seestern platzieren"
 - takeScreenshot: geschenk-7-anna-frei
-- tapOn: "Verschenken"
+- tapOn: "Seestern an Philipp verschenken"
 - extendedWaitUntil:
     visible: "Vorgemerkt für Philipp · Philipp entscheidet in „Wir“"
     timeout: 10000
