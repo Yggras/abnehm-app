@@ -147,9 +147,8 @@ function holzstapel(stage: Stage): ArtPrimitive[] {
   const r = 4.5;
   const drawing: ArtPrimitive[] = [
     shadow(tile * 0.55),
-    // Der Stapel reicht nach hinten oben, die Stirnseiten zeigen nach links vorn.
-    { type: 'flaeche', points: [{ x: -14, y: -2 }, { x: -4, y: -2 - 2 * r * layers }, { x: 12, y: -10 - 2 * r * layers }, { x: 12, y: -10 }, { x: 0, y: -2 }], tone: 'islandEarth' },
-    { type: 'flaeche', points: [{ x: 0, y: -2 }, { x: 12, y: -10 }, { x: 12, y: -10 - 2 * r * layers }, { x: 0, y: -2 - 2 * r * layers }], tone: 'ink', opacity: opacity.shadeRight },
+    // Hinter den Stirnseiten die Länge der Scheite als flacher Holzblock.
+    ...box({ x: 0, y: -4 }, 12, 2 * r * layers * 0.85, 'islandWood', 'islandEarth'),
   ];
   for (let layer = 0; layer < layers; layer += 1) {
     const count = layers - layer + 1;
