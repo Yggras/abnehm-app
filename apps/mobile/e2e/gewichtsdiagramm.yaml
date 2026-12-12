@@ -16,8 +16,9 @@ name: Gewichtsverlauf erkennen
       LINK: seed?szenario=solo-gewicht-verlauf&ziel=/capture/weight
 
 # Kopfbereich und Diagramm mit 3 Monaten ----------------------------------------------------------
+# Die Kopfkarte ist ein Barrierefreiheitselement mit zusammengefasstem Text, daher das Muster.
 - extendedWaitUntil:
-    visible: "Trendgewicht"
+    visible: "Trendgewicht .*"
     timeout: 30000
 - takeScreenshot: gewichtsdiagramm-1-kopf
 - scrollUntilVisible:
@@ -49,7 +50,7 @@ name: Gewichtsverlauf erkennen
     env:
       LINK: seed?szenario=solo&ziel=/capture/weight
 - extendedWaitUntil:
-    visible: "Ab drei Tagesgewichten zeigen wir deinen Trend."
+    visible: ".*Ab drei Tagesgewichten zeigen wir deinen Trend.*"
     timeout: 30000
 - scrollUntilVisible:
     element: "Alles"
