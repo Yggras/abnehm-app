@@ -108,8 +108,8 @@ function LegendItem({ mark, label }: { mark: ReactNode; label: string }) {
   );
 }
 
-/** Drei Striche wie die Ziellinie. */
-const goalDashes = [0, 1, 2];
+/** Zwei Striche wie die Ziellinie; zusammen mit der Lücke genau `markWidth` breit. */
+const goalDashes = [0, 1];
 
 /**
  * Eine Zeile je Tag mit Tagesgewicht, dazu der erste und der letzte Tag des Zeitraums, damit die Linie des
@@ -138,7 +138,8 @@ function kgDomain(rows: readonly Row[]): [number, number] {
   return [Math.floor(Math.min(...values) - 0.5), Math.ceil(Math.max(...values) + 0.5)];
 }
 
-const markWidth = 16;
+/** Breite der Linienzeichen in der Legende: zwei Striche der Ziellinie samt Lücke. */
+const markWidth = 2 * dash.on + dash.off;
 
 const styles = StyleSheet.create({
   figure: { gap: space[3] },
