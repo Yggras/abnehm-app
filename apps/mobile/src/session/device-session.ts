@@ -246,7 +246,7 @@ function deviceState() {
       void dispatcher.deliver();
       const stops = [
         todayPersonOpened(database), timeZone.opened(database), gate?.opened(database), onboarding?.opened(database, plan), ownDisplayName.opened(database),
-        appNutrition.opened(nutrition), nutritionTodayOpened(nutrition.today(appTodayRefresh)),
+        appNutrition.opened(nutrition), nutritionTodayOpened(nutrition.logToday(appTodayRefresh)),
         appQuickCommands.opened(database, trackers.quickCommands),
         appTrackers.opened(trackers),
         appHealthImport.opened(health),

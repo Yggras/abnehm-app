@@ -75,7 +75,7 @@ async function setup({ withPerson = true }: { withPerson?: boolean } = {}) {
   const ticks = new Set<() => void>();
   const tick = () => ticks.forEach((update) => update());
   const registry = createTodayRegistry();
-  registry.register('ernaehrung', 'nutrition.log', nutrition.today((update) => {
+  registry.register('ernaehrung', 'nutrition.log', nutrition.logToday((update) => {
     ticks.add(update);
     return () => ticks.delete(update);
   }));

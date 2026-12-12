@@ -10,6 +10,7 @@ import { Card } from '../Card';
 import { Chip } from '../Chip';
 import { EnergySymbol, Icon } from '../Icon';
 import { iconShapes, type IconName } from '../icon-shapes';
+import { CalorieRing } from '../CalorieRing';
 import { LevelBar } from '../LevelBar';
 import { ListGroup, ListRow } from '../ListRow';
 import { useReducedMotion } from '../motion';
@@ -373,6 +374,15 @@ function Progress() {
         <LevelBar level={7} ownPercent={0} partnerPercent={0} partnerName="Anna" />
         <LevelBar level={6} ownPercent={56} partnerPercent={81} partnerName="Anna" />
         <LevelBar level={6} ownPercent={100} partnerPercent={43} partnerName="Anna" />
+      </Card>
+      <Card>
+        {/* Kalorienring: leer, Teil, erreicht, drüber; Laden zeigt „Heute“ als Skelett der Karte. */}
+        <View style={styles.row}>
+          <CalorieRing label="Kalorien heute" intakeKcal={0} budgetKcal={1620} valueText="0 von 1.620 kcal" />
+          <CalorieRing label="Kalorien heute" intakeKcal={840} budgetKcal={1620} valueText="840 von 1.620 kcal" />
+          <CalorieRing label="Kalorien heute" intakeKcal={1620} budgetKcal={1620} valueText="1.620 von 1.620 kcal" />
+          <CalorieRing label="Kalorien heute" intakeKcal={1940} budgetKcal={1620} valueText="1.940 von 1.620 kcal, 320 kcal drüber" />
+        </View>
       </Card>
     </Section>
   );

@@ -205,17 +205,19 @@ function Nutrition({ budget, log, stale }: { budget: NutritionBudgetReady; log: 
   const largeText = useLargeTextLayout();
   const remainingLabel = `kcal ${remaining < 0 ? 'drüber' : 'übrig'}`;
   const remainingValue = Math.abs(remaining).toLocaleString('de-DE');
+  const ofBudget = `${log.intakeKcal.toLocaleString('de-DE')} von ${budget.budgetKcal.toLocaleString('de-DE')} kcal`;
   return <Card>
     <Text variant="headline" accessibilityRole="header">Ernährung</Text>
     {stale ? <Text tone="inkMuted">{staleLabel(stale)}</Text> : null}
     <View style={[styles.nutrition, largeText && styles.stack]}>
-      <CalorieRing intakeKcal={log.intakeKcal} budgetKcal={budget.budgetKcal} />
+      <CalorieRing label="Kalorien heute" intakeKcal={log.intakeKcal} budgetKcal={budget.budgetKcal}
+        valueText={remaining < 0 ? `${ofBudget}, ${remainingValue} ${remainingLabel}` : ofBudget} />
       <View style={styles.nutritionText}>
         <View accessible accessibilityLabel={`${remainingValue} ${remainingLabel}`}>
           <Text variant="numberXl">{remainingValue}</Text>
           <Text variant="bodyStrong">{remainingLabel}</Text>
         </View>
-        <Text tone="inkMuted">{log.intakeKcal.toLocaleString('de-DE')} von {budget.budgetKcal.toLocaleString('de-DE')} kcal · {budget.maintenanceReason ? 'Haltemodus' : 'Kalorienbudget'}</Text>
+        <Text tone="inkMuted">{ofBudget} · {budget.maintenanceReason ? 'Haltemodus' : 'Kalorienbudget'}</Text>
       </View>
     </View>
     {budget.notice ? <BudgetNotice notice={budget.notice} /> : null}

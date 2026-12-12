@@ -64,7 +64,7 @@ async function renderToday({ withPerson = true }: { withPerson?: boolean } = {})
   });
   const registry = createTodayRegistry();
   registry.register('ziele', 'nutrition.budget', { subscribe(listener) { listener({ type: 'ready', data: budget } as TodayState<'nutrition.budget'>); return () => {}; } });
-  registry.register('ernaehrung', 'nutrition.log', nutrition.today(() => () => {}));
+  registry.register('ernaehrung', 'nutrition.log', nutrition.logToday(() => () => {}));
   await render(
     <ClockProvider clock={clock}>
       <MessageHostProvider>
@@ -104,6 +104,17 @@ describe('Ernährungskarte auf „Heute“', () => {
     expect(within(card()).getByText('418 von 1.620 kcal · Kalorienbudget')).toBeOnTheScreen();
     // Der Kalorienring der Shell folgt demselben Beitrag.
     expect(within(card()).getByRole('progressbar', { name: 'Kalorien heute' })).toHaveAccessibilityValue({ now: 418, max: 1620, text: '418 von 1.620 kcal' });
+  });
+
+  it('über dem Budget: „kcal drüber“ in Worten und am Ring, ohne Verlust-Framing', async () => {
+    const { card, capture } = await renderToday();
+
+    // 8 × 208,8 kcal = 1.670 kcal bei 1.620 kcal Budget.
+    for (let entry = 0; entry < 8; entry++) await capture('snacks');
+
+    expect(within(card()).getByLabelText('50 kcal drüber')).toBeOnTheScreen();
+    expect(within(card()).getByRole('progressbar', { name: 'Kalorien heute' })).toHaveAccessibilityValue({ now: 1620, max: 1620, text: '1.670 von 1.620 kcal, 50 kcal drüber' });
+    expect(within(card()).queryByText(/zu viel|verfehlt/)).not.toBeOnTheScreen();
   });
 
   it('öffnet das Tagesprotokoll über einen deutsch benannten Knopf mit 48 × 48 dp', async () => {

@@ -135,7 +135,7 @@ export type Nutrition = Readonly<{
    * der Aktion zum Tagesprotokoll. Liest nach jedem Commit neu und auf Anstoß von `refresh`, etwa am
    * Tageswechsel.
    */
-  today(refresh: Refresh): TodaySource<'nutrition.log'>;
+  logToday(refresh: Refresh): TodaySource<'nutrition.log'>;
   /** Ein nicht gelöschter eigener Eintrag für die Mengenansicht; sonst `null`. */
   entryDetail(entryId: EntityId): EntryDetail | null;
   /**
@@ -280,7 +280,7 @@ export function createNutrition(dependencies: NutritionDependencies): Nutrition 
     undo: (undoToken) => tokens.undo(undoToken),
     expire: (undoToken) => tokens.expire(undoToken),
     observeDayLog: (localDate, listener) => database.observe((tx) => readDayLog(tx, localDate), listener),
-    today: (refresh) => nutritionTodaySource(dependencies, refresh),
+    logToday: (refresh) => nutritionTodaySource(dependencies, refresh),
     entryDetail: (entryId) => database.read((tx) => readEntryDetail(tx, entryId)),
     observeMealPhoto: (photoId, listener) => database.observe((tx) => readMealPhotoDetail(tx, photoId), listener),
     mealPhotoImage: (photoId, variant) => dependencies.photoImages(photoId, variant),
