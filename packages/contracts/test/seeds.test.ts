@@ -232,6 +232,14 @@ describe('Seed-Manifest', () => {
       expect(weightChange(points('solo-gewicht-ohne-14-tage'), seedDays.heute)).toEqual({ changeKg: null, direction: 'noch_nicht_verfuegbar' });
     });
 
+    it('solo-gewicht-verlauf: knapp vier Monate Tagesgewichte bis gestern mit sinkendem Trend (#177)', () => {
+      const verlauf = points('solo-gewicht-verlauf');
+      expect(verlauf).toHaveLength(56);
+      expect([verlauf[0]!.localDate, verlauf.at(-1)!.localDate]).toEqual(['2026-06-25', seedDays.gestern]);
+      expect(weightChange(verlauf, seedDays.heute).direction).toBe('sinkend');
+      expect(verlauf.at(-1)!.trendG).toBeLessThan(verlauf[0]!.trendG - 3_000);
+    });
+
     it('solo-haltemodus: Trend über dem Zielgewicht, die Prognose entfällt nur wegen des Haltemodus', () => {
       const trendG = points('solo-haltemodus').at(-1)!.trendG;
       const { goal_weight_g: goalWeightG, pace, maintenance_reason: reason } = goal('solo-haltemodus')!;

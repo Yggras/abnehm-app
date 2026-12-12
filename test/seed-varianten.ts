@@ -44,6 +44,7 @@ export const seedVariants: readonly SeedVariant[] = [
   manifest('solo-gewicht-steigend'),
   manifest('solo-gewicht-ohne-14-tage'),
   manifest('solo-haltemodus'),
+  manifest('solo-gewicht-verlauf'),
   manifest('solo-haltemodus-schwanger', 'packages/contracts/test/seeds-ziele-einstellungen.test.ts'),
   manifest('solo-haltemodus-essstoerung', 'packages/contracts/test/seeds-ziele-einstellungen.test.ts'),
   manifest('solo-haltemodus-untergewicht', 'packages/contracts/test/seeds-ziele-einstellungen.test.ts'),

@@ -103,6 +103,7 @@ export const seedIds = {
     annaVerlauf: [id('0021', 17), id('0021', 18), id('0021', 19), id('0021', 20)],
     philippBudgetvorschlag: Array.from({ length: 10 }, (_, index) => id('0021', 21 + index)),
     philippOnboardingEntwurf: id('0021', 31),
+    philippLangerVerlauf: Array.from({ length: 56 }, (_, index) => id('0021', 32 + index)),
   },
   // 0022/4: Philipps kurze Einheit von heute, nur im Randzustand `teilweise` (#113).
   // 0022/5–8: Philipps übrige Einheiten dieser Woche in `solo` und seinen Sport-Varianten (#173).

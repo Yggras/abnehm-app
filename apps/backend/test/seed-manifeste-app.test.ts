@@ -77,6 +77,7 @@ manifestSuite('solo-ohne-wiegetag');
 manifestSuite('solo-gewicht-steigend');
 manifestSuite('solo-gewicht-ohne-14-tage');
 manifestSuite('solo-haltemodus');
+manifestSuite('solo-gewicht-verlauf');
 manifestSuite('solo-haltemodus-schwanger');
 manifestSuite('solo-haltemodus-essstoerung');
 manifestSuite('solo-haltemodus-untergewicht');
