@@ -8,6 +8,7 @@ import './testing/real-reanimated';
 
 import { createTestClock } from '@abnehm/clock/testing';
 import { Instant, TimeZone } from '@abnehm/contracts/base';
+import { gameCatalog } from '@abnehm/game-rules/content';
 
 import { color } from '../design';
 import { routeScreen } from '../navigation';
@@ -40,8 +41,8 @@ afterEach(() => {
 const fog = () =>
   screen.container.queryAll((node) => node.type === 'skPath' && node.props.color === color.surfaceCard && String(node.props.path).includes(' a'));
 
-/** Die Gebiete 2–7 bleiben auf Level 4 unter Nebel (#205); gezählt wird, was darüber hinaus über der Schilfwiese liegt. */
-const fogOverSchilfwiese = () => fog().length - 6;
+/** Die übrigen Gebiete bleiben auf Level 4 unter Nebel (#205); gezählt wird, was darüber hinaus über der Schilfwiese liegt. */
+const fogOverSchilfwiese = () => fog().length - (gameCatalog.areas.length - 1);
 
 async function openTab(arrange: (world: LaichkugelWorld) => void = () => {}) {
   const world = await createLaichkugelWorld(clock);

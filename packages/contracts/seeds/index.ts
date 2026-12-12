@@ -18,6 +18,7 @@ import { rollentauschOffenManifest } from './rollentausch.ts';
 import { projektAbschlussManifest } from './projekte.ts';
 import { onboardingManifests } from './onboarding.ts';
 import { endlos49Manifest, gebiet43Manifest } from './gebiete.ts';
+export { spaeteBauten } from './gebiete.ts';
 import { randzustandManifests } from './randzustaende.ts';
 import { ernaehrungRandzustandManifests } from './randzustaende-ernaehrung.ts';
 import { soloManifests } from './solo.ts';

@@ -15,7 +15,7 @@ import { seedAccounts, seedClock, seedDayEnds, seedDays, seedIds, seedInstallati
 import { SeedExtensions, SeedManifest, type SeedRow, type SeedState } from './manifest.ts';
 import { seedCompletion, seedCreated as created, seedDailyGoals } from './rows.ts';
 import { soloParts } from './solo.ts';
-import { blueprintUnlockEntity, buildEntities, fieldIdOf, gekoppeltBauten, haelfteVollBauten, levelUnlockEntities, progressOf, type SeedBuild } from './spielverlauf.ts';
+import { blueprintUnlockEntity, buildEntities, fieldIdOf, gekoppeltBauten, haelfteVollBauten, levelUnlockEntities, progressOf, type SeedBuild, seedSides } from './spielverlauf.ts';
 import { afterSync, changedOffline, processed, type OfflineChange } from './sync-szenarien.ts';
 
 // Szenarien von Spezifikation 4, Abschnitt 13 (#180), mit denselben IDs, derselben Uhr und derselben
@@ -523,7 +523,7 @@ const membersInOrder = [philipp, anna].sort();
 
 /** Gebiet des Formlevels mit Seite a für Philipp (Bauen) und Seite b für Anna (Natur). */
 export function areaAt(level: number) {
-  const unlock = areaUnlockAt(gameCatalog, { level, sides: { a: philipp, b: anna } });
+  const unlock = areaUnlockAt(gameCatalog, { level, sides: seedSides });
   if (unlock === null) throw new Error(`Seed: kein Gebiet bei Level ${level}`);
   return unlock;
 }

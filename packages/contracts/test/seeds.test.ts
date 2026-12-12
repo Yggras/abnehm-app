@@ -1082,8 +1082,10 @@ describe('Spielverlauf der Partner-Szenarien (#191)', () => {
     const goals = (seedManifests['gebiet-43'].initial.server.daily_goal ?? []).filter((row) => String(row.local_date) < seedDays.zielstart);
     expect(goals.map((row) => String(row.local_date)).sort()[0]).toBe('2025-11-25');
     expect(goals).toHaveLength(310 * 3 * 2);
-    expect(goals.find((row) => row.local_date === '2026-01-15')).toMatchObject({ day_ends_at: '2026-01-15T23:00:00.000Z' });
-    expect(goals.find((row) => row.local_date === '2026-03-28')).toMatchObject({ day_ends_at: '2026-03-28T23:00:00.000Z' });
-    expect(goals.find((row) => row.local_date === '2026-03-29')).toMatchObject({ day_ends_at: '2026-03-29T22:00:00.000Z' });
+    // Tag, Offset und Tagesende aus derselben Ablesung: im Winter UTC+1, ab der Umstellung am 29.03.2026 UTC+2.
+    expect(goals.find((row) => row.local_date === '2026-01-15')).toMatchObject({ day_ends_at: '2026-01-15T23:00:00.000Z', utc_offset_minutes: 60 });
+    expect(goals.find((row) => row.local_date === '2026-03-28')).toMatchObject({ day_ends_at: '2026-03-28T23:00:00.000Z', utc_offset_minutes: 60 });
+    expect(goals.find((row) => row.local_date === '2026-03-29')).toMatchObject({ day_ends_at: '2026-03-29T22:00:00.000Z', utc_offset_minutes: 120 });
+    expect(goals.find((row) => row.local_date === '2025-11-25')).toMatchObject({ utc_offset_minutes: 60 });
   });
 });

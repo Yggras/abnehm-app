@@ -5,13 +5,13 @@ import { basePrice, upgradePrice } from '@abnehm/game-rules/prices';
 import { islandProgress } from '@abnehm/game-rules/progress';
 import { unlocksAt } from '@abnehm/game-rules/unlocks';
 
-import { addDays, isoWeekdayIndex } from '../src/calendar.ts';
+import { addDays } from '../src/calendar.ts';
 import { energyBookingId } from '../src/energy.ts';
 import { EntityId, LocalDate, weekdayOf, type BausteinKey } from '../src/base.ts';
 import { islandContentId } from '../src/island-records.ts';
 import type { SeedEntity, SeedPart } from './build.ts';
 import { seedDays, seedIds } from './ids.ts';
-import { seedCompletion, seedDailyBonus, seedDailyGoals, type SeedWeeklyPlan } from './rows.ts';
+import { seedCompletion, seedDailyBonus, seedDailyGoals, seedOffsetMinutes, type SeedWeeklyPlan } from './rows.ts';
 
 // Spielverlauf von Philipp und Anna (Spezifikation 4, Abschnitt 13; #191): wie viel Energie sie seit dem
 // Zielstart gesammelt und was sie davon auf der Insel verbaut haben. Objekte, Buchungen und der
@@ -25,27 +25,18 @@ import { seedCompletion, seedDailyBonus, seedDailyGoals, type SeedWeeklyPlan } f
 const catalog = indexCatalog(gameCatalog);
 const philipp = seedIds.person.philipp;
 const anna = seedIds.person.anna;
+
+/** Seite a gehört Philipp (Bauen), Seite b Anna (Natur), wie beim Schlüpfen in `gekoppelt` (#184). */
+export const seedSides = { a: philipp, b: anna } as const;
 const couplingId = seedIds.coupling.philippAnna;
 const islandId = seedIds.island.philippAnna;
 
 /** Die Tage vom Zielstart bis gestern: 01.10. bis 13.10.2026. */
 export const verlaufTage: readonly LocalDate[] = Array.from({ length: 13 }, (_, index) => LocalDate.parse(addDays(seedDays.zielstart, index)));
 
-/** Letzter Sonntag eines Monats als lokales Datum. */
-function lastSunday(year: number, month: number): string {
-  const last = addDays(`${year}-${String(month + 1).padStart(2, '0')}-01`, -1);
-  return addDays(last, -((isoWeekdayIndex(last) + 1) % 7));
-}
-
-/**
- * Beginn des Folgetags in Berlin: in der Sommerzeit (UTC+2, vom letzten Sonntag im März bis zum Tag vor dem letzten
- * Sonntag im Oktober) 22:00 UTC am Tag selbst, sonst (UTC+1) 23:00 UTC. Der Verlauf seit dem Zielstart liegt ganz in
- * der Sommerzeit; der lange Verlauf vor dem Zielstart (#205) reicht in den Winter.
- */
+/** Beginn des Folgetags in Berlin als UTC-Zeitpunkt: Mitternacht minus dem Offset des Tags (`seedOffsetMinutes`). */
 function dayEndOf(localDate: string): string {
-  const year = Number(localDate.slice(0, 4));
-  const summer = localDate >= lastSunday(year, 3) && localDate < lastSunday(year, 10);
-  return `${localDate}T${summer ? '22' : '23'}:00:00.000Z`;
+  return `${localDate}T${seedOffsetMinutes(localDate) === 120 ? '22' : '23'}:00:00.000Z`;
 }
 
 export type VerlaufPerson = Readonly<{
@@ -141,16 +132,22 @@ export function priceOf(blueprintKey: string): number {
 /** Zielstufen der Aufwertungen eines Baus. */
 const upgradeLevels = [2, 3] as const;
 
-/** Was ein Bau samt seinen Aufwertungen kostet: Grundpreis, dazu das 2- bzw. 3-Fache (Spezifikation 4, Abschnitt 3). */
+/** Was ein Bauplan samt den ersten `upgrades` Aufwertungen kostet: Grundpreis, dazu das 2- bzw. 3-Fache (Spezifikation 4, Abschnitt 3). */
+export function costWithUpgrades(blueprintKey: string, upgrades: 0 | 1 | 2): number {
+  const blueprint = blueprintOf(blueprintKey);
+  return upgradeLevels.slice(0, upgrades).reduce((sum, toLevel) => sum + upgradePrice(blueprint, toLevel), basePrice(blueprint));
+}
+
+/** Was ein Bau samt seinen Aufwertungen gekostet hat. */
 export function spentOn(build: SeedBuild): number {
-  const blueprint = blueprintOf(build.blueprintKey);
-  return (build.upgradedAt ?? []).reduce((sum, _, index) => sum + upgradePrice(blueprint, upgradeLevels[index]!), basePrice(blueprint));
+  return costWithUpgrades(build.blueprintKey, (build.upgradedAt?.length ?? 0) as 0 | 1 | 2);
 }
 
 /** Wann ein Bau samt Aufwertungen abgeschlossen war. */
 export const doneAt = (build: SeedBuild) => build.upgradedAt?.at(-1) ?? build.at;
 
-const basePlan = hatching(gameCatalog, { proposerPersonId: anna, proposerRole: 'natur', partnerPersonId: philipp });
+/** Was das Schlüpfen in `gekoppelt` angelegt hat: Anna schlägt Natur vor, Philipp bekommt Bauen und Seite a. */
+export const basePlan = hatching(gameCatalog, { proposerPersonId: anna, proposerRole: 'natur', partnerPersonId: philipp });
 
 /**
  * ID eines Inselfelds: auf der Grundinsel wie `geschluepftePart` sie vergibt, in Katalogreihenfolge; in einem Gebiet

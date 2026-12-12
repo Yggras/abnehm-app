@@ -1,8 +1,6 @@
 import { areaUnlockAt } from '@abnehm/game-rules/areas';
 import { indexCatalog, type Blueprint } from '@abnehm/game-rules/catalog';
 import { gameCatalog } from '@abnehm/game-rules/content';
-import { hatching } from '@abnehm/game-rules/hatching';
-import { basePrice, upgradePrice } from '@abnehm/game-rules/prices';
 import { levelThreshold } from '@abnehm/game-rules/progress';
 import { unlocksAt } from '@abnehm/game-rules/unlocks';
 
@@ -13,7 +11,7 @@ import { gekoppeltExtensions, gekoppeltPartsBuilt, verlaufPersonen } from './gek
 import { seedAccounts, seedClock, seedDays, seedIds, seedInstallations } from './ids.ts';
 import { SeedManifest, type SeedState } from './manifest.ts';
 import { areaEntities, areaIntent, levelEvent, levelIntent, shownLevels } from './spiel.ts';
-import { energieverlaufPart, gekoppeltBauten, progressOf, reachedLevels, type SeedBuild } from './spielverlauf.ts';
+import { basePlan, costWithUpgrades, energieverlaufPart, gekoppeltBauten, progressOf, reachedLevels, seedSides, spentOn, type SeedBuild } from './spielverlauf.ts';
 
 // Szenarien „Gebiet bei Level 43“ und „endloses Gebiet bei 49“ (Spezifikation 4, Abschnitt 13; #205), mit denselben
 // IDs, derselben Uhr und derselben Zone wie `gekoppelt`:
@@ -55,35 +53,45 @@ const vorgeschichte: SeedPart = energieverlaufPart(
   seedIds.dailyGoal.vorgeschichte,
 );
 
-/** Seite a gehört Philipp (Bauen), Seite b Anna (Natur), wie beim Schlüpfen in `gekoppelt`. */
-const sides = { a: philipp, b: anna } as const;
 const roleOf = (personId: string): 'bauen' | 'natur' => (personId === philipp ? 'bauen' : 'natur');
 
-/** Was ein Bauplan samt 0, 1 oder 2 Aufwertungen kostet. */
-function costs(blueprint: Blueprint): readonly [number, number, number] {
-  const base = basePrice(blueprint);
-  return [base, base + upgradePrice(blueprint, 2), base + upgradePrice(blueprint, 2) + upgradePrice(blueprint, 3)];
+/** Einmal je Schlüssel berechnet: Die Bauten fragen dieselben Level immer wieder ab. */
+function memo<T>(make: (key: string) => T): (key: string) => T {
+  const values = new Map<string, T>();
+  return (key) => {
+    if (!values.has(key)) values.set(key, make(key));
+    return values.get(key)!;
+  };
 }
 
-/** Baupläne einer Rolle, die die Insel bis Level `level` freigeschaltet hat (Start, Level und Entdeckung). */
-function unlockedBlueprints(role: 'bauen' | 'natur', level: number): Blueprint[] {
-  const keys = new Set(Array.from({ length: level }, (_, index) => unlocksAt(gameCatalog, index + 1).blueprints.map(({ key }) => key)).flat());
-  return [...keys].flatMap((key) => {
+/** Schlüssel der Baupläne, die die Insel bis Level `level` freigeschaltet hat (Start, Level und Entdeckung). */
+const unlockedUpTo = memo((level) =>
+  Array.from({ length: Number(level) }, (_, index) => unlocksAt(gameCatalog, index + 1).blueprints.map(({ key }) => key)).flat(),
+);
+
+/** Baupläne einer Rolle, die bis Level `level` freigeschaltet sind. */
+const unlockedBlueprints = memo((roleAndLevel) => {
+  const [role, level] = roleAndLevel.split(':');
+  return [...new Set(unlockedUpTo(level!))].flatMap((key): Blueprint[] => {
     const found = catalog.find('bauplan', key);
     return found.type === 'found' && found.entry.role === role ? [found.entry] : [];
   });
-}
+});
 
-/** Die Felder einer Person je Gebiet in Freischaltreihenfolge bis Level `level`, zuerst die der Grundinsel. */
-function regionsOf(personId: string, level: number): string[][] {
-  const base = hatching(gameCatalog, { proposerPersonId: anna, proposerRole: 'natur', partnerPersonId: philipp }).fields;
-  const areas = Array.from({ length: level }, (_, index) => areaUnlockAt(gameCatalog, { level: index + 1, sides })).flatMap((unlock) => (unlock === null ? [] : [unlock.fields]));
-  return [base, ...areas].map((fields) => {
+/** Felder je Gebiet in Freischaltreihenfolge bis Level `level`, zuerst die der Grundinsel. */
+const regionsUpTo = memo((level) => [
+  basePlan.fields,
+  ...Array.from({ length: Number(level) }, (_, index) => areaUnlockAt(gameCatalog, { level: index + 1, sides: seedSides })).flatMap((unlock) => (unlock === null ? [] : [unlock.fields])),
+]);
+
+/** Die Felder einer Person je Gebiet bis Level `level`, verteilt statt in einem Block: jedes siebte, reihum (7 ist teilerfremd zu 40 und 60). */
+const regionsOf = memo((personAndLevel) => {
+  const [personId, level] = personAndLevel.split('|');
+  return regionsUpTo(level!).map((fields) => {
     const own = fields.filter((field) => field.ownerPersonId === personId).map((field) => field.key);
-    // Verteilt statt in einem Block: jedes siebte Feld, reihum (7 ist teilerfremd zu 40 und 60).
     return own.map((_, index) => own[(index * 7) % own.length]!);
   });
-}
+});
 
 /** Ziel je Person: über der Schwelle des Levels, aber unter der des nächsten; die Hälften sind dann 40 % und 66 % voll. */
 const aimFor = (level: number) => ({ [philipp]: levelThreshold(level) + 12, [anna]: levelThreshold(level) + 20 });
@@ -103,19 +111,20 @@ export function spaeteBauten(level: number): SeedBuild[] {
   const builds: SeedBuild[] = [...gekoppeltBauten];
   const aim = aimFor(level);
   const used = new Set(builds.map((build) => build.fieldKey));
-  const total = (personId: string) => builds.filter((build) => build.personId === personId).reduce((sum, build) => sum + costOf(build), 0);
+  const spent = new Map([philipp, anna].map((personId) => [personId, builds.filter((build) => build.personId === personId).reduce((sum, build) => sum + spentOn(build), 0)]));
   for (let n = 0; ; n += 1) {
-    const remaining = [philipp, anna].map((personId) => ({ personId, left: aim[personId]! - total(personId) })).filter(({ left }) => left > 0);
+    const remaining = [philipp, anna].map((personId) => ({ personId, left: aim[personId]! - spent.get(personId)! })).filter(({ left }) => left > 0);
     if (remaining.length === 0) break;
-    const { personId, left } = remaining.sort((x, y) => total(x.personId) - total(y.personId))[0]!;
+    const { personId, left } = remaining.sort((x, y) => spent.get(x.personId)! - spent.get(y.personId)!)[0]!;
     const current = progressOf(builds).level;
-    const options = unlockedBlueprints(roleOf(personId), current).flatMap((blueprint) =>
-      costs(blueprint).map((cost, upgrades) => ({ blueprint, cost, upgrades })).filter(({ cost }) => cost <= left),
+    const options = unlockedBlueprints(`${roleOf(personId)}:${current}`).flatMap((blueprint) =>
+      ([0, 1, 2] as const).map((upgrades) => ({ blueprint, upgrades, cost: costWithUpgrades(blueprint.key, upgrades) })).filter(({ cost }) => cost <= left),
     );
     const best = options.sort((x, y) => y.cost - x.cost || x.upgrades - y.upgrades)[0]!;
-    const region = regionsOf(personId, current).reverse().find((fields) => fields.some((key) => !used.has(key)))!;
+    const region = [...regionsOf(`${personId}|${current}`)].reverse().find((fields) => fields.some((key) => !used.has(key)))!;
     const fieldKey = region.find((key) => !used.has(key))!;
     used.add(fieldKey);
+    spent.set(personId, spent.get(personId)! + best.cost);
     const upgradedAt = [slot(n, 1), slot(n, 2)].slice(0, best.upgrades);
     builds.push({
       personId,
@@ -128,12 +137,6 @@ export function spaeteBauten(level: number): SeedBuild[] {
   return builds;
 }
 
-function costOf(build: SeedBuild): number {
-  const found = catalog.find('bauplan', build.blueprintKey);
-  if (found.type !== 'found') throw new Error(`Seed: unbekannter Bauplan ${build.blueprintKey}`);
-  return costs(found.entry)[build.upgradedAt?.length ?? 0];
-}
-
 /**
  * Was der Server mit den erreichten Leveln geschrieben hat, über `gekoppelt` hinaus: je Level das Ereignis
  * „Levelaufstieg“ (#200), an Formlevels und ab 49 alle 6 Level Gebiet und Entdeckung (#204). Ältere Entdeckungen haben
@@ -141,9 +144,9 @@ function costOf(build: SeedBuild): number {
  */
 function levelHistory(builds: readonly SeedBuild[]): SeedPart {
   const reached = reachedLevels(builds);
-  const withArea = reached.filter(({ level }) => areaUnlockAt(gameCatalog, { level, sides }) !== null);
+  const withArea = reached.filter(({ level }) => areaUnlockAt(gameCatalog, { level, sides: seedSides }) !== null);
   const newest = withArea.at(-1)?.level;
-  const unlocked = new Set<string>(hatching(gameCatalog, { proposerPersonId: anna, proposerRole: 'natur', partnerPersonId: philipp }).blueprints.map(({ key }) => key));
+  const unlocked = new Set<string>(basePlan.blueprints.map(({ key }) => key));
   const entities: SeedEntity[] = [];
   for (const { level, at } of reached) {
     for (const { key } of unlocksAt(gameCatalog, level).blueprints.filter((blueprint) => blueprint.reason === 'level')) unlocked.add(key);
