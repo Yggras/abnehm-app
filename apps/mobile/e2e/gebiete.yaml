@@ -78,11 +78,12 @@ name: Gebiet bei Level 43 und endloses Gebiet bei 49
 
 # Die Entdeckungs-Baupläne im Bau-Sheet -------------------------------------------------------------------
 - tapOn: "Bauen"
-# Die Pfahlhütte ist mit 24 Energie eine der teuersten und steht weit unten in der langen Liste (Level 43).
+# Die Pfahlhütte ist mit 24 Energie eine der teuersten und steht weit unten in der langen Liste (Level 43). Maestro
+# liest nach jedem Wischen die Hierarchie aus; im frisch gestarteten Emulator reichten 90 s nicht (13.12.2026).
 - scrollUntilVisible:
     element: "Pfahlhütte.*"
     direction: DOWN
-    timeout: 90000
+    timeout: 240000
 - assertVisible: "Schatztruhe.*"
 - takeScreenshot: gebiete-6-bauplaene
 
