@@ -16,6 +16,7 @@ import { claimEventRewardScenario, markEventsSeenScenario } from './support/isla
 import { dressMomoScenario } from './support/momo-wish.ts';
 import { dailyGoalCommandScenarios } from './support/daily-goals.ts';
 import { sendEncouragementScenario, thankEncouragementsScenario } from './support/encouragement.ts';
+import { requestUncouplingScenario } from './support/uncoupling-request.ts';
 import type { Device } from './support/auth-client.ts';
 import { saveMealFavoriteScenario } from './support/meal-favorites.ts';
 import { confirmPhotoDraftScenario } from './support/meal-photos.ts';
@@ -34,8 +35,8 @@ const command = (id: string, key: string, amountMl = 250): Extract<OutboxOperati
 });
 
 /**
- * Backend mit Anna und der Testentität; `withTestCommand: false` lässt den einzigen freien Befehlstyp
- * (`testCommandType`) frei, damit ein Test ihn mit eigenem Handler anmeldet.
+ * Backend mit Anna und der Testentität; `withTestCommand: false` lässt den Testbefehlstyp (`testCommandType`)
+ * frei, damit ein Test ihn mit eigenem Handler anmeldet.
  */
 async function setup({ withTestCommand = true }: { withTestCommand?: boolean } = {}) {
   const backend = await createTestBackend();
@@ -116,6 +117,7 @@ describe('Fachbefehl über Push', () => {
     // Die Welten der echten Fachbefehle sind andere; deren Fälle laufen in ihren eigenen Tests.
     const real = { ...dailyGoalCommandScenarios, ...planCommandScenarios, ...sharedActionCommandScenarios, updatePersonTimeZone: personTimeZoneScenario,
       confirmPhotoDraft: confirmPhotoDraftScenario, saveMealFavorite: saveMealFavoriteScenario, buildObject: buildObjectCommandScenario, sendEncouragement: sendEncouragementScenario, thankEncouragements: thankEncouragementsScenario,
+      requestUncoupling: requestUncouplingScenario,
       upgradeObject: upgradeObjectCommandScenario, placeObject: placeObjectCommandScenario, contributeToProject: contributeToProjectCommandScenario,
       markEventsSeen: markEventsSeenScenario, claimEventReward: claimEventRewardScenario, dressMomo: dressMomoScenario, ...challengeCommandScenarios } as unknown as Parameters<typeof registeredCommandCases>[1];
     expect(() => registeredCommandCases(backend, real)).toThrow(testCommandType);

@@ -21,7 +21,7 @@ import {
 import type { LocalDatabase, ReadContext, TransactionContext } from '../local-db';
 import { outbox, syncCursor } from '../local-db/schema';
 import { sqliteOf } from '../local-db/sqlite';
-import { appendOperation, hasPending, pendingFor, pendingOperations, recordAttempt, recordFailure, removeOperation, rewritePendingOutboxReferences, unsecuredOperationCount } from './outbox';
+import { appendOperation, hasPending, pendingFor, pendingOperations, recordAttempt, recordFailure, removeOperation, rewritePendingOutboxReferences, sendingCode, unsecuredOperationCount } from './outbox';
 import type { AffectedDay, PendingChange, SyncEntityAdapter, SyncRegistry } from './registry';
 import type { LocalCommandRegistry } from './commands';
 
@@ -148,7 +148,7 @@ export function createSyncEngine({ database, registry, transport, clock, install
       if (operations.length === 0) return pushed ? 'done' : 'nothing_to_do';
       // Vor dem Netzaufruf markieren: stirbt die App nach Server-Commit, bleiben Retry-Bytes unverändert.
       database.transaction((tx) => recordAttempt(tx, operations.map((operation) => operation.operationId),
-        Instant.parse(clock.read().instant), 'sending'));
+        Instant.parse(clock.read().instant), sendingCode));
       const reply = await transport.push({ schemaVersion: currentSyncSchemaVersion, installationId, operations }, { signal: options.signal });
       // Eine verspätete Antwort ist keine Teilbestätigung: der nächste Push wiederholt dieselben Bytes.
       if (options.signal?.aborted || (options.deadline && clock.read().instant >= options.deadline)) return 'unavailable';

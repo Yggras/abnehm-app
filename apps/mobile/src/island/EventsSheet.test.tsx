@@ -150,6 +150,32 @@ test('Entdeckung (#204): Die Schilfwiese steht unter „Neu auf der Insel“ und
   expect(screen.getByText('Steinmauer')).toBeOnTheScreen();
 });
 
+test('Endloses Gebiet (#205): Die Entdeckung ohne Deko bleibt stehen, solange das Sheet offen ist, und ist beim nächsten Öffnen fort', async () => {
+  const world = await openIslandScreen(clock, cleanups, {
+    energy: 5,
+    arrange: (w) => {
+      w.pullProgress(49, [49]);
+      w.areaOnServer(49);
+    },
+  });
+
+  await openEvents();
+
+  // Öffnen ist Ansehen; eine Entdeckung ohne Deko fällt danach aus den offenen Ereignissen, aber nicht aus dem offenen Sheet.
+  expect(commandTypes(world)).toEqual(['markEventsSeen']);
+  expect(screen.getByText('Neues Gebiet: Wiesenland')).toBeOnTheScreen();
+  expect(screen.getByText('Wiesenland entdeckt')).toBeOnTheScreen();
+  expect(screen.getByText('Neue Baupläne für eure Insel: Wetterhahn und Pusteblumen')).toBeOnTheScreen();
+  expect(screen.queryByText(/Für dein Lager/)).toBeNull();
+  expect(screen.queryByRole('button', { name: /abholen/ })).toBeNull();
+
+  await openView('lager');
+  await openView('ereignisse');
+
+  expect(screen.queryByText('Wiesenland entdeckt')).toBeNull();
+  expect(screen.getByText('Gerade wartet niemand auf dich. Besucher kommen ab und zu vorbei.')).toBeOnTheScreen();
+});
+
 test('Die Route `momo` mit `view: \'ereignisse\'` öffnet das Sheet; ohne Ereignisse steht dort ein ruhiger Leerzustand', async () => {
   await openIslandScreen(clock, cleanups, { energy: 0 });
 

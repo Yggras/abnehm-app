@@ -2,6 +2,7 @@ import type { SeedEntity } from './build.ts';
 import type { SeedRow } from './manifest.ts';
 import { seedClock, seedUtcOffsetMinutes } from './ids.ts';
 import { EntityId, LocalDate, type BausteinKey, type MealKey } from '../src/base.ts';
+import { addDays, isoWeekdayIndex } from '../src/calendar.ts';
 import { dailyGoalCompletionId, dailyGoalKey, type DailyGoalSlot } from '../src/daily-goals.ts';
 import { dailyBonusKey, energyBookingId } from '../src/energy.ts';
 import { entryAmount, entryTotals, FoodFavoriteUpsert, foodFavoriteId, FoodRef, MealFavoriteItem, NutritionSnapshot, OwnFoodUpsert, PortionConversion } from '../src/nutrition.ts';
@@ -9,8 +10,25 @@ import { entryAmount, entryTotals, FoodFavoriteUpsert, foodFavoriteId, FoodRef, 
 // Zeilenhelfer der Bereichsbeiträge: wiederkehrende Zeilenformen der Spezifikationen 1–3 in der
 // kanonischen Form des Manifests. Der Baukasten (`build.ts`) kennt sie nicht; er setzt nur zusammen.
 
-/** Tagesbezug einer Zeile: lokaler Tag in der Zone der festen Uhr samt Offset. */
-export const seedDay = (localDate: string) => ({ local_date: localDate, time_zone: seedClock.timeZone, utc_offset_minutes: seedUtcOffsetMinutes });
+/** Letzter Sonntag eines Monats als lokales Datum. */
+function lastSunday(year: number, month: number): string {
+  const last = addDays(`${year}-${String(month + 1).padStart(2, '0')}-01`, -1);
+  return addDays(last, -((isoWeekdayIndex(last) + 1) % 7));
+}
+
+/**
+ * Offset der festen Zone `Europe/Berlin` an einem lokalen Tag, abgelesen nach 03:00 Uhr: Sommerzeit (UTC+2) vom letzten
+ * Sonntag im März bis zum Tag vor dem letzten Sonntag im Oktober, sonst UTC+1 (EU-Richtlinie 2000/84/EG,
+ * https://eur-lex.europa.eu/eli/dir/2000/84/oj). Alle Tage seit dem Zielstart liegen in der Sommerzeit
+ * (`seedUtcOffsetMinutes`); der lange Verlauf vor dem Zielstart (#205) reicht in den Winter.
+ */
+export function seedOffsetMinutes(localDate: string): number {
+  const year = Number(localDate.slice(0, 4));
+  return localDate >= lastSunday(year, 3) && localDate < lastSunday(year, 10) ? seedUtcOffsetMinutes : 60;
+}
+
+/** Tagesbezug einer Zeile: lokaler Tag in der Zone der festen Uhr samt Offset dieses Tags. */
+export const seedDay = (localDate: string) => ({ local_date: localDate, time_zone: seedClock.timeZone, utc_offset_minutes: seedOffsetMinutes(localDate) });
 
 /** Zeitstempel einer veränderlichen Zeile, die seit ihrer Anlage unverändert und nicht gelöscht ist. */
 export const seedCreated = (at: string) => ({ created_at: at, updated_at: at, deleted_at: null });

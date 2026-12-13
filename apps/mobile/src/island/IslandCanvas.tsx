@@ -5,6 +5,7 @@ import { GestureDetector, useCompetingGestures, usePanGesture, usePinchGesture, 
 import { Easing, useAnimatedReaction, useDerivedValue, useSharedValue, withDelay, withTiming, type SharedValue } from 'react-native-reanimated';
 
 import { color, useReducedMotion, type ColorToken } from '../design';
+import { groundPaths, isGroundItem, type GroundItem } from './ground-paths';
 import { fogPath, LampGlow, LandmarkArt, LiftingFog, MomoOnIsland, MomoTransforming, ObjectArt, Particle, polygonPath, Wave } from './IslandArt';
 import type { IslandScene, Polygon, Rect, SceneHit, SceneItem } from './scene-model';
 import { useLoop, usePulse } from './use-loop';
@@ -142,12 +143,21 @@ export function IslandCanvas({ scene, onHit, accessibilityLabel, testID }: Islan
 
 /**
  * Zeichnet die Liste in ihrer Reihenfolge. Lagune und Abend füllen den ganzen Canvas, alles andere
- * liegt im Ausschnitt; aufeinanderfolgende Einträge teilen sich eine Gruppe.
+ * liegt im Ausschnitt; aufeinanderfolgende Einträge teilen sich eine Gruppe. Aufeinanderfolgende Felder,
+ * Erdkanten und Inselschatten zeichnet sie gebündelt in wenigen Pfaden (`groundPaths`, #205).
  */
 function drawScene(scene: IslandScene, transform: SharedValue<Transforms3d>, motion: Motion): ReactNode[] {
   const nodes: ReactNode[] = [];
   let run: ReactNode[] = [];
+  let ground: GroundItem[] = [];
+  const flushGround = () => {
+    if (ground.length === 0) return;
+    const at = run.length;
+    for (const { key, path, tone, opacity } of groundPaths(ground)) run.push(<Path key={`boden-${at}-${key}`} path={path} color={color[tone]} opacity={opacity} />);
+    ground = [];
+  };
   const flush = () => {
+    flushGround();
     if (run.length === 0) return;
     nodes.push(
       <Group key={`ausschnitt-${nodes.length}`} transform={transform}>
@@ -157,6 +167,11 @@ function drawScene(scene: IslandScene, transform: SharedValue<Transforms3d>, mot
     run = [];
   };
   scene.items.forEach((item, index) => {
+    if (isGroundItem(item)) {
+      ground.push(item);
+      return;
+    }
+    flushGround();
     if (item.type === 'wasser' || item.type === 'abend') {
       flush();
       nodes.push(<Fill key={`${item.type}-${index}`} color={color[item.tone]} opacity={item.type === 'abend' ? item.opacity : 1} />);
@@ -179,8 +194,8 @@ function drawScene(scene: IslandScene, transform: SharedValue<Transforms3d>, mot
   return nodes;
 }
 
-/** Einträge im Ausschnitt; Lagune und Abend füllen den Canvas und zeichnet `drawScene` selbst. */
-type FramedItem = Exclude<SceneItem, Readonly<{ type: 'wasser' | 'abend' }>>;
+/** Einträge im Ausschnitt; Lagune, Abend und den gebündelten Boden zeichnet `drawScene` selbst. */
+type FramedItem = Exclude<SceneItem, Readonly<{ type: 'wasser' | 'abend' }> | GroundItem>;
 
 /**
  * Takte der Bewegung: `progress` für Wellen und Partikel, `pulse` für die gültigen Felder im Bau-Modus;
@@ -190,28 +205,8 @@ type Motion = Readonly<{ progress: SharedValue<number>; pulse: SharedValue<numbe
 
 function Item({ item, foliage, motion: { progress, pulse, reduceMotion } }: { item: FramedItem; foliage: IslandScene['foliage']; motion: Motion }) {
   switch (item.type) {
-    case 'inselschatten':
-      return <Path path={polygonPath(item.polygon)} color={color[item.tone]} />;
     case 'welle':
       return <Wave at={item.at} phase={item.phase} progress={progress} />;
-    case 'seite': {
-      const path = polygonPath(item.polygon);
-      return (
-        <Group>
-          <Path path={path} color={color[item.tone]} />
-          <Path path={path} color={color.ink} opacity={item.shade} />
-        </Group>
-      );
-    }
-    case 'feld': {
-      const path = polygonPath(item.polygon);
-      return (
-        <Group>
-          <Path path={path} color={color[item.tone]} />
-          {item.tint ? <Path path={path} color={color[item.tint.tone]} opacity={item.tint.opacity} /> : null}
-        </Group>
-      );
-    }
     case 'objekt':
       return <ObjectArt at={item.at} art={item.art} foliage={foliage} appearing={item.appearing} />;
     case 'wahrzeichen':

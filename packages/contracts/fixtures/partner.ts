@@ -7,12 +7,13 @@ import {
   PartnerPhotoList,
   PartnerPhotoRequest,
   PartnerSummaryEnvelope,
+  RequestUncoupling,
   RevocationNotice,
   SendEncouragement,
   ThankEncouragements,
 } from '../src/partner.ts';
 import { fixtures, without } from './define.ts';
-import { anna, coupling, encouragement, notice, now, philipp, projection, timeZone, today } from './ids.ts';
+import { anna, coupling, encouragement, notice, now, philipp, projection, sharedAction, timeZone, today } from './ids.ts';
 
 const envelopeBase = {
   id: projection,
@@ -215,6 +216,15 @@ export const partnerFixtures = {
       'ohne Anfeuerung': { encouragementIds: [] },
       'doppelte ID': { encouragementIds: [encouragement, encouragement] },
       'mit Danke-Zeitpunkt': { encouragementIds: [encouragement], thankedAt: now },
+    },
+  }),
+  RequestUncoupling: fixtures(RequestUncoupling, {
+    valid: { 'Entkopplung': { actionId: sharedAction } },
+    invalid: {
+      // Kopplung und Partner bestimmt der Server aus der Sitzung, nie aus der Nutzlast.
+      'mit Kopplung': { actionId: sharedAction, couplingId: coupling },
+      'mit Partner': { actionId: sharedAction, partnerPersonId: anna },
+      'ohne ID': {},
     },
   }),
   EncouragementRecord: fixtures(EncouragementRecord, {

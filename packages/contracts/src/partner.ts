@@ -265,6 +265,19 @@ export function thankEncouragementsKey(encouragementIds: readonly EntityId[]): s
 }
 
 /**
+ * Nutzlast des Fachbefehls `requestUncoupling` (Spezifikation 5, Abschnitte 5 und 10): nur die ID der gemeinsamen
+ * Aktion vom Typ `entkoppeln`, die das Gerät vergibt. Kopplung und Partner bestimmt der Server aus der Sitzung, nie
+ * aus der Nutzlast; er nimmt die Entkopplung einseitig und sofort an.
+ */
+export const RequestUncoupling = z.strictObject({ actionId: EntityId });
+export type RequestUncoupling = z.infer<typeof RequestUncoupling>;
+
+/** Fachlicher Schlüssel von `requestUncoupling`: je Entkopplung genau einer. */
+export function requestUncouplingKey(actionId: EntityId): string {
+  return `entkoppeln:${actionId}`;
+}
+
+/**
  * Kanonische Anfeuerung im Sync, lesbar für beide aktiven Mitglieder der Kopplung. `sentAt` ist das
  * `createdAt` des Absenders; Tag, Zone und Offset sind ebenfalls die des Absenders. Kein generisches
  * Update: Es ändern sie nur `sendEncouragement` und `thankEncouragements`.

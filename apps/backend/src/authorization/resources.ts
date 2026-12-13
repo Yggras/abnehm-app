@@ -532,6 +532,52 @@ const sharedActionDecisionRule = byId(
   { onlyOperations: ['befehl'] },
 );
 
+/**
+ * Die maßgebliche Kopplung einer Entkopplung: die aktive der Person, sonst ihre zuletzt beendete. Die Person
+ * ist Mitglied; `null`, wenn sie nie gekoppelt war.
+ */
+async function latestCouplingOf(db: DbExecutor, personId: string): Promise<{ couplingId: string; partnerPersonId: string } | null> {
+  const own = await first(
+    db
+      .select({ couplingId: couplingMember.couplingId })
+      .from(couplingMember)
+      .innerJoin(coupling, eq(coupling.id, couplingMember.couplingId))
+      .where(eq(couplingMember.personId, personId))
+      .orderBy(sql`${coupling.status} = 'aktiv' desc`, sql`${coupling.endedAt} desc nulls last`, coupling.id)
+      .limit(1),
+  );
+  if (own === null) return null;
+  const partner = await first(
+    db
+      .select({ personId: couplingMember.personId })
+      .from(couplingMember)
+      .where(and(eq(couplingMember.couplingId, own.couplingId), sql`${couplingMember.personId} <> ${personId}`)),
+  );
+  return partner === null ? null : { couplingId: own.couplingId, partnerPersonId: partner.personId };
+}
+
+/**
+ * Entkoppeln beantragen (`requestUncoupling`, Spezifikation 5, Abschnitte 5 und 11; #130): ein Mitglied für seine
+ * maßgebliche Kopplung, ohne Zustimmung des Partners. Anders als bei den übrigen Kopplungsinhalten schützt die
+ * Kopplung diesen Befehl nicht (`ownerOnly`): Ist sie schon archiviert, etwa weil der Partner zuerst entkoppelt hat,
+ * erreicht der Befehl den Entkopplungs-Kern, und der antwortet `abgelehnt` (#107). Auch der Retry einer angenommenen
+ * Entkopplung bleibt so erlaubt und erhält sein gespeichertes Ergebnis statt `forbidden`. Eine bestehende ID gehört
+ * nur zu einer eigenen Entkopplung derselben Kopplung.
+ */
+const uncouplingRequestRule = {
+  ...byId('kopplungsinhalte', sharedAction, async (context, id) => {
+    const { personId } = context.actor;
+    const found = await sharedActionOf(context.db, id);
+    if (found !== null && (found.requester !== personId || found.kind !== 'entkoppeln')) return denied;
+    const latest = await latestCouplingOf(context.db, personId);
+    if (latest === null || (found !== null && found.couplingId !== latest.couplingId)) return denied;
+    return allowed({ exists: found !== null, ownerPersonId: personId, ...latest });
+  }),
+  // Als Literale, damit auch die Typprüfung der Negativtests sie kennt (`DimensionsOf`).
+  onlyOperations: ['befehl'],
+  ownerOnly: true,
+} as const satisfies EntityRule<'kopplungsinhalte', 'id'>;
+
 async function challengeOf(db: DbExecutor, id: EntityId) {
   return first(db.select({ couplingId: challenge.couplingId, proposer: challenge.proposerPersonId }).from(challenge).where(eq(challenge.id, id)));
 }
@@ -704,6 +750,7 @@ export const resourceEntities = {
   shared_action: sharedActionRule,
   shared_action_request: sharedActionRequestRule,
   shared_action_decision: sharedActionDecisionRule,
+  uncoupling_request: uncouplingRequestRule,
   challenge: coupled('kopplungsinhalte', challenge, inCoupling(challenge)),
   challenge_proposal: challengeProposalRule,
   challenge_decision: challengeDecisionRule,

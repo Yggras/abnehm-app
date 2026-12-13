@@ -247,6 +247,27 @@ export const sharingTexts = {
   next: 'Weiter',
 } as const;
 
+/**
+ * Texte von „Kopplung beenden“ (Spezifikation 5, Abschnitt 5; #130). Wörtlich aus der Spezifikation: der Button, die
+ * Folgen im Bestätigungsdialog (als Sätze), der Offline-Hinweis und „Zurückziehen“. Titel, „Gekoppelt bleiben“ und der
+ * Hinweis, solange die Entkopplung online gesendet wird, sind Designwerte (nicht belegt).
+ */
+export const uncouplingTexts = {
+  uncouple: 'Kopplung beenden',
+  confirmTitle: (name: string) => `Kopplung mit ${name} beenden?`,
+  consequences: (name: string) => [
+    `${name} sieht sofort nichts mehr von dir.`,
+    'Momo und eure Insel werden archiviert.',
+    `Koppelst du dich wieder mit ${name}, kommen sie zurück.`,
+    'Bereits gemachte Screenshots kann die App nicht zurückholen.',
+  ],
+  stay: 'Gekoppelt bleiben',
+  confirm: 'Kopplung beenden',
+  pendingOffline: (name: string) => `Entkopplung vorgemerkt – ${name} sieht deine Daten noch, bis du wieder online bist`,
+  pendingOnline: 'Kopplung wird beendet …',
+  withdraw: 'Zurückziehen',
+} as const;
+
 /** Verlauf hinter „Alle anzeigen“ (Spezifikation 5, Abschnitt 2; #124): Überschriften wörtlich aus der Spezifikation. */
 export const historyTexts = {
   thisWeek: 'Diese Woche',

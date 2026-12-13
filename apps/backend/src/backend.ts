@@ -10,6 +10,7 @@ import { createInvitationLimiter } from './coupling/invitation-limiter.ts';
 import { invitationRoutes } from './coupling/invitations.ts';
 import { createInviteCodes, type InvitationSettings } from './coupling/invite-codes.ts';
 import { createSharedActions } from './coupling/shared-actions.ts';
+import { createUncouplingCommand } from './coupling/request-uncoupling.ts';
 import { createUncoupling } from './coupling/uncoupling.ts';
 import { completeDailyGoalCommand, dailyGoalCompletionEntity, grantDailyBonusCommand } from './daily-goals/completions.ts';
 import { energyBookingEntity } from './energy/bookings.ts';
@@ -147,7 +148,7 @@ export function createBackend({
   sync.registerPrePullStep('island_events', generateIslandEvents);
   // Momo ankleiden (#206): Accessoire aus dem gemeinsamen Schrank an- und ablegen, Last-Write-Wins.
   sync.registerCommand(dressMomoCommand);
-  // Entkopplungs-Kern: Spezifikation 4 meldet ihre Beobachter an, Spezifikation 5 ruft ihn aus `requestUncoupling` auf.
+  // Entkopplungs-Kern: Spezifikation 4 meldet ihre Beobachter an, `requestUncoupling` (#130, unten) ruft ihn auf.
   const uncoupling = createUncoupling();
   // Gemeinsame Challenges (#210, #211): Vorschlag, Annahme mit den Anteilen aus dem Wochenplan, Beenden, der Verfall
   // nach 48 Stunden und der Ablauf vor jedem Pull; beim Entkoppeln enden offene Vorschläge und die laufende Challenge
@@ -200,12 +201,15 @@ export function createBackend({
   for (const projector of partnerSummaryProjectors) partnerProjections.registerProjector(projector);
   for (const entity of [...partnerProjectionEntities, ...sharingSyncEntities({ clock, securityLog })]) sync.registerEntity(entity);
   sync.registerPrePullStep('partner_projections', partnerProjections.prePullStep);
-  // Partner & Benachrichtigungen (Spezifikation 5): die Benachrichtigungseinstellung je Person (#132), Anfeuern (#123)
-  // und Danke (#126).
+  // Partner & Benachrichtigungen (Spezifikation 5): die Benachrichtigungseinstellung je Person (#132), Anfeuern (#123),
+  // Danke (#126) und Entkoppeln (#130).
   sync.registerEntity(notificationSettingEntity);
   sync.registerEntity(encouragementEntity);
   sync.registerCommand(sendEncouragementCommand);
   sync.registerCommand(thankEncouragementsCommand);
+  // Entkoppeln (#130): ruft den Kern auf und ergänzt Intent und Sicherheitslog.
+  const uncouplingCommand = createUncouplingCommand({ uncoupling, securityLog });
+  sync.registerCommand(uncouplingCommand.command);
   // Einladungscodes unter dem Einladungs-Secret; der Seeder des Development-Backends bildet damit die HMACs geseedeter Codes (#120).
   const inviteCodes = createInviteCodes(invitationSettings.codeSecret);
   const invitations = invitationRoutes({
@@ -244,6 +248,7 @@ export function createBackend({
     partnerProjections,
     sharedActions,
     uncoupling,
+    uncouplingCommand,
     inviteCodes,
     jobs,
     pushDelivery,

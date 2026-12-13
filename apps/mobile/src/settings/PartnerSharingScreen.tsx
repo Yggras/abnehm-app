@@ -13,11 +13,12 @@ import { SharingLoading, SharingSwitches } from '../partner/SharingSwitches';
 import { sharingTexts } from '../partner/texts';
 import { ScreenFrame } from '../shell/ScreenFrame';
 import { titleOf } from '../shell/texts';
+import { UncouplingArea } from './UncouplingArea';
 
 /**
  * Seite „Partner & Freigaben“ (Spezifikation 5, Abschnitt 6; #129). Solo: „Nicht gekoppelt“ mit den Wegen zum
- * Koppeln. Gekoppelt: Kopf mit Avatar, Partner und Beginn der Kopplung, darunter die Schalter der eigenen Freigaben.
- * „Kopplung beenden“ kommt mit dem Entkoppeln (#130).
+ * Koppeln. Gekoppelt: Kopf mit Avatar, Partner und Beginn der Kopplung, darunter die Schalter der eigenen Freigaben
+ * und „Kopplung beenden“ (#130).
  */
 export function PartnerSharingScreen({ target }: RouteScreenProps<'settings'>) {
   const partner = usePartner();
@@ -32,6 +33,7 @@ export function PartnerSharingScreen({ target }: RouteScreenProps<'settings'>) {
         <>
           <CoupledHeader sharing={sharing} />
           <SharingSwitches partner={partner} sharing={sharing} />
+          <UncouplingArea partner={partner} sharing={sharing} />
         </>
       )}
     </ScreenFrame>

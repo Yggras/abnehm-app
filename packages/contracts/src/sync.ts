@@ -36,6 +36,9 @@ export const CommandType = z.enum([
   'contributeToProject', 'dressMomo', 'claimEventReward', 'markEventsSeen', 'proposeChallenge',
   'decideChallengeProposal', 'withdrawChallengeProposal', 'endChallenge', 'sendEncouragement',
   'thankEncouragements', 'requestUncoupling',
+  // Nur für Tests des Befehlsrahmens (`testCommandType` in den Fixtures); kein Bereich meldet ihn an, deshalb lehnt
+  // der Server ihn wie jeden nicht angemeldeten Befehl ab.
+  'testCommand',
 ]);
 export type CommandType = z.infer<typeof CommandType>;
 

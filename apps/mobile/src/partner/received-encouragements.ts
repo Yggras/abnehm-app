@@ -11,7 +11,7 @@ import { encouragement } from '../local-db/schema';
 import { sqliteOf } from '../local-db/sqlite';
 import type { LocalCommand, SyncWriter } from '../sync';
 
-import { activePartner, type ActivePartner } from './encouragement';
+import { activePartner, type ActivePartner } from './coupling-state';
 import { encouragementEventTexts } from './texts';
 import type { WirEvent } from './wir-events';
 

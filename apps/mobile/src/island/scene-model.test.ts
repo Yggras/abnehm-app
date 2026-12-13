@@ -229,7 +229,8 @@ describe('Nebel', () => {
 });
 
 describe('Gebietsfreischaltung (#204)', () => {
-  // Die ausgelieferte Insel: Grundinsel nach dem Schlüpfen, Gebiet 1 (Schilfwiese) bis Level 4 unter Nebel.
+  // Die ausgelieferte Insel: Grundinsel nach dem Schlüpfen, die sieben Gebiete bis zu ihrem Formlevel unter Nebel (#205).
+  const later = ['kieselbucht', 'waldrand', 'duenenstrand', 'steingarten', 'windhoehe', 'lagunenriff'];
   const hatched = hatching(gameCatalog, { proposerPersonId: anna, proposerRole: 'natur', partnerPersonId: philipp }).fields;
   const unlocked = areaUnlockAt(gameCatalog, { level: 4, sides: sidesOf(gameCatalog, hatched)! })!;
   const sceneOf = (fields: typeof hatched, unlockedAreas: readonly string[], transformation: IslandSceneRequest['transformation'] = null) =>
@@ -239,9 +240,9 @@ describe('Gebietsfreischaltung (#204)', () => {
     const before = sceneOf(hatched, []);
     const after = sceneOf([...hatched, ...unlocked.fields], ['schilfwiese']);
 
-    expect(ofType(before.items, 'nebel').map((item) => item.area)).toEqual(['schilfwiese']);
+    expect(ofType(before.items, 'nebel').map((item) => item.area)).toEqual(['schilfwiese', ...later]);
     expect(before.hitAt(centerOf(before, 'schilfwiese:0:-1'))).toEqual({ type: 'nebel', area: 'schilfwiese' });
-    expect(ofType(after.items, 'nebel')).toEqual([]);
+    expect(ofType(after.items, 'nebel').map((item) => item.area)).toEqual(later);
     expect(after.hitAt(centerOf(after, 'schilfwiese:0:-1'))).toEqual({ type: 'feld', field: 'schilfwiese:0:-1', kind: 'ecke', owner: 'self' });
     expect(after.hitAt(centerOf(after, 'schilfwiese:15:-1'))).toMatchObject({ owner: 'partner' });
   });
@@ -251,8 +252,9 @@ describe('Gebietsfreischaltung (#204)', () => {
     const scene = sceneOf([...hatched, ...unlocked.fields], ['schilfwiese'], { from, lifting: areaCells(gameCatalog, ['schilfwiese']) });
 
     expect(ofType(scene.items, 'momo')).toMatchObject([{ from }]);
-    expect(ofType(scene.items, 'nebel')).toMatchObject([{ area: 'schilfwiese', lifting: true, opacity: 0.85 }]);
-    expect(ofType(scene.items, 'nebel')[0]!.cells).toHaveLength(80);
+    const lifting = ofType(scene.items, 'nebel').filter((item) => item.lifting);
+    expect(lifting).toMatchObject([{ area: 'schilfwiese', lifting: true, opacity: 0.85 }]);
+    expect(lifting[0]!.cells).toHaveLength(80);
     // Der abziehende Nebel sperrt nichts: Ein Tipp trifft schon das Feld.
     expect(scene.hitAt(centerOf(scene, 'schilfwiese:0:-1'))).toMatchObject({ type: 'feld' });
     // Die Ansicht schwenkt zur Mitte des Gebiets. Felder (0..15, −5..−1) mit oberer Ecke ((x − y) · 32, (x + y) · 16):
