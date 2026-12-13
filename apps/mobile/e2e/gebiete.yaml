@@ -29,8 +29,14 @@ name: Gebiet bei Level 43 und endloses Gebiet bei 49
     timeout: 60000
 - takeScreenshot: gebiete-1-verwandlung
 - takeScreenshot: gebiete-2-nebel
-- waitForAnimationToEnd:
-    timeout: 5000
+# Die Szene dauert 2,8 s (Überblendung, Schwenk, Nebel). Der Seed legt rund 4 300 Zeilen auf dem Gerät ab; unter
+# Last begann sie im Simulator erst später, und `waitForAnimationToEnd` hielt das ruhige Bild davor für das Ende
+# (Lauf vom 13.12.2026: nach 5 s noch Nebel, nach 10 s abgezogen). Maestro hat kein Warten nach Zeit; das optionale
+# Warten auf einen nie sichtbaren Text gibt der Szene 10 s.
+- extendedWaitUntil:
+    visible: "nie-sichtbar-szene-abwarten"
+    timeout: 10000
+    optional: true
 - takeScreenshot: gebiete-3-lagunenriff
 
 # Entdeckung im Sheet „Ereignisse“ ------------------------------------------------------------------------
@@ -46,6 +52,9 @@ name: Gebiet bei Level 43 und endloses Gebiet bei 49
 - extendedWaitUntil:
     visible: "Drachenei liegt jetzt in deinem Lager"
     timeout: 10000
+# Die Vorschau der Bestätigung zeichnet Skia einen Moment nach dem Text (Lauf vom 13.12.2026: leere Kachel ohne Warten).
+- waitForAnimationToEnd:
+    timeout: 5000
 - takeScreenshot: gebiete-5-abgeholt
 - runFlow:
     when:
@@ -66,10 +75,11 @@ name: Gebiet bei Level 43 und endloses Gebiet bei 49
 
 # Die Entdeckungs-Baupläne im Bau-Sheet -------------------------------------------------------------------
 - tapOn: "Bauen"
+# Die Pfahlhütte ist mit 24 Energie eine der teuersten und steht weit unten in der langen Liste (Level 43).
 - scrollUntilVisible:
     element: "Pfahlhütte.*"
     direction: DOWN
-    timeout: 20000
+    timeout: 90000
 - assertVisible: "Schatztruhe.*"
 - takeScreenshot: gebiete-6-bauplaene
 
@@ -104,4 +114,5 @@ name: Gebiet bei Level 43 und endloses Gebiet bei 49
     timeout: 10000
 - assertVisible: "Neues Gebiet: Wiesenland"
 - assertNotVisible: "Für dein Lager.*"
+# Gesehen ist die Entdeckung mit dem Öffnen; ohne Deko bleibt sie bis zum Schließen des Sheets stehen.
 - takeScreenshot: gebiete-9-endlos-entdeckung
