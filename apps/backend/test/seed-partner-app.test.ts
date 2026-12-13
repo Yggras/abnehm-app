@@ -266,7 +266,9 @@ describe('Szenario nach_entkopplung', () => {
       expect(server[table]?.every(({ deleted_at }) => deleted_at !== null)).toBe(true);
     }
     // `requestUncoupling` (#130): Philipp erhält die neutrale Information, das Sicherheitslog die Entkopplung ohne Inhalte.
+    // Der Intent von Annas Deko-Geschenk aus `gekoppelt` (#198) bleibt unverändert.
     expect(server.notification_intent).toEqual([
+      expect.objectContaining({ recipient_person_id: seedIds.person.philipp, type: 'deko_geschenk', payload: expect.objectContaining({ actionId: seedIds.sharedAction.dekoGeschenk }) }),
       expect.objectContaining({ recipient_person_id: seedIds.person.philipp, type: 'entkopplung', payload: { actionId: seedIds.sharedAction.annasEntkopplung, senderDisplayName: 'Anna' } }),
     ]);
     const logged = await world.backend.database.db.select({ type: securityLog.eventType, accountId: securityLog.accountId, details: securityLog.details }).from(securityLog).where(eq(securityLog.eventType, 'entkopplung'));
