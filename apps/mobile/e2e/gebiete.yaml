@@ -4,7 +4,7 @@
 # Seed `gebiet-43` als Philipp: Die Insel ist auf Level 43, alle sieben Gebiete sind freigeschaltet, die Entdeckung des
 # Lagunenriffs wartet. Das Gerät hat Momo im Tab „Momo“ zuletzt auf Level 42 gesehen. Beim Öffnen des Tabs verwandelt
 # sich der Flügling in den Lagunendrachen, die Ansicht schwenkt zum Lagunenriff, und der Nebel zieht ab. Philipp holt
-# das Drachenei ab und findet die Pfahlhütte im Bau-Sheet. Danach Seed `endlos-49`: Hinter dem Lagunenriff liegt das
+# das Drachenei ab und findet die Pfahlhütte im Bau-Sheet (nur iOS, siehe unten). Danach Seed `endlos-49`: Hinter dem Lagunenriff liegt das
 # erste endlose Gebiet aus dem Wiesenland, ohne Deko. Nicht im Standardumfang von `scripts/e2e-run`; Aufruf mit
 # `--ablauf gebiete`.
 appId: ${APP_ID}
@@ -77,15 +77,22 @@ name: Gebiet bei Level 43 und endloses Gebiet bei 49
     timeout: 10000
 
 # Die Entdeckungs-Baupläne im Bau-Sheet -------------------------------------------------------------------
-- tapOn: "Bauen"
-# Die Pfahlhütte ist mit 24 Energie eine der teuersten und steht weit unten in der langen Liste (Level 43). Maestro
-# liest nach jedem Wischen die Hierarchie aus; im frisch gestarteten Emulator reichten 90 s nicht (13.12.2026).
-- scrollUntilVisible:
-    element: "Pfahlhütte.*"
-    direction: DOWN
-    timeout: 240000
-- assertVisible: "Schatztruhe.*"
-- takeScreenshot: gebiete-6-bauplaene
+# Die Pfahlhütte ist mit 24 Energie einer der teuersten eigenen Baupläne und steht weit unten in der langen Liste
+# (Level 43, rund 12 Seiten; nach dem Preis sortiert, danach die Rolle der Partnerin, `build-options.ts`). Maestro
+# liest nach jedem Wischen die Hierarchie aus. Im Android-Emulator dauerte das mit den vielen Vorschauen
+# minutenlang: In 33 Minuten kam es nur bis 19 Energie (E2E-Binary, 13.12.2026). Auf iOS bleibt der Schritt; auf
+# Android belegt die Entdeckungskarte oben dieselben Baupläne.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn: "Bauen"
+      - scrollUntilVisible:
+          element: "Pfahlhütte.*"
+          direction: DOWN
+          timeout: 240000
+      - assertVisible: "Schatztruhe.*"
+      - takeScreenshot: gebiete-6-bauplaene
 
 # Endloses Gebiet bei 49 ----------------------------------------------------------------------------------
 - launchApp:
