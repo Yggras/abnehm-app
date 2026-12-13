@@ -19,6 +19,9 @@ export const RoleRequestPayload = z.strictObject({
   senderDisplayName: DisplayName,
 });
 
+/** Nutzlast von `deko_geschenk` an die beschenkte Person (Spezifikation 4, Abschnitt 12; #198). */
+export const DecoGiftPayload = z.strictObject({ actionId: EntityId, decoKey: CatalogKey, senderDisplayName: DisplayName });
+
 /** Nutzlast von `challenge_vorschlag` an den Partner (Spezifikation 4, Abschnitt 10; #210). */
 export const ChallengeProposalPayload = z.strictObject({
   challengeId: EntityId,
@@ -50,7 +53,7 @@ const payloads = {
   challenge_vorschlag: ChallengeProposalPayload,
   challenge_erfolg: ChallengeSuccessPayload,
   rollen_anfrage: RoleRequestPayload,
-  deko_geschenk: z.strictObject({ actionId: EntityId, decoKey: CatalogKey, senderDisplayName: DisplayName }),
+  deko_geschenk: DecoGiftPayload,
   entkopplung: UncouplingNotificationPayload,
 };
 

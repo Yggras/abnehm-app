@@ -10,7 +10,7 @@ import { notificationIntentId } from '../src/notifications.ts';
 import { currentSyncSchemaVersion, OutboxOperation } from '../src/sync.ts';
 import { buildSeedState, changedOnServer, pulledBy, withDeviceState, type SeedEntity, type SeedPart } from './build.ts';
 import { visitEntities, visitWish, type SeedVisit } from './ereignisse.ts';
-import { gekoppeltExtensions, gekoppeltParts, gekoppeltPartsBuilt, gekoppeltPartsVisited, vorDemSchluepfenParts } from './gekoppelt.ts';
+import { gekoppeltExtensions, gekoppeltExtensionsOhneGeschenk, gekoppeltParts, gekoppeltPartsBuilt, gekoppeltPartsVisited, vorDemSchluepfenParts, withDecoGiftIntent } from './gekoppelt.ts';
 import { seedAccounts, seedClock, seedDayEnds, seedDays, seedIds, seedInstallations } from './ids.ts';
 import { SeedExtensions, SeedManifest, type SeedRow, type SeedState } from './manifest.ts';
 import { seedCompletion, seedCreated as created, seedDailyGoals } from './rows.ts';
@@ -211,7 +211,7 @@ export const haelfteVollManifest = SeedManifest.parse({
     { type: 'sync', installation: android },
   ],
   target: haelfteVollState,
-  extensions: gekoppeltExtensions,
+  extensions: gekoppeltExtensionsOhneGeschenk,
 });
 
 /** Die Geräte gehen zur Uhr des Manifests online; zu ihr nimmt der Server alles an. */
@@ -273,11 +273,14 @@ function serverBuild(state: SeedState, build: SeedBuild, n: number, accepted: re
 
 function doppelausgabe() {
   const ops = seedIds.operation.doppelausgabe;
-  const synced = buildSeedState({
-    parts: gekoppeltParts,
-    createdAt: now,
-    devices: { [iphone]: { personId: philipp, cursor: 'latest' }, [ipad]: { personId: philipp, cursor: 'latest' } },
-  });
+  // Mit dem Intent von Annas offenem Deko-Geschenk wie in `gekoppelt` (#198).
+  const synced = withDecoGiftIntent(
+    buildSeedState({
+      parts: gekoppeltParts,
+      createdAt: now,
+      devices: { [iphone]: { personId: philipp, cursor: 'latest' }, [ipad]: { personId: philipp, cursor: 'latest' } },
+    }),
+  );
   const initial = changedOffline(
     changedOffline(synced, iphone, doppelBauten.iphone.map((build, index) => offlineBuild(build, numberOf('iphone', index), ops.iphone[index]!))),
     ipad,
@@ -363,11 +366,14 @@ function serverPlaced(state: SeedState, n: number, fieldId: string | null): Seed
 }
 
 function feldkonflikt() {
-  const synced = buildSeedState({
-    parts: gekoppeltParts,
-    createdAt: now,
-    devices: { [iphone]: { personId: philipp, cursor: 'latest' }, [ipad]: { personId: philipp, cursor: 'latest' } },
-  });
+  // Mit dem Intent von Annas offenem Deko-Geschenk wie in `gekoppelt` (#198).
+  const synced = withDecoGiftIntent(
+    buildSeedState({
+      parts: gekoppeltParts,
+      createdAt: now,
+      devices: { [iphone]: { personId: philipp, cursor: 'latest' }, [ipad]: { personId: philipp, cursor: 'latest' } },
+    }),
+  );
   const initial = konfliktZuege.reduce((state, zug) => changedOffline(state, zug.installation, [offlinePlace(synced, zug)]), synced);
   // Erst das iPhone: seine Laterne kommt aufs Feld. Dann das iPad: Seine Laterne verdrängt die des iPhones ins Lager.
   const server = changedOnServer(initial, {
@@ -479,7 +485,7 @@ export const ereignisseVollManifest = SeedManifest.parse({
   // Philipps Pull erzeugt die Besucher des Tages: nur Annas; ihren Ereignisstand sieht Philipps Gerät nicht.
   steps: [{ type: 'sync', installation: iphone }],
   target: ereignisseVollStates.target,
-  extensions: gekoppeltExtensions,
+  extensions: gekoppeltExtensionsOhneGeschenk,
 });
 
 /**
@@ -713,7 +719,7 @@ export const levelaufstiegAusstehendManifest = SeedManifest.parse({
     { type: 'sync', installation: iphone },
   ],
   target: levelaufstiegAusstehendStates.target,
-  extensions: gekoppeltExtensions,
+  extensions: gekoppeltExtensionsOhneGeschenk,
 });
 
 /**
@@ -765,5 +771,5 @@ export const formwechselManifest = SeedManifest.parse({
   initial: formwechselState,
   steps: [{ type: 'sync', installation: iphone }],
   target: formwechselState,
-  extensions: gekoppeltExtensions,
+  extensions: gekoppeltExtensionsOhneGeschenk,
 });

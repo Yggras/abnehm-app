@@ -15,6 +15,7 @@ import { islandField, islandObject } from '../local-db/schema';
 import { sqliteOf } from '../local-db/sqlite';
 import type { LocalCommand } from '../sync';
 import { buildObjectCommand } from './build-object';
+import { readDecoGifts } from './deco-gift';
 import { occupantOf, onlyTheGameService, playingRole, type IslandCommandDependencies } from './island-access';
 
 // Aufwerten und Platzieren in der App (Spezifikation 4, Abschnitte 2.5, 7 und 11; Spezifikation 0,
@@ -22,13 +23,17 @@ import { occupantOf, onlyTheGameService, playingRole, type IslandCommandDependen
 // lokal sofort mit ihrer Outbox-Operation in einer Transaktion; die eigene Hälfte wächst beim Aufwerten
 // mit. Das Gerät wertet nur bei ausreichendem lokalem Bestand auf und platziert nur auf freie eigene
 // Felder, nach denselben Spielregeln wie der Server. Einlagern ist Platzieren im Lager, Platzieren ist
-// kostenlos. Lehnt der Server dauerhaft ab, verschwindet die Buchung und die Stufe fällt zurück; nennt die
-// Ablehnung das Objekt kanonisch, übernimmt die Engine danach diesen Stand.
+// kostenlos; ein für ein Geschenk vorgemerktes Stück bleibt bis zur Entscheidung liegen (#198). Lehnt der
+// Server dauerhaft ab, verschwindet die Buchung und die Stufe fällt zurück; nennt die Ablehnung das Objekt
+// kanonisch, übernimmt die Engine danach diesen Stand.
 
 const catalog = indexCatalog(gameCatalog);
 
-/** Nur auf dem Gerät: kein eigenes Objekt einer geschlüpften, aktiven Insel, oder das Zielfeld ist belegt. */
-type DeviceRefusal = Readonly<{ type: 'verboten'; reason: 'kein_eigenes_objekt' | 'feld_belegt' }>;
+/**
+ * Nur auf dem Gerät: kein eigenes Objekt einer geschlüpften, aktiven Insel, das Zielfeld ist belegt, oder das Stück ist
+ * für ein offenes Geschenk vorgemerkt (#198).
+ */
+type DeviceRefusal = Readonly<{ type: 'verboten'; reason: 'kein_eigenes_objekt' | 'feld_belegt' | 'vorgemerkt' }>;
 
 export type UpgradeOutcome = Readonly<{ type: 'aufgewertet'; level: 2 | 3; price: number }> | UpgradeRefusal | DeviceRefusal;
 
@@ -91,6 +96,9 @@ export function placeObject(tx: TransactionContext, { writer, newId, clock }: Is
   const found = ownObject(tx, request.islandObjectId);
   if (found === null) return noOwnObject;
   const { object, personId, role } = found;
+  if (readDecoGifts(tx, { couplingId: EntityId.parse(object.couplingId), personId }).some((gift) => gift.by === 'self' && gift.islandObjectId === object.id)) {
+    return { type: 'verboten', reason: 'vorgemerkt' };
+  }
   const db = sqliteOf(tx);
   const fieldId = request.target.type === 'feld' ? request.target.fieldId : null;
   if (fieldId !== null) {

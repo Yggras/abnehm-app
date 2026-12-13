@@ -10,7 +10,7 @@ import { islandContentId, islandEventId } from '../src/island-records.ts';
 import { notificationIntentId } from '../src/notifications.ts';
 import { currentSyncSchemaVersion, OutboxOperation } from '../src/sync.ts';
 import { buildSeedState, changedOnServer, type SeedEntity } from './build.ts';
-import { gekoppeltExtensions, gekoppeltPartsBuilt } from './gekoppelt.ts';
+import { gekoppeltExtensionsOhneGeschenk, gekoppeltPartsBuilt } from './gekoppelt.ts';
 import { seedAccounts, seedClock, seedDays, seedIds, seedInstallations } from './ids.ts';
 import { SeedManifest, type SeedRow, type SeedState, type SeedValue } from './manifest.ts';
 import { levelUnlockEntities } from './spielverlauf.ts';
@@ -265,5 +265,5 @@ export const projektAbschlussManifest = SeedManifest.parse({
   // Philipps Sync: Push mit dem Abschluss, danach der Pull mit Annas Einzahlung, beiden Projekten und dem Aufstieg.
   steps: [{ type: 'sync', installation: iphone }],
   target: projektAbschlussStates.target,
-  extensions: gekoppeltExtensions,
+  extensions: gekoppeltExtensionsOhneGeschenk,
 });

@@ -207,6 +207,8 @@ export const seedIds = {
   buildCommand: (n: number) => id('0054', n),
   /** Aufwertungen gebauter Objekte (#205): je Objekt `n` und Zielstufe eine Befehls-ID. */
   upgradeCommand: (n: number, toLevel: 2 | 3) => id('0060', 10 * n + toLevel),
+  /** Deko im Lager, die kein Bau ist (#198): Annas Seestern, den sie Philipp in `gekoppelt` schenkt. */
+  decoObject: { annasSeestern: id('0061', 1) },
   /** IDs der Spielbefehle `placeObject` (#194), fortlaufend. */
   placeCommand: (n: number) => id('0055', n),
   /** Projekteinzahlungen (#208) und die IDs ihrer Spielbefehle, je Einzahlung dieselbe laufende Nummer. */

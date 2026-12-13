@@ -1,17 +1,20 @@
 import type { EntityId } from '@abnehm/contracts/base';
 import type { IslandRole } from '@abnehm/contracts/island';
 import type { IslandObjectOrigin } from '@abnehm/contracts/island-records';
-import { decidePlacement, decideUpgrade, nextStage } from '@abnehm/game-rules/building';
+import { decideGift, decidePlacement, decideUpgrade, nextStage } from '@abnehm/game-rules/building';
 import type { ArtKey, CatalogIndex } from '@abnehm/game-rules/catalog';
 import type { IslandFieldOwner } from '@abnehm/game-rules/hatching';
 
+import type { DecoGift } from './deco-gift';
 import type { ObjectFacts, PlacedObject, StoredObject } from './hatched-island';
 
 // Optionen für Objekt-Sheet, Lager und Umstellen (Spezifikation 4, Abschnitte 3 und 7; #194): was ein
 // angetipptes Objekt anbietet, was das Lager zeigt und welche Felder beim Umstellen und Platzieren
 // leuchten. Ob aufgewertet oder platziert werden darf und was fehlt, entscheiden dieselben Spielregeln wie
 // die lokalen Befehle (`decideUpgrade`, `decidePlacement`, geprüft wie auf dem Gerät). Ob ein Feld frei
-// ist, prüfen diese Optionen wie die Befehle selbst.
+// ist, prüfen diese Optionen wie die Befehle selbst. Dazu Deko schenken (#198): Deko im Lager lässt sich
+// verschenken (`decideGift`), ein vorgemerktes Stück zurückziehen statt platzieren, und Geschenke des Partners
+// stehen zum Annehmen oder Ablehnen oben im Lager.
 
 /** Was die Optionen aus der geschlüpften Insel brauchen (`HatchedIsland`). */
 export type ObjectSituation = Readonly<{
@@ -23,6 +26,8 @@ export type ObjectSituation = Readonly<{
   fields: readonly IslandFieldOwner[];
   objects: readonly PlacedObject[];
   storage: readonly StoredObject[];
+  /** Offene Deko-Geschenke in beide Richtungen (#198). */
+  gifts: readonly DecoGift[];
 }>;
 
 /** Was Aufwerten anbietet: möglich mit Preis, zu teuer mit „Noch ‹n› Energie“, oder gar nicht. */
@@ -44,7 +49,14 @@ export type StorageKind =
   | Readonly<{ type: 'challenge' }>
   | Readonly<{ type: 'deko' }>;
 
-export type StorageItem = Readonly<{ id: EntityId; name: string; art: ArtKey; kind: StorageKind; canPlace: boolean }>;
+/** Was ein Stück im Lager zum Verschenken bietet (#198): Verschenken, Zurückziehen eines vorgemerkten, oder nichts. */
+export type GiftOption = Readonly<{ type: 'verschenkbar' }> | Readonly<{ type: 'vorgemerkt'; actionId: EntityId }> | Readonly<{ type: 'keins' }>;
+
+/** `canPlace` gilt nur für ein nicht vorgemerktes Stück mit passendem freiem Feld. */
+export type StorageItem = Readonly<{ id: EntityId; name: string; art: ArtKey; kind: StorageKind; canPlace: boolean; gift: GiftOption }>;
+
+/** Ein offenes Geschenk des Partners; `accepted`: die eigene Annahme ist vorgemerkt. */
+export type IncomingGift = Readonly<{ actionId: EntityId; name: string; art: ArtKey; from: string; accepted: boolean }>;
 
 export type ObjectOptions = Readonly<{
   /** Das Objekt-Sheet für das Objekt auf dem Feld; `null` auf einem leeren Feld. */
@@ -53,10 +65,12 @@ export type ObjectOptions = Readonly<{
   placeFields(objectId: string): ReadonlySet<string>;
   /** Das eigene Lager in der Reihenfolge des Lesemodells. */
   storage: readonly StorageItem[];
+  /** Geschenke des Partners, die auf Antwort warten oder deren Annahme vorgemerkt ist, älteste zuerst (#198). */
+  incoming: readonly IncomingGift[];
 }>;
 
 export function objectOptions(catalog: CatalogIndex, situation: ObjectSituation): ObjectOptions {
-  const { viewerPersonId, ownRole, partnerDisplayName, energy, fields, objects, storage } = situation;
+  const { viewerPersonId, ownRole, partnerDisplayName, energy, fields, objects, storage, gifts } = situation;
   const occupied = new Set(objects.map((object) => object.fieldKey));
   const freeOwn = fields.filter((field) => field.ownerPersonId === viewerPersonId && !occupied.has(field.key));
   const person = { personId: viewerPersonId, role: ownRole };
@@ -71,9 +85,11 @@ export function objectOptions(catalog: CatalogIndex, situation: ObjectSituation)
     const deko = catalog.find('deko', catalogKey);
     return deko.type === 'found' ? deko.entry.name : catalogKey;
   };
+  // Vorgemerkt ist, wofür das Lesemodell ein eigenes offenes Geschenk nennt (`StoredObject.giftActionId`).
+  const reserved = new Set<string>(storage.flatMap((object) => (object.giftActionId === null ? [] : [object.id])));
   const placeFields = (objectId: string): ReadonlySet<string> => {
     const object = own.get(objectId);
-    if (object === undefined) return new Set();
+    if (object === undefined || reserved.has(objectId)) return new Set();
     return new Set(freeOwn.filter((field) => decidePlacement(catalog, { object, field, person }).type === 'erlaubt').map((field) => field.key));
   };
   const upgradeOf = (object: ObjectFacts): UpgradeOption => {
@@ -90,6 +106,10 @@ export function objectOptions(catalog: CatalogIndex, situation: ObjectSituation)
     if (object.origin === 'gebaut') return { type: 'gebaut', level: object.level };
     return object.origin === 'challenge' ? { type: 'challenge' } : { type: 'deko' };
   };
+  const giftOf = (object: StoredObject): GiftOption => {
+    if (object.giftActionId !== null) return { type: 'vorgemerkt', actionId: object.giftActionId };
+    return decideGift(catalog, { object, inStorage: true }).type === 'erlaubt' ? { type: 'verschenkbar' } : { type: 'keins' };
+  };
 
   return {
     sheetAt(fieldKey) {
@@ -100,6 +120,16 @@ export function objectOptions(catalog: CatalogIndex, situation: ObjectSituation)
       return { type: 'eigen', ...base, origin: object.origin, upgrade: upgradeOf(object), canMove: placeFields(object.id).size > 0 };
     },
     placeFields,
-    storage: storage.map((object) => ({ id: object.id, name: nameOf(object.catalogKey), art: object.art, kind: kindOf(object), canPlace: placeFields(object.id).size > 0 })),
+    storage: storage.map((object) => ({
+      id: object.id,
+      name: nameOf(object.catalogKey),
+      art: object.art,
+      kind: kindOf(object),
+      canPlace: placeFields(object.id).size > 0,
+      gift: giftOf(object),
+    })),
+    incoming: gifts
+      .filter((gift) => gift.by === 'partner' && gift.createdAt !== null)
+      .map((gift) => ({ actionId: gift.actionId, name: nameOf(gift.decoKey), art: gift.art, from: partnerDisplayName, accepted: gift.accepted })),
   };
 }

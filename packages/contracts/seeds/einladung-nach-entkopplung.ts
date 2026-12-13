@@ -42,8 +42,9 @@ export const einladungNachEntkopplungManifest = SeedManifest.parse({
   // Die Geräte sind schon auf dem Stand des Servers; ein Sync ändert nichts.
   steps: nachEntkopplungManifest.installations.map(({ key }) => ({ type: 'sync', installation: key })),
   target: state,
+  // Annas Deko-Geschenk hat die Entkopplung beendet (#198); der Erweiterungspunkt beschreibt nur ein offenes.
   extensions: {
-    ...nachEntkopplungManifest.extensions,
+    mealPhotos: nachEntkopplungManifest.extensions?.mealPhotos,
     inviteCodes: { version: 1, codes: [{ invitationId: seedIds.invitation.annasEinladung, code: seedInviteCodes.annasEinladung }] },
   },
 });

@@ -58,7 +58,7 @@ describe('Aufwerten und Platzieren App ↔ Backend', { timeout: 30_000 }, () => 
     expect(placedAt(philippsPhone)).toEqual([{ id: laterne, fieldKey: 'grundinsel:1:0', art: 'laterne_2' }]);
     expect(philippsPhone.game.place(laterne, lager)).toEqual({ type: 'platziert' });
     expect(placedAt(philippsPhone)).toEqual([]);
-    expect(islandOf(philippsPhone).storage).toEqual([{ id: laterne, catalogKey: 'laterne', origin: 'gebaut', level: 2, art: 'laterne_2', giftFrom: null }]);
+    expect(islandOf(philippsPhone).storage).toEqual([{ id: laterne, catalogKey: 'laterne', origin: 'gebaut', level: 2, art: 'laterne_2', giftFrom: null, giftActionId: null }]);
     expect(philippsPhone.game.place(laterne, onField(philippsPhone, 'grundinsel:2:0'))).toEqual({ type: 'platziert' });
     // Platzieren ist kostenlos; die verbaute Energie bleibt der Insel auch im Lager.
     expect(islandOf(philippsPhone)).toMatchObject({ energy: 3, halves: { own: { halfPercent: 81 } }, storage: [] });

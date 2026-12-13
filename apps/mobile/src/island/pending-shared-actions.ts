@@ -18,8 +18,8 @@ import type { SyncWriter } from '../sync';
 import { pendingCommandPayloads } from '../sync/outbox';
 
 // Gemeinsame Aktionen in der App (Spezifikation 0, Abschnitt 9): Sie sind offline nur vorgemerkt (Spezifikation 4,
-// Abschnitt 11), ändern lokal keine Fachzeile und stehen nur in der Outbox. Die Lesemodelle von Rollenwahl (#180)
-// und Rollentausch (#196) lesen sie dort mit; die Befehle schreiben sie über den Sync-Writer.
+// Abschnitt 11), ändern lokal keine Fachzeile und stehen nur in der Outbox. Die Lesemodelle von Rollenwahl (#180),
+// Rollentausch (#196) und Deko schenken (#198) lesen sie dort mit; die Befehle schreiben sie über den Sync-Writer.
 
 /** Ergebnis eines Befehls einer gemeinsamen Aktion; `nicht_moeglich`, wenn der lokale Stand ihn nicht zulässt. */
 export type SharedActionOutcome = 'vorgemerkt' | 'nicht_moeglich';
@@ -43,12 +43,16 @@ export function pendingDecisions(tx: ReadContext): PendingDecisions {
   };
 }
 
-/** Der jüngste vorgemerkte eigene Antrag dieser Art, der nicht schon zurückgezogen ist. */
-export function pendingRequest<T extends RequestedSharedActionType>(tx: ReadContext, type: T, { decided }: PendingDecisions) {
+/** Die vorgemerkten eigenen Anträge dieser Art, die nicht schon zurückgezogen sind, in der Reihenfolge der Outbox. */
+export function pendingRequests<T extends RequestedSharedActionType>(tx: ReadContext, type: T, { decided }: PendingDecisions) {
   return pendingCommandPayloads(tx, 'requestSharedAction')
     .map((payload) => RequestSharedAction.parse(payload))
-    .filter((request): request is Extract<RequestSharedAction, { type: T }> => request.type === type && !decided.has(request.actionId))
-    .at(-1);
+    .filter((request): request is Extract<RequestSharedAction, { type: T }> => request.type === type && !decided.has(request.actionId));
+}
+
+/** Der jüngste vorgemerkte eigene Antrag dieser Art, der nicht schon zurückgezogen ist. */
+export function pendingRequest<T extends RequestedSharedActionType>(tx: ReadContext, type: T, pending: PendingDecisions) {
+  return pendingRequests(tx, type, pending).at(-1);
 }
 
 /** Die aktive Kopplung der Person samt Zustand ihrer Insel; `null` ohne aktive Kopplung. */

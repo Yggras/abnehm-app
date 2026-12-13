@@ -1,12 +1,12 @@
 import { AreaKey, EntityId, LocalDate, type BausteinKey } from '../src/base.ts';
 import type { PartnerSharingLevel } from '../src/coupling.ts';
 import type { DailyGoalSlot } from '../src/daily-goals.ts';
-import { defaultNotificationSetting, notificationSettingId } from '../src/notifications.ts';
+import { defaultNotificationSetting, notificationIntentId, notificationSettingId } from '../src/notifications.ts';
 import { partnerSummaryBounds, partnerSummaryPeriod, type PartnerDailyGoalStage } from '../src/partner.ts';
 import { buildSeedState, type SeedEntity, type SeedPart } from './build.ts';
 import { completionsOf, runningChallengePart, type SeedChallenge } from './challenge-rows.ts';
 import { seedAccounts, seedClock, seedDayEnds, seedDays, seedIds, seedImageKeys, seedInstallations, seedUtcOffsetMinutes } from './ids.ts';
-import { SeedExtensions, SeedManifest, type SeedRow } from './manifest.ts';
+import { SeedExtensions, SeedManifest, type SeedRow, type SeedState } from './manifest.ts';
 import {
   seedCompletion,
   seedCreated as created,
@@ -54,7 +54,7 @@ import { energieverlaufPart, gekoppeltBauten, type SeedBuild, type VerlaufPerson
 //
 // Zwei Inhalte reserviert das Manifest als versionierte Erweiterungspunkte (`extensions`): die
 // Bilddaten der Fotos (Spezifikation 2, seit #162 Fassung 2) und das offene Deko-Geschenk von Anna an Philipp als
-// antwortbedürftigen Vorgang (Spezifikation 4, #198). Weitere Bereiche ergänzen ihren Beitrag hier, seit #211
+// antwortbedürftigen Vorgang (Spezifikation 4, seit #198 Fassung 2). Weitere Bereiche ergänzen ihren Beitrag hier, seit #211
 // etwa die aktive Challenge „Gut getrunken“ (`gekoppeltChallenge`). Die Insel steht auf Level 3 mit 23 Energie für Philipp statt
 // auf Level 6 aus dem Design-System: Level 6 passt nicht in die Zeitleiste seit dem Zielstart
 // (Nutzerentscheidung in #191, `spielverlauf.ts`).
@@ -786,13 +786,77 @@ const annasAnfeuerung: SeedPart = {
 };
 
 /**
- * Beiträge des Szenarios `gekoppelt`; die aktive Challenge und Annas Anfeuerung zuletzt, damit die Positionen davor
- * gleich bleiben.
+ * Der antwortbedürftige Vorgang (Spezifikation 0, Abschnitt 12; Spezifikation 4, Abschnitt 13; #198): Anna hat Philipp
+ * heute um 10:20 Uhr ihren Seestern aus einem früheren Besucherwunsch geschenkt. Bis Philipp entscheidet, liegt er
+ * vorgemerkt in Annas Lager; Philipp sieht die Karte auf „Wir“ und das Geschenk oben in seinem Lager. Den Push an
+ * Philipp legt `gekoppeltState` auf den Server, wie der Antrag ihn anlegt (`decoGiftIntent`).
+ */
+export const decoGift = {
+  actionId: seedIds.sharedAction.dekoGeschenk,
+  islandObjectId: seedIds.decoObject.annasSeestern,
+  decoKey: 'seestern',
+  requestedAt: '2026-10-14T08:20:00.000Z',
+} as const;
+
+const dekoGeschenk: SeedPart = {
+  area: 'spiel',
+  entities: [
+    {
+      table: 'island_object',
+      entityType: 'island_object',
+      couplingId,
+      row: {
+        id: decoGift.islandObjectId,
+        island_id: seedIds.island.philippAnna,
+        coupling_id: couplingId,
+        owner_person_id: anna,
+        catalog_key: decoGift.decoKey,
+        origin: 'besucher',
+        level: 1,
+        field_id: null,
+        ...created('2026-10-12T17:45:00.000Z'),
+      },
+    },
+    {
+      table: 'shared_action',
+      entityType: 'shared_action',
+      couplingId,
+      row: {
+        id: decoGift.actionId,
+        coupling_id: couplingId,
+        kind: 'deko_schenken',
+        requester_person_id: anna,
+        payload: { islandObjectId: decoGift.islandObjectId, decoKey: decoGift.decoKey },
+        status: 'offen',
+        decided_at: null,
+        ...created(decoGift.requestedAt),
+      },
+    },
+  ],
+};
+
+/** Der Intent `deko_geschenk` an Philipp, wie der Antrag des Geschenks ihn anlegt (nur Server). */
+const decoGiftIntent: SeedRow = {
+  intent_id: notificationIntentId({ sourceEventId: EntityId.parse(decoGift.actionId), recipientPersonId: EntityId.parse(philipp), type: 'deko_geschenk' }),
+  source_event_id: decoGift.actionId,
+  recipient_person_id: philipp,
+  type: 'deko_geschenk',
+  message_key: 'deko_geschenk',
+  payload: { actionId: decoGift.actionId, decoKey: decoGift.decoKey, senderDisplayName: 'Anna' },
+  status: 'offen',
+  created_at: decoGift.requestedAt,
+  status_changed_at: decoGift.requestedAt,
+};
+
+/**
+ * Beiträge des Szenarios `gekoppelt`; die aktive Challenge, Annas Anfeuerung und ihr Deko-Geschenk zuletzt, damit die
+ * Positionen davor gleich bleiben.
  */
 export const gekoppeltParts: readonly SeedPart[] = [
   ...gekoppeltOhneChallengeParts,
   runningChallengePart(gekoppeltChallenge, completionsOf(gekoppeltOhneChallengeParts), seedClock.instant),
   annasAnfeuerung,
+  dekoGeschenk,
 ];
 
 /** Dieselben Beiträge vor dem Schlüpfen; Spezifikation 4 ergänzt darauf die offene Rollenwahl (`rollenwahl-offen`). */
@@ -827,22 +891,41 @@ export const gekoppeltExtensions = SeedExtensions.parse({
       { id: expiredDraft.id, account: 'philipp', imageKey: seedImageKeys.photoDraft.philippAbgelaufen, image: { width: 1_280, height: 960, rgb: [232, 200, 150] } },
     ],
   },
-  decoGift: { version: 1, state: 'reserviert', actionId: seedIds.sharedAction.dekoGeschenk, from: 'anna', to: 'philipp' },
+  // Fassung 2 (#198): Annas offenes Geschenk ihres Seesterns an Philipp.
+  decoGift: { version: 2, state: 'offen', actionId: decoGift.actionId, from: 'anna', to: 'philipp', islandObjectId: decoGift.islandObjectId, decoKey: decoGift.decoKey },
+});
+
+/** Hängt den Intent des Deko-Geschenks an die Intents auf dem Server an (#198). */
+export const withDecoGiftIntent = (state: SeedState): SeedState => ({
+  ...state,
+  server: { ...state.server, notification_intent: [...(state.server.notification_intent ?? []), decoGiftIntent] },
+});
+
+/**
+ * Erweiterungspunkte der Szenarien, die auf `gekoppelt` ohne Annas Deko-Geschenk aufbauen, etwa mit anderen Bauten
+ * oder ohne aktive Challenge: Für sie bleibt das Geschenk reserviert (Fassung 1), seine ID also frei.
+ */
+export const gekoppeltExtensionsOhneGeschenk = SeedExtensions.parse({
+  mealPhotos: gekoppeltExtensions.mealPhotos,
+  decoGift: { version: 1, state: 'reserviert', actionId: decoGift.actionId, from: 'anna', to: 'philipp' },
 });
 
 /** Ausgangszustand von `gekoppelt` und `nach_entkopplung`: beide Geräte auf dem Stand des Servers. */
-export const gekoppeltState = buildSeedState({
-  parts: gekoppeltParts,
-  createdAt: seedClock.instant,
-  devices: {
-    [seedInstallations.philippIphone.key]: { personId: philipp, cursor: 'latest' },
-    [seedInstallations.annaAndroid.key]: { personId: anna, cursor: 'latest' },
-  },
-});
+export const gekoppeltState = withDecoGiftIntent(
+  buildSeedState({
+    parts: gekoppeltParts,
+    createdAt: seedClock.instant,
+    devices: {
+      [seedInstallations.philippIphone.key]: { personId: philipp, cursor: 'latest' },
+      [seedInstallations.annaAndroid.key]: { personId: anna, cursor: 'latest' },
+    },
+  }),
+);
 
 export const gekoppeltManifest = SeedManifest.parse({
   formatVersion: 1,
   scenario: 'gekoppelt',
+  // Revision 19: Annas offenes Deko-Geschenk an Philipp mit Intent, Erweiterungspunkt `decoGift` in Fassung 2 (#198).
   // Revision 18: Annas unbedankte Anfeuerung an Philipp von heute (#126).
   // Revision 17: Level-Freischaltungen der Rolle Natur für Level 2 und 3 (Tulpenbeet, Buchskugel; #217).
   // Revision 16: aktive Challenge „Gut getrunken“, gemeinsam „gut unterwegs“ (#211).
@@ -860,7 +943,7 @@ export const gekoppeltManifest = SeedManifest.parse({
   // Revision 4: Gewichtseinträge seit #175 im Änderungsprotokoll, heute ist Philipps Wiegetag.
   // Revision 3: Ernährungseinträge seit #155 im Änderungsprotokoll, dazu Philipps Frühstück aus `solo`;
   // Revision 2: Wassereinträge seit #171.
-  revision: 18,
+  revision: 19,
   clock: seedClock,
   localDates: seedDays,
   catalogVersion: null,

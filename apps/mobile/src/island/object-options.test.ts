@@ -3,6 +3,7 @@ import { indexCatalog } from '@abnehm/game-rules/catalog';
 import { gameCatalog } from '@abnehm/game-rules/content';
 import { hatching } from '@abnehm/game-rules/hatching';
 
+import type { DecoGift } from './deco-gift';
 import type { PlacedObject, StoredObject } from './hatched-island';
 import { objectOptions, type ObjectSituation } from './object-options';
 import { anna, philipp } from './testing/persons';
@@ -41,6 +42,7 @@ const stored = (n: number, catalogKey: string, overrides: Partial<StoredObject> 
   level: 1,
   art: `${catalogKey}_1`,
   giftFrom: null,
+  giftActionId: null,
   ...overrides,
 });
 
@@ -53,6 +55,7 @@ function situation(overrides: Partial<ObjectSituation> = {}): ObjectSituation {
     fields: plan.fields,
     objects: [placed(1, 'grundinsel:0:0', 'laterne'), placed(2, 'grundinsel:12:0', 'apfelbaum', 2, anna)],
     storage: [],
+    gifts: [],
     ...overrides,
   };
 }
@@ -142,10 +145,30 @@ describe('Lager', () => {
       stored(6, 'kranz', { origin: 'jahreszeit', art: 'kranz' }),
     ];
     expect(objectOptions(catalog, situation({ storage })).storage).toEqual([
-      { id: id(3), name: 'Laterne', art: 'laterne_2', kind: { type: 'gebaut', level: 2 }, canPlace: true },
-      { id: id(4), name: 'Muschelkette', art: 'muschelkette', kind: { type: 'geschenk', from: 'Anna' }, canPlace: true },
-      { id: id(5), name: 'Sternfisch', art: 'sternfisch', kind: { type: 'challenge' }, canPlace: true },
-      { id: id(6), name: 'Kranz', art: 'kranz', kind: { type: 'deko' }, canPlace: true },
+      // Gebautes und Challenge-Deko sind nicht verschenkbar, Deko aus Insel-Ereignissen schon, auch ein Geschenk (#198).
+      { id: id(3), name: 'Laterne', art: 'laterne_2', kind: { type: 'gebaut', level: 2 }, canPlace: true, gift: { type: 'keins' } },
+      { id: id(4), name: 'Muschelkette', art: 'muschelkette', kind: { type: 'geschenk', from: 'Anna' }, canPlace: true, gift: { type: 'verschenkbar' } },
+      { id: id(5), name: 'Sternfisch', art: 'sternfisch', kind: { type: 'challenge' }, canPlace: true, gift: { type: 'keins' } },
+      { id: id(6), name: 'Kranz', art: 'kranz', kind: { type: 'deko' }, canPlace: true, gift: { type: 'verschenkbar' } },
+    ]);
+  });
+
+  test('ein vorgemerktes Stück bietet „Zurückziehen“ statt „Platzieren“ und leuchtet auf keinem Feld (#198)', () => {
+    const storage = [stored(4, 'muschelkette', { origin: 'besucher', art: 'muschelkette', giftActionId: id(90) })];
+    const gifts = [{ actionId: id(90), islandObjectId: id(4), decoKey: 'muschelkette', art: 'muschelkette', by: 'self', createdAt: null, accepted: false } as const];
+    const options = objectOptions(catalog, situation({ storage, gifts }));
+    expect(options.storage).toMatchObject([{ id: id(4), canPlace: false, gift: { type: 'vorgemerkt', actionId: id(90) } }]);
+    expect(options.placeFields(id(4)).size).toBe(0);
+    expect(options.incoming).toEqual([]);
+  });
+
+  test('Geschenke des Partners stehen erst bestätigt zum Annehmen da; eine vorgemerkte Annahme ist markiert (#198)', () => {
+    const gift = (n: number, createdAt: string | null, accepted: boolean) =>
+      ({ actionId: id(n), islandObjectId: id(n + 1), decoKey: 'sternfisch', art: 'sternfisch', by: 'partner', createdAt, accepted }) as DecoGift;
+    const options = objectOptions(catalog, situation({ gifts: [gift(91, '2026-10-14T08:20:00.000Z', false), gift(93, '2026-10-14T09:00:00.000Z', true), gift(95, null, false)] }));
+    expect(options.incoming).toEqual([
+      { actionId: id(91), name: 'Sternfisch', art: 'sternfisch', from: 'Anna', accepted: false },
+      { actionId: id(93), name: 'Sternfisch', art: 'sternfisch', from: 'Anna', accepted: true },
     ]);
   });
 

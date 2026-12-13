@@ -4,6 +4,7 @@ import {
   ChallengeSuccessPayload,
   CheckInTextValues,
   DeactivatePushInstallationParams,
+  DecoGiftPayload,
   defaultNotificationSetting,
   EncouragementNotificationPayload,
   ExpoPushToken,
@@ -209,6 +210,13 @@ export const notificationFixtures = {
         senderDisplayName: 'Philipp',
         ownRequired: 6,
       },
+    },
+  }),
+  DecoGiftPayload: fixtures(DecoGiftPayload, {
+    valid: { 'Seestern von Anna': { actionId: sharedAction, decoKey: 'seestern', senderDisplayName: 'Anna' } },
+    invalid: {
+      'ohne Deko': { actionId: sharedAction, senderDisplayName: 'Anna' },
+      'mit Namen der Deko: den ergänzt erst der Zusteller': { actionId: sharedAction, decoKey: 'seestern', senderDisplayName: 'Anna', decoName: 'Seestern' },
     },
   }),
   RoleRequestPayload: fixtures(RoleRequestPayload, {
