@@ -136,3 +136,4 @@ manifestSuite('budgetvorschlag-senken');
 manifestSuite('budgetvorschlag-anheben');
 manifestSuite('onboarding-unterbrochen');
 manifestSuite('zweites-geraet');
+manifestSuite('zielgewicht-erreicht');

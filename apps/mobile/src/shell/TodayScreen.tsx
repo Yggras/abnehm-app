@@ -8,7 +8,7 @@ import type {
   MomoCharacterEmptyReason, PartnerCardReady, TopNoticeReady, TrackerEmptyReason, TrackerSportReady, TrackerWaterReady,
   TrackerWeightReady, TrackerQuickAction,
 } from '@abnehm/contracts/today';
-import { useEffect, useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { useClock } from '../clock/clock-context';
@@ -22,7 +22,8 @@ import { dailyGoalText } from './daily-goal-texts';
 import { MomoAppearanceProvider, MomoFigure } from '../momo';
 import { useQuickCommand } from './use-quick-command';
 import { thousandthsWithOneDecimal, waitingForPartnerText } from './texts';
-import { type TodayRegistry, type TodaySlot, type TodayState, MissingTodayContributionError } from './today-registry';
+import type { TodayRegistry, TodaySlot, TodayState } from './today-registry';
+import { useTodayContribution } from './use-today-contribution';
 
 type Data<S> = S extends ContributionState<infer D, string> ? D : never;
 const weekdays = { montag: 'Montag', dienstag: 'Dienstag', mittwoch: 'Mittwoch', donnerstag: 'Donnerstag', freitag: 'Freitag', samstag: 'Samstag', sonntag: 'Sonntag' } as const;
@@ -52,26 +53,10 @@ function staleLabel(dataAsOf: Instant): string {
   return `Stand: ${date!.split('-').reverse().join('.')} · ${time!.slice(0, 5)} UTC`;
 }
 
-/**
- * Jeder Steckplatz beobachtet ausschließlich seine Quelle; auch ungültige neue Daten fallen am Vertragsrand auf.
- * `retry` meldet den Steckplatz neu an, sodass seine Quelle neu liest.
- */
-function useContribution<K extends TodaySlot>(registry: TodayRegistry, key: K): readonly [TodayState<K> | null, () => void] {
-  const [snapshot, setSnapshot] = useState<{ registry: TodayRegistry; value: TodayState<K> } | null>(null);
-  const [attempt, setAttempt] = useState(0);
-  // Im Release ist eine fehlende Quelle ein Integrationsfehler, nicht ein dauerhaftes Lade-Skelett.
-  if (!isTestArtifact()) registry.read(key);
-  useEffect(() => {
-    try { return registry.subscribe(key, (value) => setSnapshot({ registry, value })); }
-    catch (error) { if (!(error instanceof MissingTodayContributionError) || !isTestArtifact()) throw error; }
-  }, [registry, key, attempt]);
-  return [snapshot?.registry === registry ? snapshot.value : null, () => setAttempt((count) => count + 1)] as const;
-}
-
 function State<K extends TodaySlot>({ registry, slot, children }: {
   registry: TodayRegistry; slot: K; children: (data: Data<TodayState<K>>) => ReactNode;
 }) {
-  const [state, retry] = useContribution(registry, slot);
+  const [state, retry] = useTodayContribution(registry, slot);
   return <StateView state={state} slot={slot} retry={retry}>{children}</StateView>;
 }
 
@@ -179,8 +164,8 @@ function DailyGoals({ goals, stale }: { goals: MomoDailyGoalsReady; stale?: Inst
  * (Spezifikation 4, User Story 2).
  */
 function MomoSlot({ registry, large }: { registry: TodayRegistry; large: boolean }) {
-  const [character, retryCharacter] = useContribution(registry, 'momo.character');
-  const [goals, retryGoals] = useContribution(registry, 'momo.daily_goals');
+  const [character, retryCharacter] = useTodayContribution(registry, 'momo.character');
+  const [goals, retryGoals] = useTodayContribution(registry, 'momo.daily_goals');
   return <Card>
     {character?.type === 'ready' || character?.type === 'stale'
       ? <MomoCharacter character={character.data as MomoCharacterReady} large={large} stale={character.type === 'stale' ? character.dataAsOf : undefined} />
@@ -277,7 +262,7 @@ function Tracker({ label, value, of, status, detail, quick, quickLabel, progress
  * nie Zusammenfassungen; veraltet neutral „Offline · letzter Stand …“ statt des allgemeinen Stale-Hinweises.
  */
 function PartnerSlot({ registry }: { registry: TodayRegistry }) {
-  const [state, retry] = useContribution(registry, 'partner');
+  const [state, retry] = useTodayContribution(registry, 'partner');
   if (state?.type === 'stale' && state.data.type === 'coupled') return <Partner data={state.data} stale />;
   return <StateView state={state} slot="partner" retry={retry}>{(data) => <Partner data={data as PartnerCardReady} stale={false} />}</StateView>;
 }
@@ -342,7 +327,7 @@ export function TodayContent({ registry }: { registry: TodayRegistry }) {
  * optional: Lädt er noch oder ist er leer, lässt die Shell ihn ganz weg, statt Platz oder einen Leertext zu zeigen.
  */
 function TopNotice({ registry }: { registry: TodayRegistry }) {
-  const [state, retry] = useContribution(registry, 'top_notice');
+  const [state, retry] = useTodayContribution(registry, 'top_notice');
   if (state?.type === 'loading' || state?.type === 'empty') return null;
   return <View testID="today-slot-top_notice"><StateView state={state} slot="top_notice" retry={retry}>{(value) => {
     const data = value as TopNoticeReady;
@@ -359,8 +344,8 @@ function TopNotice({ registry }: { registry: TodayRegistry }) {
 function CardPair<A extends TodaySlot, B extends TodaySlot>({ registry, first, second, children }: {
   registry: TodayRegistry; first: A; second: B; children: (a: Data<TodayState<A>>, b: Data<TodayState<B>>, stale?: Instant) => ReactNode;
 }) {
-  const [a, retryA] = useContribution(registry, first);
-  const [b, retryB] = useContribution(registry, second);
+  const [a, retryA] = useTodayContribution(registry, first);
+  const [b, retryB] = useTodayContribution(registry, second);
   if ((a?.type === 'ready' || a?.type === 'stale') && (b?.type === 'ready' || b?.type === 'stale')) {
     return <>{children(a.data as Data<TodayState<A>>, b.data as Data<TodayState<B>>, a.type === 'stale' ? a.dataAsOf : b.type === 'stale' ? b.dataAsOf : undefined)}</>;
   }

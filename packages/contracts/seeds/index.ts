@@ -1,4 +1,5 @@
 import { budgetvorschlagManifests } from './budgetvorschlag.ts';
+import { zielgewichtErreichtManifests } from './zielgewicht-erreicht.ts';
 import {
   challengeAbgelaufenManifest,
   challengeAktivManifest,
@@ -64,6 +65,7 @@ export { buildSeedState, changedOnServer, pulledBy, withDeviceState, withLocalRo
 export { gekoppeltParts, vorDemSchluepfenParts } from './gekoppelt.ts';
 export { seedAccounts, seedClock, seedDays, seedIds, seedImageKeys, seedInstallations, seedInviteCodes, seedPassword } from './ids.ts';
 export { budgetvorschlagBudget, budgetvorschlagReadings } from './budgetvorschlag.ts';
+export { zielgewichtErreichtGoalWeightG, zielgewichtErreichtReadings } from './zielgewicht-erreicht.ts';
 export { ServerClockRequest, serverClockRoutePath } from './server-clock.ts';
 export { requestedUncouplingState, uncoupledState, uncouplingRequestOf, type SeedUncouplingRequest } from './nach-entkopplung.ts';
 
@@ -106,4 +108,5 @@ export const seedManifests: Readonly<Record<SeedScenarioKey, SeedManifest>> = {
   ...tageszielManifests,
   ...budgetvorschlagManifests,
   ...onboardingManifests,
+  ...zielgewichtErreichtManifests,
 };

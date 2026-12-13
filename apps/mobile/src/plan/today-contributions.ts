@@ -32,8 +32,7 @@ export type BudgetNoticeReader<T extends BudgetNotice['type']> = (
 
 /**
  * Die beiden Hinweise der Ernährungskarte. Höchstens einer erscheint, „Zielgewicht erreicht“ geht vor.
- * Ihre Leser liefern die Tickets „Zielgewicht erreicht“ (#152) und „Budgetvorschlag: Prüfung und
- * Hinweis“ (#150) hier im Plan-Modul; bis dahin gibt es keinen Hinweis.
+ * Ihre Leser liegen im Plan-Modul: `goal-weight-reached.ts` (#152) und `budget-suggestion.ts` (#150).
  */
 export type BudgetNoticeReaders = Readonly<{
   goalWeightReached: BudgetNoticeReader<'goal_weight_reached'>;

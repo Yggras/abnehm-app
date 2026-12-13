@@ -218,7 +218,20 @@ function candidateOf(form: Form, suggestedBudgetKcal: number | null) {
 
 const sameDraft = (a: GoalDraft, b: GoalDraft) => (Object.keys(a) as (keyof GoalDraft)[]).every((key) => a[key] === b[key]);
 
-function GoalForm({ settings, base, onDone }: { settings: GoalSettings; base: GoalDraft; onDone: () => void }) {
+export type GoalFormProps = {
+  settings: GoalSettings;
+  base: GoalDraft;
+  /** Nach dem Übernehmen ab morgen. */
+  onDone: () => void;
+  /** „Abbrechen“; ohne Angabe wie `onDone`. */
+  onCancel?: () => void;
+};
+
+/**
+ * Bearbeitung „Ziele ändern“ (#147): Zielgewicht, Tempo oder Haltemodus, eigenes Budget, Wasser- und
+ * Sportziel, übernommen ab morgen. Die Feier „Zielgewicht erreicht“ öffnet sie für „Neues Zielgewicht“ (#152).
+ */
+export function GoalForm({ settings, base, onDone, onCancel = onDone }: GoalFormProps) {
   const plan = useAppPlan();
   const { showMessage } = useMessageHost();
   const [form, setForm] = useState(() => formOf(base, settings.suggestedBudgetKcal));
@@ -352,7 +365,7 @@ function GoalForm({ settings, base, onDone }: { settings: GoalSettings; base: Go
 
       <View style={styles.actions}>
         <Button label={texts.save} block disabled={!valid || !changed} onPress={() => save() && onDone()} />
-        <Button label={texts.cancel} variant="text" block onPress={onDone} />
+        <Button label={texts.cancel} variant="text" block onPress={onCancel} />
       </View>
 
       <LeaveGuard changed={changed} valid={valid} onSave={save} />
