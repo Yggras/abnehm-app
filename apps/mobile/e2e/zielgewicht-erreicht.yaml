@@ -1,0 +1,68 @@
+# Gerätelauf „Zielgewicht erreicht“ (Spezifikation 1, Abschnitt 8; #152). Die Bildschirmfotos sind die Vorlage
+# der Impeccable-Kritik mit der Hauptaufgabe „den Erfolg erleben und bewusst zwischen neuem Zielgewicht und
+# Halten wählen“.
+#
+# Seed `zielgewicht-erreicht`: Philipps Gewichtstrend liegt mit 83,93 kg unter seinem Zielgewicht von 84 kg. Die
+# App-Öffnung erkennt das, markiert die Person und zeigt den Hinweis in der Ernährungskarte auf „Heute“.
+# „Ansehen“ öffnet die Feier. Erst „Neues Zielgewicht“ (Zielbearbeitung, dann „Abbrechen“ zurück zur Feier),
+# danach „Gewicht halten“: Der Haltemodus gilt ab morgen, der Hinweis bleibt bis dahin aus. Nicht im
+# Standardumfang von `scripts/e2e-run`; Aufruf mit `--ablauf zielgewicht-erreicht`.
+appId: ${APP_ID}
+name: Zielgewicht erreicht
+---
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - setAirplaneMode: disabled
+- launchApp:
+    clearState: true
+    clearKeychain: true
+- runFlow:
+    file: teilablaeufe/link.yaml
+    env:
+      LINK: seed?szenario=zielgewicht-erreicht
+
+# Hinweis auf „Heute“ ---------------------------------------------------------------------------------------
+- scrollUntilVisible:
+    element: "Zielgewicht erreicht"
+    direction: DOWN
+    timeout: 30000
+- takeScreenshot: zielgewicht-1-heute-hinweis
+- tapOn: "Ansehen"
+
+# Feier ------------------------------------------------------------------------------------------------------
+- extendedWaitUntil:
+    visible: "Zielgewicht von 84,0 kg erreicht"
+    timeout: 15000
+- takeScreenshot: zielgewicht-2-feier
+- scrollUntilVisible:
+    element: "Später"
+    direction: DOWN
+- takeScreenshot: zielgewicht-3-feier-wahl
+
+# Neues Zielgewicht: Zielbearbeitung im selben Modal, „Abbrechen“ führt zurück -------------------------------
+- tapOn: "Neues Zielgewicht"
+- extendedWaitUntil:
+    visible: "Ziele ändern"
+    timeout: 10000
+- assertVisible: "Zielgewicht"
+- takeScreenshot: zielgewicht-4-neues-ziel
+- scrollUntilVisible:
+    element: "Abbrechen"
+    direction: DOWN
+- tapOn: "Abbrechen"
+- extendedWaitUntil:
+    visible: "Zielgewicht von 84,0 kg erreicht"
+    timeout: 10000
+
+# Gewicht halten ---------------------------------------------------------------------------------------------
+- scrollUntilVisible:
+    element: "Gewicht halten"
+    direction: DOWN
+- tapOn: "Gewicht halten"
+- extendedWaitUntil:
+    visible: "Gewicht halten · gilt ab morgen"
+    timeout: 10000
+- takeScreenshot: zielgewicht-5-gehalten
+- assertNotVisible: "Zielgewicht erreicht"

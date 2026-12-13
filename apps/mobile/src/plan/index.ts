@@ -8,6 +8,7 @@ export {
   type BudgetSuggestionDecision,
   type GoalChangeResult,
   type GoalRecalculationResult,
+  type HoldWeightResult,
   type PlanSettings,
   type WeeklyPlanChangeResult,
   type InitialPlanDraft,
@@ -18,6 +19,7 @@ export {
 export { appGoalSettings, appPlan, appWeeklyPlanSettings, useAppPlan, useGoalSettings, useWeeklyPlanSettings } from './app-plan';
 export type { BudgetSuggestionCheck, BudgetSuggestionReaders, BudgetSuggestionView, NoBudgetSuggestionReason } from './budget-suggestion';
 export { followDailyGoalTriggers } from './daily-goal-triggers';
+export type { GoalReachedView, GoalWeightNotReachedReason, GoalWeightReachedCheck } from './goal-weight-reached';
 export { previewGoals, type GoalDraft } from './goal-draft';
 export type { GoalRecalculation, RecalculationBody, RecalculationComparison, RecalculationInput, RecalculationStart } from './goal-recalculation';
 export type { GoalChangeCheck, GoalChangeIntent, GoalSettings, GoalSettingsState, GoalVersionField, GoalVersionView } from './goal-settings';

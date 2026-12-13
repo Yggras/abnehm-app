@@ -187,6 +187,24 @@ export const budgetSuggestionTexts = {
   },
 } as const;
 
+/**
+ * Sichtbare Texte und zugängliche Namen der Feier `plan.goal_reached` (Spezifikation 1, Abschnitt 8; #152).
+ * Erreichen ist ein Gesundheitsergebnis: Die Feier lobt das Ergebnis, ohne Energie oder Spiel zu nennen, und
+ * die Ziele ändern sich nur durch eine Wahl. Alle Sätze sind Designwerte (nicht belegt).
+ */
+export const goalReachedTexts = {
+  loading: 'Feier wird geladen',
+  reached: (goalWeightG: number) => `Zielgewicht von ${kgText(goalWeightG)} erreicht`,
+  trend: 'Dein Gewichtstrend liegt auf oder unter deinem Ziel. Das hast du dir erarbeitet.',
+  question: 'Wie geht es weiter? Deine Ziele ändern sich erst, wenn du wählst.',
+  newGoal: 'Neues Zielgewicht',
+  newGoalHint: 'Du wählst ein neues Zielgewicht und dein Tempo. Gilt ab morgen.',
+  hold: 'Gewicht halten',
+  holdHint: 'Ab morgen hältst du dein Gewicht: Dein Kalorienbudget entspricht dann deinem Gesamtumsatz.',
+  later: 'Später',
+  closed: 'Hier gibt es gerade nichts zu wählen. Deine Ziele findest du in den Einstellungen unter „Ziele“.',
+} as const;
+
 const bausteinList = (bausteine: readonly BausteinKey[]) => germanList(bausteine.map((key) => bausteinNames[key]));
 
 /**

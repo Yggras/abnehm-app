@@ -96,6 +96,7 @@ export const seedIds = {
   // 0021/7–15: Philipps frühere Messungen der letzten 30 Tage in den Partner-Szenarien (#181), 0021/16: sein Waagenimport.
   // 0021/17–20: Annas frühere Messungen in den Partner-Szenarien (#181).
   // 0021/21–30: Philipps Startgewicht und Messungen der letzten 21 Tage in den Budgetvorschlag-Szenarien (#150).
+  // 0021/32–38: Philipps Startgewicht und Messungen im Szenario „Zielgewicht erreicht“ (#152).
   // 0021/31: die `entryId` des Startgewichts im Onboarding-Entwurf von `onboarding-unterbrochen` (#146); noch
   // ohne Zeile, sie entsteht erst mit „Plan speichern“ in Schritt 8.
   weightEntry: {
@@ -105,6 +106,7 @@ export const seedIds = {
     annaVerlauf: [id('0021', 17), id('0021', 18), id('0021', 19), id('0021', 20)],
     philippBudgetvorschlag: Array.from({ length: 10 }, (_, index) => id('0021', 21 + index)),
     philippOnboardingEntwurf: id('0021', 31),
+    philippZielgewicht: Array.from({ length: 7 }, (_, index) => id('0021', 32 + index)),
   },
   // 0022/4: Philipps kurze Einheit von heute, nur im Randzustand `teilweise` (#113).
   // 0022/5–8: Philipps übrige Einheiten dieser Woche in `solo` und seinen Sport-Varianten (#173).
@@ -177,6 +179,8 @@ export const seedIds = {
     projektAbschluss: id('0090', 59),
     /** Upsert des neuen Budgetvorschlags im Schritt `budgetvorschlag_pruefen` (#150). */
     budgetvorschlag: { senken: id('0090', 57), anheben: id('0090', 58) },
+    /** Person-Upsert der Markierung im Schritt `zielgewicht_pruefen` (#152). */
+    zielgewichtErreicht: id('0090', 63),
   },
   /**
    * Mahlzeitenfotos in `gekoppelt`: je Person ein geteiltes von heute (#162), dazu Philipps einzeln vom Teilen

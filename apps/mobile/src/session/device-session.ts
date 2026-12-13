@@ -8,7 +8,7 @@ import { secureLogoutStore, secureSessionStore } from '../auth/secure-session-st
 import { backendBaseUrl } from '../backend/client';
 import { testCapabilities } from '../build-capabilities';
 import { deviceClock } from '../clock/device-clock';
-import { createDailyGoalPersistence, createDailyGoalRegistry, createDaysChangedDispatcher, dailyGoalCommands, dailyGoalCompletionEntity } from '../daily-goals';
+import { createDailyGoalPersistence, createDailyGoalRegistry, createDaysChangedDispatcher, dailyGoalCommands, dailyGoalCompletionEntity, type DaysChangedObserver } from '../daily-goals';
 import { energyBookingEntity } from '../energy';
 import { createHealthImport } from '../health';
 import { deviceHealthPlatform } from '../health/device-platform';
@@ -178,7 +178,10 @@ function deviceState() {
     databases: createDeviceLocalDatabases({ onError }),
     // Kontobezogene Beobachter an der geöffneten Datenbank; beim Sperren lösen sie sich wieder.
     onAccountOpened(database) {
-      const dispatcher = createDaysChangedDispatcher({ database, observers: [], onError });
+      // Beobachter von `onDaysChanged`: Sie brauchen Module, die erst mit dem Persistenzdienst entstehen;
+      // vor der ersten Zustellung (`dispatcher.deliver()` unten) sind sie gesetzt.
+      let afterDaysChanged: DaysChangedObserver = () => undefined;
+      const dispatcher = createDaysChangedDispatcher({ database, observers: [(signal) => afterDaysChanged(signal)], onError });
       // Baustein-Auswertung und Tages-Check-in (Spezifikation 0, Abschnitt 3): Die Ernährung registriert
       // „Ernährung erfasst“, „Im Kalorienbudget“ und den Check-in `ernaehrung` (#166), das Tracker-Modul
       // Wasserziel, Sporteinheit, Gewogen und die Check-ins `wasser`, `sport` und `gewicht` (#178).
@@ -218,6 +221,11 @@ function deviceState() {
       // des Tracker-Moduls.
       const plan = createPlan({ database, clock: appClock, writer: syncWriter, persistence, weightRecorder: ports.weightRecorder, newId });
       persistence.registerMissingDaysHook(plan.materializeMissingDays);
+      // Zielgewicht erreicht prüfen (#152): beim App-Start, im Vordergrund und nach jeder gemeldeten Änderung
+      // eines Tags, also auch jeder Gewichtsänderung. Den Trend liest es über den `WeightTrendReader`. Fehler
+      // gehen an `onError`, damit die Zustellung an andere Beobachter weiterläuft.
+      const checkGoalWeight = () => plan.checkGoalWeightReached(ports.weightTrendReader).then(() => undefined, onError);
+      afterDaysChanged = checkGoalWeight;
       // „Heute“-Beiträge des Plan-Moduls: werten mit derselben Registry aus wie der Persistenzdienst (#136).
       const planToday = plan.today(dailyGoalRegistry);
       // Momo, Insel & Challenges (Spezifikation 4): Spieldienst des Tabs „Momo“ samt Beiträgen an „Heute“ und „Wir“;
@@ -244,13 +252,16 @@ function deviceState() {
         observeOnline: adapters?.network(observeDeviceOnline) ?? observeDeviceOnline,
       });
       void dispatcher.deliver();
+      // App-Start im Vordergrund und jede Rückkehr dorthin; gemeinsam für Health-Import, Budgetvorschlag und
+      // „Zielgewicht erreicht“.
+      const foregroundEntry = { initialActive: !backgroundOpening && AppState.currentState === 'active', observeForeground: observeAppForeground };
       const stops = [
         todayPersonOpened(database), timeZone.opened(database), gate?.opened(database), onboarding?.opened(database, plan), ownDisplayName.opened(database),
         appNutrition.opened(nutrition), nutritionTodayOpened(nutrition.logToday(appTodayRefresh)),
         appQuickCommands.opened(database, trackers.quickCommands),
         appTrackers.opened(trackers),
         appHealthImport.opened(health),
-        health.startForegroundTriggers({ initialActive: !backgroundOpening && AppState.currentState === 'active', observeForeground: observeAppForeground }),
+        health.startForegroundTriggers(foregroundEntry),
         waterTodayOpened(trackers.waterToday(ports.planReader, appTodayRefresh)),
         weightTodayOpened(trackers.weightToday(ports.planReader, appTodayRefresh)),
         appWeightDetail.opened(trackers.weightDetail(ports.planReader, appTodayRefresh)),
@@ -291,10 +302,10 @@ function deviceState() {
         }),
         // Budgetvorschlag prüfen: beim App-Start und bei jeder Rückkehr in den Vordergrund, höchstens einmal je
         // lokalem Tag; Gewichtstrend und Tagesaufnahme über die Ports der Spezifikationen 2 und 3 (#150).
-        runOnForegroundEntry(
-          { initialActive: !backgroundOpening && AppState.currentState === 'active', observeForeground: observeAppForeground },
+        runOnForegroundEntry(foregroundEntry,
           () => void plan.checkBudgetSuggestion({ weightTrendReader: ports.weightTrendReader, intakeReader: ports.intakeReader }).catch(onError),
         ),
+        runOnForegroundEntry(foregroundEntry, () => void checkGoalWeight()),
       ];
       const publishStatus = () => syncStatusSource.publish(engine.status());
       const stopStatus = observeOutbox(database, publishStatus);

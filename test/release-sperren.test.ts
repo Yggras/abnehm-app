@@ -688,6 +688,34 @@ describe('Seed-Szenarien „Budgetvorschlag fällig“ (#150)', () => {
   });
 });
 
+describe('Seed-Szenario „Zielgewicht erreicht“ (#152)', () => {
+  const scenario = 'zielgewicht-erreicht';
+  const module = 'packages/contracts/seeds/zielgewicht-erreicht.ts';
+  const seed = testCapabilities.find(({ key }) => key === 'seed')!;
+
+  it('ist als Marker der Fähigkeit seed registriert, sein Modul liegt in deren Ordner', () => {
+    expect(seed.markers).toContain(scenario);
+    expect(belongsTo(module, seed.modules)).toBe(true);
+  });
+
+  it('fehlt samt Modul im Produktions-Bundle der App und im Produktions-Image des Backends', () => {
+    for (const bundle of bundles.production) {
+      expect(bundle.sources, bundle.platform).not.toContain(module);
+      expect(bundle.js.includes(scenario), bundle.platform).toBe(false);
+    }
+    const production = imageFiles('production');
+    expect(production).not.toContain(module);
+    for (const file of production) expect(read(file).includes(scenario), file).toBe(false);
+  });
+
+  it('Gegenprobe: Development- und E2E-Bundle enthalten Modul und Schlüssel', () => {
+    for (const bundle of [...bundles.development, ...bundles.e2e]) {
+      expect(bundle.sources, bundle.platform).toContain(module);
+      expect(bundle.js.includes(scenario), bundle.platform).toBe(true);
+    }
+  });
+});
+
 // E2E-Build (#114) ---------------------------------------------------------------------------------
 //
 // Der E2E-Build ist ein Release-Binary: Metro bündelt ohne `__DEV__`, minifiziert und faltet

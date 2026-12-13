@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, isNull, lte } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, isNull, lte } from 'drizzle-orm';
 
 import { EntityId, LocalDate, weekdayOf, Weekday, type Instant, type ServerVersion } from '@abnehm/contracts/base';
 import {
@@ -54,6 +54,17 @@ export function readGoalVersionsUntil(tx: ReadContext, personId: EntityId, local
     .select()
     .from(goalVersion)
     .where(and(eq(goalVersion.personId, personId), lte(goalVersion.validFrom, localDate), isNull(goalVersion.deletedAt)))
+    .orderBy(asc(goalVersion.validFrom))
+    .all()
+    .map((row) => storedGoalVersion(row)!.values);
+}
+
+/** Alle Zielversionen der Person mit `valid_from` nach dem Tag, die älteste zuerst. */
+export function readGoalVersionsAfter(tx: ReadContext, personId: EntityId, localDate: LocalDate): GoalVersionValues[] {
+  return sqliteOf(tx)
+    .select()
+    .from(goalVersion)
+    .where(and(eq(goalVersion.personId, personId), gt(goalVersion.validFrom, localDate), isNull(goalVersion.deletedAt)))
     .orderBy(asc(goalVersion.validFrom))
     .all()
     .map((row) => storedGoalVersion(row)!.values);

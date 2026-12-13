@@ -95,6 +95,7 @@ export const seedVariants: readonly SeedVariant[] = [
   manifest('budgetvorschlag-anheben', 'packages/contracts/test/seeds-budgetvorschlag.test.ts', 'apps/mobile/src/plan/budget-suggestion-seeds.test.ts'),
   manifest('onboarding-unterbrochen', 'apps/mobile/src/onboarding/Onboarding.test.tsx'),
   manifest('zweites-geraet', 'apps/mobile/src/onboarding/Onboarding.test.tsx'),
+  manifest('zielgewicht-erreicht', 'packages/contracts/test/seeds-zielgewicht-erreicht.test.ts', 'apps/mobile/src/plan/goal-weight-reached-seeds.test.ts'),
   profile('uhr-ungesichert-24h'),
   profile('uhr-reise'),
   profile('transport-offline'),

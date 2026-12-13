@@ -1,3 +1,4 @@
-import { placeholderRoute } from '../../shell/Placeholder';
+import { routeScreen } from '../../navigation';
+import { GoalReachedScreen } from '../../plan-settings';
 
-export default placeholderRoute('plan.goal_reached');
+export default routeScreen('plan.goal_reached', GoalReachedScreen);

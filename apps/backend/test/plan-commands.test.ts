@@ -349,13 +349,15 @@ describe('PlanReader über Postgres', () => {
 });
 
 describe('Partnerdaten', () => {
-  it('enthalten aus Zielversion und Personenfeldern nur das Sportwochenziel, keine Sicherheitsangaben', async () => {
+  it('enthalten aus Zielversion und Personenfeldern nur das Sportwochenziel, keine Sicherheitsangaben und kein erreichtes Zielgewicht', async () => {
     // Das Backend meldet die echten Projectors für Wasser, Sport und Gewicht über den Postgres-`PlanReader` an (#181).
     const world = await coupledWorld();
     const anna = world.anna;
     const pregnant = { ...referenceGoal, calorieBudgetMilliKcal: 2_120_000, deficitMilliKcal: null, maintenanceReason: 'sicherheits_check', pace: null,
       waterTargetMl: 2_250, weeklySportTargetMinutes: 210, goalWeightG: 77_700 };
-    await world.backend.database.db.update(person).set({ pregnantOrBreastfeeding: true, knownEatingDisorder: true, heightCm: 168 })
+    // Anna hat ihr Zielgewicht erreicht (#152): ein Gesundheitsergebnis, von dem Philipp nichts erfährt.
+    await world.backend.database.db.update(person).set({ pregnantOrBreastfeeding: true, knownEatingDisorder: true, heightCm: 168,
+      goalWeightReachedG: 77_700, goalWeightReachedAt: new Date('2026-10-14T09:13:00.000Z') })
       .where(eq(person.id, anna.personId));
     expect(codes(await push(world.backend, anna.device, [goalVersionOp(anna.personId, { payload: pregnant }), weeklyPlanOp(anna.personId)])))
       .toEqual(['applied', 'applied']);
@@ -373,7 +375,8 @@ describe('Partnerdaten', () => {
 
     expect(serialized).toContain('"weeklyTargetMinutes":210');
     for (const forbidden of ['goal_version', 'weekly_plan_version', 'calorieBudget', 'lowerBound', 'basalMetabolicRate', 'totalEnergyExpenditure',
-      'goalWeight', 'waterTarget', 'weeklySportTarget', 'maintenanceReason', 'pregnant', 'EatingDisorder', 'sicherheits_check', ':2250', ':77700']) {
+      'goalWeight', 'waterTarget', 'weeklySportTarget', 'maintenanceReason', 'pregnant', 'EatingDisorder', 'sicherheits_check', ':2250', ':77700',
+      'goalWeightReached', 'goal_weight_reached', '2026-10-14T09:13']) {
       expect(serialized, forbidden).not.toContain(forbidden);
     }
   });
