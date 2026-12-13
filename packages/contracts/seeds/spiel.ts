@@ -5,7 +5,7 @@ import { levelOccasionKey } from '@abnehm/game-rules/unlocks';
 
 import { EntityId, LocalDate } from '../src/base.ts';
 import { BuildObject, buildObjectKey, PlaceObject, placeObjectKey } from '../src/island.ts';
-import { DiscoveryEventDetails, islandContentId, islandEventId, islandEventStateId } from '../src/island-records.ts';
+import { DiscoveryEventDetails, eventRewardId, islandContentId, islandEventId, islandEventStateId } from '../src/island-records.ts';
 import { notificationIntentId } from '../src/notifications.ts';
 import { currentSyncSchemaVersion, OutboxOperation } from '../src/sync.ts';
 import { buildSeedState, changedOnServer, pulledBy, withDeviceState, type SeedEntity, type SeedPart } from './build.ts';
@@ -15,7 +15,7 @@ import { seedAccounts, seedClock, seedDayEnds, seedDays, seedIds, seedInstallati
 import { SeedExtensions, SeedManifest, type SeedRow, type SeedState } from './manifest.ts';
 import { seedCompletion, seedCreated as created, seedDailyGoals } from './rows.ts';
 import { soloParts } from './solo.ts';
-import { blueprintUnlockEntity, buildEntities, fieldIdOf, gekoppeltBauten, haelfteVollBauten, levelUnlockEntities, progressOf, type SeedBuild } from './spielverlauf.ts';
+import { blueprintUnlockEntity, buildEntities, fieldIdOf, gekoppeltBauten, haelfteVollBauten, levelUnlockEntities, progressOf, type SeedBuild, seedSides } from './spielverlauf.ts';
 import { afterSync, changedOffline, processed, type OfflineChange } from './sync-szenarien.ts';
 
 // Szenarien von Spezifikation 4, Abschnitt 13 (#180), mit denselben IDs, derselben Uhr und derselben
@@ -493,7 +493,7 @@ const annasLueckenBauten: readonly SeedBuild[] = [
 ];
 
 /** Das gemeinsame Ereignis „Levelaufstieg“, wie `level-up.ts` im Backend es schreibt (#200). */
-function levelEvent(level: number): SeedEntity {
+export function levelEvent(level: number, at: string = now): SeedEntity {
   const islandId = seedIds.island.philippAnna;
   const occasionKey = levelOccasionKey(islandId, level);
   return {
@@ -510,9 +510,9 @@ function levelEvent(level: number): SeedEntity {
       occasion_key: occasionKey,
       status: 'abgeschlossen',
       reward: null,
-      occurred_at: now,
-      created_at: now,
-      updated_at: now,
+      occurred_at: at,
+      created_at: at,
+      updated_at: at,
       deleted_at: null,
     },
   };
@@ -522,18 +522,26 @@ function levelEvent(level: number): SeedEntity {
 const membersInOrder = [philipp, anna].sort();
 
 /** Gebiet des Formlevels mit Seite a für Philipp (Bauen) und Seite b für Anna (Natur). */
-function areaAt(level: number) {
-  const unlock = areaUnlockAt(gameCatalog, { level, sides: { a: philipp, b: anna } });
+export function areaAt(level: number) {
+  const unlock = areaUnlockAt(gameCatalog, { level, sides: seedSides });
   if (unlock === null) throw new Error(`Seed: kein Gebiet bei Level ${level}`);
   return unlock;
 }
 
+/** Wie weit beide Personen eine Entdeckung gesehen und ihre Deko abgeholt haben; `null` bei einer neuen. */
+export type DiscoveryClaim = Readonly<{ seenAt: string; claimedAt: string | null }> | null;
+
 /**
- * Gebiet und Entdeckung eines Formlevels, wie `area-unlock.ts` im Backend sie schreibt (#204): Freischaltung,
- * Felder beider Personen (Seite a Philipp mit Bauen, Seite b Anna), die Entdeckungs-Baupläne, die Entdeckung und
- * je Person ein Ereignisstand, in derselben Reihenfolge wie auf dem Server.
+ * Gebiet und Entdeckung eines Formlevels oder endlosen Gebiets, wie `area-unlock.ts` im Backend sie schreibt (#204):
+ * Freischaltung, Felder beider Personen (Seite a Philipp mit Bauen, Seite b Anna), die noch nicht freigeschalteten
+ * Entdeckungs-Baupläne, die Entdeckung und je Person ein Ereignisstand, in derselben Reihenfolge wie auf dem Server.
+ * `claim` hält fest, ob beide die Entdeckung schon gesehen und ihre Deko abgeholt haben; abgeholte Deko liegt dann
+ * im Lager, wie `claimEventReward` sie anlegt (#205).
  */
-function areaEntities(level: number): SeedEntity[] {
+export function areaEntities(
+  level: number,
+  { at = now, claim = null, unlockedBefore = new Set<string>() }: Readonly<{ at?: string; claim?: DiscoveryClaim; unlockedBefore?: ReadonlySet<string> }> = {},
+): SeedEntity[] {
   const islandId = EntityId.parse(seedIds.island.philippAnna);
   const unlock = areaAt(level);
   const owned = { island_id: islandId, coupling_id: couplingId };
@@ -541,14 +549,18 @@ function areaEntities(level: number): SeedEntity[] {
   const occasionKey = areaOccasionKey(islandId, unlock.area.key);
   const eventId = islandEventId(islandId, occasionKey);
   const discovery = DiscoveryEventDetails.parse(unlock.discovery);
+  const stateOf = (personId: string) => islandEventStateId(eventId, EntityId.parse(personId));
+  const claimedAt = claim?.claimedAt ?? null;
+  const claimed = claimedAt === null ? [] : membersInOrder.flatMap((personId) => discovery.deko.map((key, index) => ({ personId, key, id: eventRewardId(stateOf(personId), index) })));
   return [
-    entity('area_unlock', { id: islandContentId('area_unlock', islandId, unlock.area.key), ...owned, area_key: unlock.area.key, level, unlocked_at: now, created_at: now }),
+    entity('area_unlock', { id: islandContentId('area_unlock', islandId, unlock.area.key), ...owned, area_key: unlock.area.key, level, unlocked_at: at, created_at: at }),
     ...unlock.fields.map((field) =>
-      entity('island_field', { id: islandContentId('island_field', islandId, field.key), ...owned, field_key: field.key, owner_person_id: field.ownerPersonId, created_at: now }),
+      entity('island_field', { id: islandContentId('island_field', islandId, field.key), ...owned, field_key: field.key, owner_person_id: field.ownerPersonId, created_at: at }),
     ),
-    ...discovery.blueprints.map((key) =>
-      blueprintUnlockEntity({ id: islandContentId('blueprint_unlock', islandId, key), key, reason: 'entdeckung', at: now }),
-    ),
+    // Wie auf dem Server nur die Baupläne, die die Insel noch nicht hat; endlose Gebiete bringen bekannte wieder.
+    ...discovery.blueprints
+      .filter((key) => !unlockedBefore.has(key))
+      .map((key) => blueprintUnlockEntity({ id: islandContentId('blueprint_unlock', islandId, key), key, reason: 'entdeckung', at })),
     entity('island_event', {
       id: eventId,
       ...owned,
@@ -558,9 +570,9 @@ function areaEntities(level: number): SeedEntity[] {
       occasion_key: occasionKey,
       status: discoveryStatus(discovery),
       reward: discovery,
-      occurred_at: now,
-      created_at: now,
-      updated_at: now,
+      occurred_at: at,
+      created_at: at,
+      updated_at: at,
       deleted_at: null,
     }),
     ...membersInOrder.map(
@@ -569,22 +581,36 @@ function areaEntities(level: number): SeedEntity[] {
         entityType: 'island_event_state',
         ownerPersonId: personId,
         row: {
-          id: islandEventStateId(eventId, EntityId.parse(personId)),
+          id: stateOf(personId),
           island_event_id: eventId,
           person_id: personId,
-          seen_at: null,
-          claimed_at: null,
-          created_at: now,
-          updated_at: now,
+          seen_at: claim?.seenAt ?? null,
+          claimed_at: claimedAt,
+          created_at: at,
+          updated_at: claimedAt ?? claim?.seenAt ?? at,
           deleted_at: null,
         },
+      }),
+    ),
+    ...claimed.map(({ personId, key, id }) =>
+      entity('island_object', {
+        id,
+        ...owned,
+        owner_person_id: personId,
+        catalog_key: key,
+        origin: 'entdeckung',
+        level: 1,
+        field_id: null,
+        created_at: claimedAt,
+        updated_at: claimedAt,
+        deleted_at: null,
       }),
     ),
   ];
 }
 
 /** Der offene `gebiet`-Intent an eine Person; Quelle ist die Entdeckung (#204). */
-function areaIntent(level: number, recipientPersonId: string): SeedRow {
+export function areaIntent(level: number, recipientPersonId: string, at: string = now): SeedRow {
   const islandId = EntityId.parse(seedIds.island.philippAnna);
   const { area } = areaAt(level);
   const sourceEventId = islandEventId(islandId, areaOccasionKey(islandId, area.key));
@@ -596,13 +622,13 @@ function areaIntent(level: number, recipientPersonId: string): SeedRow {
     message_key: 'gebiet',
     payload: { gebietKey: area.key },
     status: 'offen',
-    created_at: now,
-    status_changed_at: now,
+    created_at: at,
+    status_changed_at: at,
   };
 }
 
 /** Der offene `levelaufstieg`-Intent an eine Person; nur Server, ohne Sync. */
-function levelIntent(level: number, recipientPersonId: string): SeedRow {
+export function levelIntent(level: number, recipientPersonId: string, at: string = now): SeedRow {
   const sourceEventId = levelEvent(level).row.id as string;
   return {
     intent_id: notificationIntentId({ sourceEventId: EntityId.parse(sourceEventId), recipientPersonId: EntityId.parse(recipientPersonId), type: 'levelaufstieg' }),
@@ -612,8 +638,8 @@ function levelIntent(level: number, recipientPersonId: string): SeedRow {
     message_key: 'levelaufstieg',
     payload: { level },
     status: 'offen',
-    created_at: now,
-    status_changed_at: now,
+    created_at: at,
+    status_changed_at: at,
   };
 }
 
@@ -696,7 +722,7 @@ export const levelaufstiegAusstehendManifest = SeedManifest.parse({
  * (`transformation.ts`), `momo_so_waechst_momo` das Einmal-Flag von „So wächst Momo“ (`growth-intro.ts`); ohne
  * es läge die Erklärung über der Verwandlung. Ersetzt diese Einträge.
  */
-function shownLevels(state: SeedState, levels: Readonly<{ celebrated: number; transformed: number }>, at: string): SeedState {
+export function shownLevels(state: SeedState, levels: Readonly<{ celebrated: number; transformed: number }>, at: string): SeedState {
   const islandId = seedIds.island.philippAnna;
   const rows: SeedRow[] = [
     { key: 'momo_levelfeier', value: { islandId, level: levels.celebrated }, updated_at: at },

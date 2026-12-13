@@ -41,11 +41,18 @@ async function accountsMatch({ backend, manifest }: SeedWorld) {
   }
 }
 
+/**
+ * Zeitgrenze für Szenarien mit vielen Zeilen: `gebiet-43` und `endlos-49` haben je rund 15.000, davon gut 6.000 aus dem
+ * langen Energieverlauf (#205); zweimal geseedet dauert das mehrere Sekunden.
+ */
+const slowScenarios: Partial<Record<SeedScenarioKey, number>> = { 'gebiet-43': 30_000, 'endlos-49': 30_000 };
+
 function manifestSuite(key: SeedScenarioKey) {
   const manifest = seedManifests[key];
+  const timeout = slowScenarios[key];
 
   describe(`Seed-Manifest ${key}`, () => {
-    it('stellt nur den Ausgangszustand her und ist beim wiederholten Seeden idempotent', async () => {
+    it('stellt nur den Ausgangszustand her und ist beim wiederholten Seeden idempotent', { timeout }, async () => {
       const world = await seeded(manifest);
       expect(await stateOf(world)).toEqual(canonical(manifest.initial));
       await accountsMatch(world);
@@ -58,7 +65,7 @@ function manifestSuite(key: SeedScenarioKey) {
       await accountsMatch(world);
     });
 
-    it('erreicht nach den benannten Schritten den Sollzustand in Postgres und SQLite', async () => {
+    it('erreicht nach den benannten Schritten den Sollzustand in Postgres und SQLite', { timeout }, async () => {
       const world = await seeded(manifest);
       await runSteps(world);
       expect(await stateOf(world)).toEqual(canonical(manifest.target));
@@ -112,6 +119,8 @@ manifestSuite('feldkonflikt');
 manifestSuite('ereignisse-voll');
 manifestSuite('levelaufstieg-ausstehend');
 manifestSuite('formwechsel');
+manifestSuite('gebiet-43');
+manifestSuite('endlos-49');
 manifestSuite('challenge-vorgeschlagen');
 manifestSuite('challenge-verfallen');
 manifestSuite('challenge-passt-nicht');

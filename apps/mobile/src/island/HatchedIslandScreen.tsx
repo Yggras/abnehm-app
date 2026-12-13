@@ -106,8 +106,11 @@ type SheetContent =
   | Readonly<{ type: 'objekt'; field: string }>
   | Readonly<{ type: 'lager' }>
   | Readonly<{ type: 'projekt' }>
-  /** `freshAtOpen`: die beim Öffnen neuen Ereignisstände; `claimed`: was seitdem abgeholt wurde. */
-  | Readonly<{ type: 'ereignisse'; freshAtOpen: ReadonlySet<EntityId>; claimed: readonly ShownReward[] }>;
+  /**
+   * `freshAtOpen`: die beim Öffnen neuen Ereignisstände; `passing`: neue Entdeckungen ohne Deko, die mit dem Ansehen
+   * aus den offenen Ereignissen fallen und bis zum Schließen stehen bleiben (#205); `claimed`: was seitdem abgeholt wurde.
+   */
+  | Readonly<{ type: 'ereignisse'; freshAtOpen: ReadonlySet<EntityId>; passing: readonly IslandEvent[]; claimed: readonly ShownReward[] }>;
 
 /** Was im Modus mit leuchtenden Feldern gesetzt wird: ein Bauplan oder ein eigenes Objekt von der Insel bzw. aus dem Lager. */
 type Placing =
@@ -123,7 +126,7 @@ const sheetForView = {
   bauen: { type: 'bauen', field: null },
   lager: { type: 'lager' },
   projekt: { type: 'projekt' },
-  ereignisse: { type: 'ereignisse', freshAtOpen: new Set(), claimed: [] },
+  ereignisse: { type: 'ereignisse', freshAtOpen: new Set(), passing: [], claimed: [] },
 } as const satisfies Partial<Record<NonNullable<TargetOf<'momo'>['view']>, SheetContent>>;
 
 type SheetView = keyof typeof sheetForView;
@@ -179,9 +182,15 @@ export function HatchedIslandScreen({ island, takeGrowthIntro, takeTransformatio
   const openSheet = useCallback(
     (content: SheetContent) => {
       setPlacing(null);
+      const fresh = island.events.open.filter((event) => !event.seen);
       setSheet(
         content.type === 'ereignisse'
-          ? { type: 'ereignisse', freshAtOpen: new Set(island.events.open.filter((event) => !event.seen).map((event) => event.stateId)), claimed: [] }
+          ? {
+              type: 'ereignisse',
+              freshAtOpen: new Set(fresh.map((event) => event.stateId)),
+              passing: fresh.filter((event) => event.kind === 'entdeckung' && !event.claimable),
+              claimed: [],
+            }
           : content,
       );
     },
@@ -353,7 +362,7 @@ export function HatchedIslandScreen({ island, takeGrowthIntro, takeTransformatio
         ) : sheet?.type === 'lager' ? (
           <StorageSheet items={objects.storage} onPlace={placeFromStorage} />
         ) : sheet?.type === 'ereignisse' ? (
-          <EventsSheet events={island.events.open} freshAtOpen={sheet.freshAtOpen} claimed={sheet.claimed} onClaim={claim} />
+          <EventsSheet events={withPassing(island.events.open, sheet.passing)} freshAtOpen={sheet.freshAtOpen} claimed={sheet.claimed} onClaim={claim} />
         ) : sheet?.type === 'objekt' ? (
           objectSheet !== null && (
             <ObjectSheet
@@ -479,3 +488,14 @@ const styles = StyleSheet.create({
   piece: { flexDirection: 'row', alignItems: 'center', gap: space[3] },
   sentences: { gap: space[2] },
 });
+
+/**
+ * Die offenen Ereignisse samt den neuen Entdeckungen ohne Deko, die das offene Sheet zeigte, bevor sie mit dem Ansehen
+ * herausfielen; neueste zuerst wie `readIslandEvents`. Sonst verschwände etwa ein endloses Gebiet schon beim Öffnen.
+ */
+function withPassing(open: readonly IslandEvent[], passing: readonly IslandEvent[]): readonly IslandEvent[] {
+  const stillOpen = new Set(open.map((event) => event.stateId));
+  const gone = passing.filter((event) => !stillOpen.has(event.stateId));
+  if (gone.length === 0) return open;
+  return [...open, ...gone].sort((a, b) => (a.occurredAt === b.occurredAt ? 0 : a.occurredAt < b.occurredAt ? 1 : -1));
+}

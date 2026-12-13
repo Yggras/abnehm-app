@@ -17,6 +17,8 @@ import { momoSchrankManifest } from './momo-schrank.ts';
 import { rollentauschOffenManifest } from './rollentausch.ts';
 import { projektAbschlussManifest } from './projekte.ts';
 import { onboardingManifests } from './onboarding.ts';
+import { endlos49Manifest, gebiet43Manifest } from './gebiete.ts';
+export { spaeteBauten } from './gebiete.ts';
 import { randzustandManifests } from './randzustaende.ts';
 import { ernaehrungRandzustandManifests } from './randzustaende-ernaehrung.ts';
 import { soloManifests } from './solo.ts';
@@ -80,6 +82,13 @@ export const seedManifests: Readonly<Record<SeedScenarioKey, SeedManifest>> = {
   'ereignisse-voll': ereignisseVollManifest,
   'levelaufstieg-ausstehend': levelaufstiegAusstehendManifest,
   formwechsel: formwechselManifest,
+  // Erst beim Zugriff berechnet (#205): Beide Szenarien tragen den langen Energieverlauf.
+  get 'gebiet-43'() {
+    return gebiet43Manifest();
+  },
+  get 'endlos-49'() {
+    return endlos49Manifest();
+  },
   'challenge-vorgeschlagen': challengeVorgeschlagenManifest,
   'challenge-verfallen': challengeVerfallenManifest,
   'challenge-passt-nicht': challengePasstNichtManifest,

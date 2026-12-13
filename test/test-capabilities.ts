@@ -60,7 +60,7 @@ export const testCapabilities: readonly TestCapability[] = [
     // Szenarien der Bereiche liegen als Module in `packages/contracts/seeds/`; `frisches_konto` (#138),
     // `solo-energie` und `rollenwahl-offen` (#180), `tage_ohne_app_oeffnung` und `zeitzonen_reisen`
     // (#131), `haelfte-voll` und `doppelausgabe` (#191), die Szenarien der Einstellungsseite „Ziele“ (#147) sowie
-    // `feldkonflikt` (#194), `ereignisse-voll` (#202), `einladung-nach-entkopplung` (#120), `levelaufstieg-ausstehend` (#200), `formwechsel` (#204) sowie
+    // `feldkonflikt` (#194), `ereignisse-voll` (#202), `einladung-nach-entkopplung` (#120), `levelaufstieg-ausstehend` (#200), `formwechsel` (#204), `gebiet-43` und `endlos-49` (#205) sowie
     // `challenge-vorgeschlagen`, `challenge-verfallen` und `challenge-passt-nicht` (#210), `challenge-aktiv`, `challenge-geschafft`,
     // `challenge-abgelaufen` und `challenge-beendet` (#211), `projekt-abschluss` (#208), `momo-schrank` (#206) sowie
     // `budgetvorschlag-senken` und `budgetvorschlag-anheben` (#150) sowie `onboarding-unterbrochen` und `zweites-geraet` (#146) prüft der Release-Test zusätzlich über ihre Schlüssel. `rollenwahl-offen` schreibt sich mit Bindestrich, weil `rollenwahl_offen` als Leer-Grund
@@ -68,7 +68,7 @@ export const testCapabilities: readonly TestCapability[] = [
     markers: [
       '/dev/seed', 'momo-insel-testpasswort', 'frisches_konto', 'solo-energie', 'rollenwahl-offen', 'tage_ohne_app_oeffnung', 'zeitzonen_reisen',
       'haelfte-voll', 'doppelausgabe', 'solo-haltemodus-schwanger', 'solo-haltemodus-essstoerung', 'solo-haltemodus-untergewicht', 'solo-budget-angehoben', 'solo-ziele-ab-morgen',
-      'feldkonflikt', 'ereignisse-voll', 'einladung-nach-entkopplung', 'levelaufstieg-ausstehend', 'formwechsel',
+      'feldkonflikt', 'ereignisse-voll', 'einladung-nach-entkopplung', 'levelaufstieg-ausstehend', 'formwechsel', 'gebiet-43', 'endlos-49',
       'challenge-vorgeschlagen', 'challenge-verfallen', 'challenge-passt-nicht', 'challenge-aktiv', 'challenge-geschafft', 'challenge-abgelaufen',
       'challenge-beendet', 'projekt-abschluss', 'momo-schrank',
       'budgetvorschlag-senken', 'budgetvorschlag-anheben',

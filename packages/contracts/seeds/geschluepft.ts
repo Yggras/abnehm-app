@@ -4,7 +4,7 @@ import { hatching } from '@abnehm/game-rules/hatching';
 import type { SeedEntity, SeedPart } from './build.ts';
 import { visitEntities, type SeedVisit } from './ereignisse.ts';
 import { seedIds } from './ids.ts';
-import { blueprintUnlockEntity, buildEntities, levelUnlockEntities, progressOf, reachedLevels, type SeedBuild } from './spielverlauf.ts';
+import { blueprintUnlockEntity, buildEntities, doneAt, levelUnlockEntities, progressOf, reachedLevels, type SeedBuild } from './spielverlauf.ts';
 
 // Spiel (#184): was das Schlüpfen für die Insel von Philipp und Anna materialisiert hat, mit denselben
 // Regeln wie der Server (`@abnehm/game-rules/hatching`). Anna hat Natur vorgeschlagen, Philipp hat
@@ -25,7 +25,8 @@ export function geschluepftePart(hatchedAt: string, builds: readonly SeedBuild[]
   const projectId = seedIds.communityProject.gartenhaeuschen;
   const progress = progressOf(builds);
   // Der Projector schreibt den Fortschritt zuletzt beim jüngsten Bau neu.
-  const projectedAt = builds.at(-1)?.at ?? hatchedAt;
+  const last = builds.at(-1);
+  const projectedAt = last === undefined ? hatchedAt : doneAt(last);
   return {
     area: 'spiel',
     entities: [

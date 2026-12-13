@@ -38,7 +38,8 @@ export const seedFormatVersion = 1;
  * ‚ab morgen‘“ aus Spezifikation 1, Abschnitt 12, für die Einstellungsseite „Ziele“ (#147).
  * `ernaehrung-*` und `kalorienbudget-*` sind die Randzustände der Ernährung aus Spezifikation 2,
  * Abschnitt 13 (#166). `levelaufstieg-ausstehend` ist „Levelaufstieg ausstehend vor und nach dem Pull“ aus
- * Spezifikation 4, Abschnitt 13 (#200), `formwechsel` „Formwechsel bei Level 4“ (#204). `onboarding-unterbrochen`
+ * Spezifikation 4, Abschnitt 13 (#200), `formwechsel` „Formwechsel bei Level 4“ (#204), `gebiet-43` und `endlos-49`
+ * „Gebiet bei Level 43“ und „endloses Gebiet bei 49“ (#205). `onboarding-unterbrochen`
  * und `zweites-geraet` sind „Onboarding unterbrochen“ und „zweites Gerät“ aus Spezifikation 1, Abschnitt 12 (#146).
  */
 export const SeedScenarioKey = z.enum([
@@ -87,6 +88,8 @@ export const SeedScenarioKey = z.enum([
   'ereignisse-voll',
   'levelaufstieg-ausstehend',
   'formwechsel',
+  'gebiet-43',
+  'endlos-49',
   'challenge-vorgeschlagen',
   'challenge-verfallen',
   'challenge-passt-nicht',
