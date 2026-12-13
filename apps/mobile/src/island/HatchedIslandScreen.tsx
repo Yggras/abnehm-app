@@ -23,6 +23,7 @@ import { IslandView } from './IslandView';
 import { areaCells, islandLayout } from './layout';
 import type { PlaceOutcome, UpgradeOutcome } from './object-commands';
 import { objectOptions, type StorageItem } from './object-options';
+import type { SharedActionOutcome } from './pending-shared-actions';
 import { ObjectSheet } from './ObjectSheet';
 import { ProjectSheet } from './ProjectSheet';
 import type { DressOutcome, Wardrobe, WardrobeItem } from './momo-wardrobe';
@@ -50,6 +51,8 @@ import type { Transformation } from './transformation';
 // über die Route `momo` mit `view: 'lager'`) öffnet das Lager-Sheet mit „Platzieren“. Umstellen und
 // Platzieren nutzen denselben Modus wie das Bauen: Die passenden freien eigenen Felder leuchten, ein Tippen
 // setzt das Objekt dorthin, kostenlos. Ein aufgewertetes oder umgestelltes Objekt erscheint mit Feder.
+// Im Lager lässt sich Deko verschenken oder ein Geschenk zurückziehen; Geschenke des Partners stehen dort zum
+// Annehmen oder Ablehnen, wohin auch die Karte auf „Wir“ führt (#198).
 //
 // Ereignisse (#202): „Ereignisse“ in der Leiste (auch über die Route `momo` mit `view: 'ereignisse'`) öffnet
 // das Sheet „Ereignisse“. Was beim Öffnen neu war, gilt damit als gesehen (`markEventsSeen`) und bleibt bis
@@ -83,6 +86,8 @@ export type HatchedIslandScreenProps = Readonly<{
   dress(slot: MomoSlot, accessoryKey: string | null): DressOutcome;
   /** Befehle des Rollentauschs im Momo-Sheet (`GameService.proposeRoleSwap` usw., #196). */
   roleSwap: RoleSwapCommands;
+  /** Befehle von Deko schenken im Lager-Sheet (`GameService.giftDeco` usw., #198). */
+  decoGift: DecoGiftCommands;
   onOpen(view: Exclude<IslandEntry, SheetView>): void;
   /**
    * Einstieg zu den gemeinsamen Challenges im Momo-Sheet (#210, Nutzerentscheidung vom 19.11.2026):
@@ -97,6 +102,14 @@ export type HatchedIslandScreenProps = Readonly<{
   requestedView?: TargetOf<'momo'>['view'];
   onViewHandled?(): void;
   bottomInset: number;
+}>;
+
+/** Die Befehle von Deko schenken aus dem Spieldienst (#198). */
+export type DecoGiftCommands = Readonly<{
+  gift(islandObjectId: EntityId): SharedActionOutcome;
+  accept(actionId: EntityId): SharedActionOutcome;
+  decline(actionId: EntityId): SharedActionOutcome;
+  withdraw(actionId: EntityId): SharedActionOutcome;
 }>;
 
 type SheetContent =
@@ -139,7 +152,7 @@ function placingTitleOf(placing: Placing): string {
   return placing.from === 'insel' ? objectTexts.moving(placing.name) : objectTexts.placing(placing.name);
 }
 
-export function HatchedIslandScreen({ island, takeGrowthIntro, takeTransformation, build, upgrade, place, contribute, markEventsSeen, claimEventReward, dress, roleSwap, onOpen, challengeEntry = null, requestedView, onViewHandled, bottomInset }: HatchedIslandScreenProps) {
+export function HatchedIslandScreen({ island, takeGrowthIntro, takeTransformation, build, upgrade, place, contribute, markEventsSeen, claimEventReward, dress, roleSwap, decoGift, onOpen, challengeEntry = null, requestedView, onViewHandled, bottomInset }: HatchedIslandScreenProps) {
   const [sheet, setSheet] = useState<SheetContent | null>(null);
   const [placing, setPlacing] = useState<Placing | null>(null);
   const [appearing, setAppearing] = useState<string | null>(null);
@@ -286,6 +299,11 @@ export function HatchedIslandScreen({ island, takeGrowthIntro, takeTransformatio
     setPlacing({ type: 'umstellen', objectId: item.id, name: item.name, from: 'lager' });
   };
 
+  // Deko schenken (#198): Das Lager-Sheet bleibt offen und zeigt den neuen Stand sofort.
+  const answerGift = (outcome: SharedActionOutcome) => {
+    if (outcome !== 'vorgemerkt') notDone();
+  };
+
   // Die Bestätigung steht im Sheet: Eine Meldung läge auf dem Gerät hinter dem nativen Sheet (Gerätelauf #202).
   const claim = (event: IslandEvent) => {
     const outcome = claimEventReward(event.stateId);
@@ -360,7 +378,16 @@ export function HatchedIslandScreen({ island, takeGrowthIntro, takeTransformatio
             }}
           />
         ) : sheet?.type === 'lager' ? (
-          <StorageSheet items={objects.storage} onPlace={placeFromStorage} />
+          <StorageSheet
+            items={objects.storage}
+            incoming={objects.incoming}
+            partnerName={island.partnerDisplayName}
+            onPlace={placeFromStorage}
+            onGift={(item) => answerGift(decoGift.gift(item.id))}
+            onWithdrawGift={(actionId) => answerGift(decoGift.withdraw(actionId))}
+            onAcceptGift={(gift) => answerGift(decoGift.accept(gift.actionId))}
+            onDeclineGift={(gift) => answerGift(decoGift.decline(gift.actionId))}
+          />
         ) : sheet?.type === 'ereignisse' ? (
           <EventsSheet events={withPassing(island.events.open, sheet.passing)} freshAtOpen={sheet.freshAtOpen} claimed={sheet.claimed} onClaim={claim} />
         ) : sheet?.type === 'objekt' ? (

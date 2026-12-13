@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { EntityId, Instant, LocalDate, SyncCursor, TimeZone } from '../src/base.ts';
+import { CatalogKey, EntityId, Instant, LocalDate, SyncCursor, TimeZone } from '../src/base.ts';
 import { InviteCode } from '../src/coupling.ts';
 import { DailyGoalCause } from '../src/daily-goals.ts';
 import { NotificationPermission } from '../src/notifications.ts';
@@ -290,12 +290,14 @@ export const SeedExtensions = z.strictObject({
     ])
     .optional(),
   /**
-   * Der antwortbedürftige Vorgang: ein offenes Deko-Geschenk. Fassung 1 reserviert nur ID und Beteiligte;
-   * Art `deko_schenken`, Deko-Katalog und Lager liefert Spezifikation 4 (#198) als Fassung 2.
+   * Der antwortbedürftige Vorgang: ein offenes Deko-Geschenk. Fassung 1 reserviert nur ID und Beteiligte.
+   * Fassung 2 (#198) füllt ihn mit der Art `deko_schenken`: Das Stück aus dem Deko-Katalog liegt im Lager der
+   * schenkenden Person, die Aktion ist im Ausgangszustand offen.
    */
   decoGift: z
     .discriminatedUnion('version', [
       z.strictObject({ version: z.literal(1), state: z.literal('reserviert'), actionId: EntityId, from: SeedKey, to: SeedKey }),
+      z.strictObject({ version: z.literal(2), state: z.literal('offen'), actionId: EntityId, from: SeedKey, to: SeedKey, islandObjectId: EntityId, decoKey: CatalogKey }),
     ])
     .optional(),
   /**
@@ -397,11 +399,24 @@ export const SeedManifest = z
     for (const entry of codes) {
       if (!rows('invitation').some((row) => row.id === entry.invitationId)) problem(`Einladungscode ${entry.invitationId}: Einladung fehlt im Ausgangszustand`);
     }
-    if (decoGift !== undefined) {
+    if (decoGift?.version === 1) {
       for (const key of [decoGift.from, decoGift.to]) if (!accountKeys.has(key)) problem(`Deko-Geschenk: unbekanntes Konto ${key}`);
       // Reserviert heißt: Die ID belegt noch keine Zeile, bis Spezifikation 4 den Punkt füllt.
       for (const [name, state] of [['initial', manifest.initial], ['target', manifest.target]] as const) {
         if (JSON.stringify(state).includes(decoGift.actionId)) problem(`${name}: reservierte ID des Deko-Geschenks ist belegt`);
+      }
+    }
+    if (decoGift?.version === 2) {
+      for (const key of [decoGift.from, decoGift.to]) if (!accountKeys.has(key)) problem(`Deko-Geschenk: unbekanntes Konto ${key}`);
+      // Gefüllt heißt: Im Ausgangszustand ist das Geschenk offen, und das Stück liegt im Lager der schenkenden Person.
+      const from = personOf.get(decoGift.from);
+      const action = rows('shared_action').find((row) => row.id === decoGift.actionId);
+      const payload = action?.payload as Record<string, unknown> | undefined;
+      if (action?.kind !== 'deko_schenken' || action.status !== 'offen' || action.requester_person_id !== from) problem('Deko-Geschenk: offene Aktion fehlt im Ausgangszustand');
+      else if (payload?.islandObjectId !== decoGift.islandObjectId || payload.decoKey !== decoGift.decoKey) problem('Deko-Geschenk: Nutzlast passt nicht zum Stück');
+      const object = rows('island_object').find((row) => row.id === decoGift.islandObjectId);
+      if (object === undefined || object.owner_person_id !== from || object.field_id !== null || object.catalog_key !== decoGift.decoKey || object.origin === 'gebaut') {
+        problem('Deko-Geschenk: Stück fehlt im Lager der schenkenden Person');
       }
     }
   });

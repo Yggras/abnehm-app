@@ -17,6 +17,7 @@ import { islandField, islandObject } from '../db/schema/index.ts';
 import { insertBooking, readBookings } from '../energy/bookings.ts';
 import { CommandRejection, type ServerCommand } from '../sync/commands.ts';
 import { canonicalAfterWrite } from '../sync/sync.ts';
+import { giftPending } from './deco-gift.ts';
 import { vacateField } from './field-occupancy.ts';
 import { gameRejection, type GameRefusal } from './game-rejection.ts';
 import { islandObjectEntity } from './island-entities.ts';
@@ -25,7 +26,7 @@ import { playingRole } from './playing-role.ts';
 import { progressChanges } from './progress-change.ts';
 
 // Aufwerten und Platzieren auf dem Server (Spezifikation 4, Abschnitte 2.5, 3, 7 und 11; Spezifikation 0,
-// Abschnitte 4 und 10; #194). Die Autorisierung (`island_object_own`) lässt nur eigene, nicht gelöschte
+// Abschnitte 4 und 10; #194). Ein vorgemerktes Deko-Geschenk lässt sich nicht platzieren (#198). Die Autorisierung (`island_object_own`) lässt nur eigene, nicht gelöschte
 // Objekte in einer aktiven Kopplung zu und beim Platzieren nur ein eigenes Zielfeld derselben Insel. Hier
 // prüfen die Spielregeln Katalogschlüssel, Stufe, Platzierung und die Schutzgrenze −30.
 //
@@ -40,10 +41,10 @@ const catalog = indexCatalog(gameCatalog);
 
 /**
  * Das Objekt samt Rolle der Person, gelesen nach erfolgreicher Autorisierung; die Insel muss geschlüpft
- * und aktiv sein.
+ * und aktiv sein. Die Sperre der Zeile ordnet den Befehl gegen ein gleichzeitiges Geschenk desselben Stücks (#198).
  */
 async function activeObject(tx: DbExecutor, islandObjectId: EntityId, personId: EntityId) {
-  const [object] = await tx.select().from(islandObject).where(eq(islandObject.id, islandObjectId));
+  const [object] = await tx.select().from(islandObject).where(eq(islandObject.id, islandObjectId)).for('update');
   if (object === undefined) throw new Error('Inselobjekt fehlt trotz Autorisierung');
   const role = await playingRole(tx, { islandId: object.islandId, couplingId: EntityId.parse(object.couplingId), personId });
   if (role === null) throw new CommandRejection('conflict', await canonicalAfterWrite(tx, islandObjectEntity, islandObjectId));
@@ -116,6 +117,8 @@ export const placeObjectCommand: ServerCommand<PlaceObject> = {
     if (businessKey !== placeObjectKey(payload.commandId)) throw new CommandRejection('invalid_payload');
     const couplingId = EntityId.parse(resource.couplingId);
     const { object, role } = await activeObject(tx, payload.islandObjectId, actor.personId);
+    // Ein vorgemerktes Geschenk ist bis zur Entscheidung nicht platzierbar (#198).
+    if (await giftPending(tx, payload.islandObjectId)) throw new CommandRejection('conflict', await canonicalAfterWrite(tx, islandObjectEntity, payload.islandObjectId));
     const fieldId = payload.target.type === 'feld' ? payload.target.fieldId : null;
     let targetKey: string | null = null;
     if (fieldId !== null) {

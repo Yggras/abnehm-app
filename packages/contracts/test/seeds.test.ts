@@ -758,8 +758,26 @@ describe('Szenario gekoppelt', () => {
     expect(server.photo_draft).toEqual([expect.objectContaining({ id: seedIds.photoDraft.philippAbgelaufen, person_id: seedIds.person.philipp })]);
     expect(server.photo_draft?.[0]).not.toHaveProperty('server_version');
     for (const device of Object.values(gekoppelt.initial.devices)) expect(device.rows.photo_draft).toBeUndefined();
-    expect(gekoppelt.extensions?.decoGift).toEqual({ version: 1, state: 'reserviert', actionId: seedIds.sharedAction.dekoGeschenk, from: 'anna', to: 'philipp' });
-    expect(server.shared_action).toBeUndefined();
+  });
+
+  it('füllt den Erweiterungspunkt des Deko-Geschenks in Fassung 2 (#198): Annas Seestern vorgemerkt in ihrem Lager, Intent an Philipp', () => {
+    const { server, devices } = gekoppelt.initial;
+    const gift = { actionId: seedIds.sharedAction.dekoGeschenk, islandObjectId: seedIds.decoObject.annasSeestern, decoKey: 'seestern' };
+    expect(gekoppelt.extensions?.decoGift).toEqual({ version: 2, state: 'offen', from: 'anna', to: 'philipp', ...gift });
+    expect(server.shared_action).toEqual([
+      expect.objectContaining({ id: gift.actionId, kind: 'deko_schenken', requester_person_id: anna, status: 'offen', payload: { islandObjectId: gift.islandObjectId, decoKey: 'seestern' } }),
+    ]);
+    expect(server.island_object?.find((row) => row.id === gift.islandObjectId)).toMatchObject({ owner_person_id: anna, field_id: null, catalog_key: 'seestern', origin: 'besucher' });
+    expect(server.notification_intent).toEqual([
+      expect.objectContaining({ recipient_person_id: philipp, type: 'deko_geschenk', message_key: 'deko_geschenk', payload: { actionId: gift.actionId, decoKey: 'seestern', senderDisplayName: 'Anna' } }),
+    ]);
+    // Beide Geräte kennen Geschenk und Stück, wie nach einem Pull.
+    for (const device of Object.values(devices)) {
+      expect(device.rows.shared_action?.map((row) => row.id)).toEqual([gift.actionId]);
+      expect(device.rows.island_object?.some((row) => row.id === gift.islandObjectId)).toBe(true);
+    }
+    // Ohne das Geschenk bleibt der Punkt reserviert, etwa in Szenarien mit anderen Bauten.
+    expect(seedManifests['haelfte-voll'].extensions?.decoGift).toEqual({ version: 1, state: 'reserviert', actionId: gift.actionId, from: 'anna', to: 'philipp' });
   });
 
   it('prüft die Erweiterungspunkte: Fotos müssen samt Eintrag existieren, eine reservierte ID bleibt frei', () => {
@@ -780,10 +798,22 @@ describe('Szenario gekoppelt', () => {
     expect(issues({ ...gekoppelt, clock: { ...gekoppelt.clock, instant: '2026-10-14T08:00:00.000Z' } })).toContain(
       `Fotoentwurf ${seedIds.photoDraft.philippAbgelaufen} ist nicht abgelaufen`,
     );
-    const used = { ...gekoppelt.extensions?.decoGift, actionId: seedIds.coupling.philippAnna };
+    // Fassung 1: Die reservierte ID bleibt frei.
+    const used = { version: 1, state: 'reserviert', actionId: seedIds.coupling.philippAnna, from: 'anna', to: 'philipp' };
     expect(issues({ ...gekoppelt, extensions: { decoGift: used } })).toEqual([
       'initial: reservierte ID des Deko-Geschenks ist belegt',
       'target: reservierte ID des Deko-Geschenks ist belegt',
+    ]);
+    // Fassung 2 (#198): Offene Aktion und Stück im Lager der schenkenden Person müssen zueinander passen.
+    const gift = gekoppelt.extensions?.decoGift;
+    if (gift?.version !== 2) throw new Error('Fassung 2 erwartet');
+    expect(issues({ ...gekoppelt, extensions: { decoGift: { ...gift, from: 'philipp', to: 'anna' } } })).toEqual([
+      'Deko-Geschenk: offene Aktion fehlt im Ausgangszustand',
+      'Deko-Geschenk: Stück fehlt im Lager der schenkenden Person',
+    ]);
+    expect(issues({ ...gekoppelt, extensions: { decoGift: { ...gift, decoKey: 'muschel' } } })).toEqual([
+      'Deko-Geschenk: Nutzlast passt nicht zum Stück',
+      'Deko-Geschenk: Stück fehlt im Lager der schenkenden Person',
     ]);
   });
 });
@@ -810,7 +840,11 @@ describe('Szenario nach_entkopplung', () => {
     expect(server.coupling).toEqual([expect.objectContaining({ status: 'archiviert', ended_at: seedClock.instant, server_version: String(last + 1) })]);
     expect(server.coupling_member?.map(({ coupling_status }) => coupling_status)).toEqual(['archiviert', 'archiviert']);
     expect(server.island).toEqual([expect.objectContaining({ state: 'archiviert', server_version: String(last + 2) })]);
-    expect(server.shared_action).toEqual([expect.objectContaining({ kind: 'entkoppeln', status: 'angenommen', requester_person_id: anna })]);
+    // Annas offenes Deko-Geschenk (#198) endet neutral, mit der Serverversion nach der Insel; dann die Entkopplung selbst.
+    expect(server.shared_action).toEqual([
+      expect.objectContaining({ kind: 'deko_schenken', status: 'zurueckgezogen', decided_at: seedClock.instant, server_version: String(last + 3) }),
+      expect.objectContaining({ kind: 'entkoppeln', status: 'angenommen', requester_person_id: anna }),
+    ]);
     for (const table of ['partner_summary', 'partner_daily_goal_status']) {
       expect(server[table]?.every(({ deleted_at }) => deleted_at === seedClock.instant)).toBe(true);
     }
@@ -888,7 +922,9 @@ describe('Spielverlauf der Partner-Szenarien (#191)', () => {
       expect(object?.owner_person_id).toBe(debit.person_id);
       expect(fields.get(String(object?.field_id))?.owner_person_id).toBe(debit.person_id);
     }
-    expect(objects).toHaveLength(20);
+    // Dazu Annas Seestern im Lager, vorgemerkt für ihr Geschenk an Philipp (#198).
+    expect(objects).toHaveLength(21);
+    expect(objects.filter((row) => row.field_id === null)).toEqual([expect.objectContaining({ id: seedIds.decoObject.annasSeestern, owner_person_id: anna, origin: 'besucher' })]);
   });
 
   it('haelfte-voll: Philipps Hälfte voll, Annas nicht, Philipp mit 17 Energie', () => {
@@ -912,7 +948,8 @@ describe('Spielverlauf der Partner-Szenarien (#191)', () => {
     for (const device of Object.values(devices)) {
       expect(device.outbox).toEqual([]);
       expect(balanceOf(device.rows.energy_booking, philipp)).toBe(-1);
-      expect(device.rows.island_object).toHaveLength(28);
+      // 20 Bauten aus `gekoppelt`, acht neue und Annas Seestern im Lager (#198).
+      expect(device.rows.island_object).toHaveLength(29);
     }
   });
 

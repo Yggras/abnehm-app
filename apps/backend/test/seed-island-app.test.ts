@@ -316,6 +316,27 @@ describe('Spieldienst auf den geseedeten Geräten', () => {
     expect(islandOf(iphone).roleSwap).toBeNull();
   });
 
+  it('gekoppelt: Annas Seestern ist für Philipp vorgemerkt; Philipp sieht die Karte auf „Wir“, nimmt an, und der Seestern liegt in seinem Lager (#198)', { timeout: 30_000 }, async () => {
+    const manifest = seedManifests.gekoppelt;
+    const world = await seeded(manifest);
+    const [iphone, android] = [world.phones['philipp-iphone']!, world.phones['anna-android']!];
+    await runSyncSteps(manifest, world);
+    const actionId = seedIds.sharedAction.dekoGeschenk;
+    expect(islandOf(android).storage).toEqual([expect.objectContaining({ id: seedIds.decoObject.annasSeestern, catalogKey: 'seestern', giftActionId: actionId })]);
+    expect(islandOf(iphone).gifts).toEqual([expect.objectContaining({ actionId, by: 'partner', decoKey: 'seestern', createdAt: '2026-10-14T08:20:00.000Z', accepted: false })]);
+    const wir = wirContributionsOf(iphone.stage());
+    expect(wir.type === 'ready' && wir.data.filter((contribution) => contribution.type === 'pending_shared_action')).toEqual([
+      expect.objectContaining({ actionId, kind: 'deko_schenken', requesterDisplayName: 'Anna', action: { actionId: 'wir.answer_deco_gift', target: { type: 'momo', view: 'lager' } } }),
+    ]);
+
+    expect(iphone.game.acceptDecoGift(EntityId.parse(actionId))).toBe('vorgemerkt');
+    await iphone.sync();
+    await android.sync();
+
+    expect(islandOf(iphone).storage).toEqual([expect.objectContaining({ catalogKey: 'seestern', giftFrom: 'Anna', giftActionId: null })]);
+    expect(islandOf(android).storage).toEqual([]);
+  });
+
   it('levelaufstieg-ausstehend: Vor dem Pull wartet Momo auf Anna; danach feiern beide Geräte Level 4 genau einmal, Philipp beim nächsten sichtbaren Moment (#200)', { timeout: 30_000 }, async () => {
     const manifest = seedManifests['levelaufstieg-ausstehend'];
     const world = await seeded(manifest);

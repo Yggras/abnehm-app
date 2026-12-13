@@ -3,7 +3,7 @@ import { momoWishOccasionKey } from '@abnehm/game-rules/events';
 import { EntityId } from '../src/base.ts';
 import { islandEventId, islandEventStateId, MomoWishDetails } from '../src/island-records.ts';
 import { buildSeedState, type SeedEntity } from './build.ts';
-import { gekoppeltExtensions, gekoppeltParts } from './gekoppelt.ts';
+import { gekoppeltExtensions, gekoppeltParts, withDecoGiftIntent } from './gekoppelt.ts';
 import { seedAccounts, seedClock, seedDays, seedIds, seedInstallations } from './ids.ts';
 import { SeedManifest } from './manifest.ts';
 
@@ -67,14 +67,17 @@ function momoWishEntities(): SeedEntity[] {
   ];
 }
 
-const momoSchrankState = buildSeedState({
-  parts: [...gekoppeltParts, { area: 'spiel', entities: momoWishEntities() }],
-  createdAt: seedClock.instant,
-  devices: {
-    [seedInstallations.philippIphone.key]: { personId: philipp, cursor: 'latest' },
-    [seedInstallations.annaAndroid.key]: { personId: anna, cursor: 'latest' },
-  },
-});
+// Mit dem Intent von Annas offenem Deko-Geschenk wie in `gekoppelt` (#198).
+const momoSchrankState = withDecoGiftIntent(
+  buildSeedState({
+    parts: [...gekoppeltParts, { area: 'spiel', entities: momoWishEntities() }],
+    createdAt: seedClock.instant,
+    devices: {
+      [seedInstallations.philippIphone.key]: { personId: philipp, cursor: 'latest' },
+      [seedInstallations.annaAndroid.key]: { personId: anna, cursor: 'latest' },
+    },
+  }),
+);
 
 export const momoSchrankManifest = SeedManifest.parse({
   formatVersion: 1,

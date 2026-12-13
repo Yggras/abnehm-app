@@ -14,7 +14,7 @@ import {
   seedProgress,
   type SeedChallenge,
 } from './challenge-rows.ts';
-import { gekoppeltExtensions, gekoppeltOhneChallengeParts as gekoppeltParts, vorDemSchluepfenParts } from './gekoppelt.ts';
+import { gekoppeltExtensions, gekoppeltExtensionsOhneGeschenk, gekoppeltOhneChallengeParts as gekoppeltParts, vorDemSchluepfenParts } from './gekoppelt.ts';
 import { seedAccounts, seedClock, seedDays, seedIds, seedInstallations } from './ids.ts';
 import { SeedExtensions, SeedManifest, type SeedRow, type SeedState } from './manifest.ts';
 import { seedCreated, seedWeeklyPlan } from './rows.ts';
@@ -114,7 +114,7 @@ const common = {
   catalogVersion: null,
   accounts: [seedAccounts.philipp, seedAccounts.anna],
   installations: [seedInstallations.philippIphone, seedInstallations.annaAndroid],
-  extensions: gekoppeltExtensions,
+  extensions: gekoppeltExtensionsOhneGeschenk,
 } as const;
 
 const offen: Proposal = { id: seedIds.challenge.philippsVorschlag, templateKey: 'gut_getrunken', proposedAt: '2026-10-14T07:00:00.000Z', expiresAt: '2026-10-16T07:00:00.000Z' };

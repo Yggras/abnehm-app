@@ -7,7 +7,7 @@ import { unlocksAt } from '@abnehm/game-rules/unlocks';
 import { LocalDate } from '../src/base.ts';
 import { addDays } from '../src/calendar.ts';
 import { buildSeedState, type SeedEntity, type SeedPart } from './build.ts';
-import { gekoppeltExtensions, gekoppeltPartsBuilt, verlaufPersonen } from './gekoppelt.ts';
+import { gekoppeltExtensionsOhneGeschenk, gekoppeltPartsBuilt, verlaufPersonen } from './gekoppelt.ts';
 import { seedAccounts, seedClock, seedDays, seedIds, seedInstallations } from './ids.ts';
 import { SeedManifest, type SeedState } from './manifest.ts';
 import { areaEntities, areaIntent, levelEvent, levelIntent, shownLevels } from './spiel.ts';
@@ -192,7 +192,7 @@ const manifestAt = (scenario: 'gebiet-43' | 'endlos-49', level: number, shown: R
       initial: state,
       steps: [{ type: 'sync', installation: iphone }],
       target: state,
-      extensions: gekoppeltExtensions,
+      extensions: gekoppeltExtensionsOhneGeschenk,
     });
   });
 

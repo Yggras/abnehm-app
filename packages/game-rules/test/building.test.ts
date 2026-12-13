@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { gameCatalog } from '../content/index.ts';
-import { decideBuild, decidePlacement, decideUpgrade, nextStage, type BuildRequest, type PlaceRequest, type UpgradeRequest } from '../src/building.ts';
+import { decideBuild, decideGift, decidePlacement, decideUpgrade, nextStage, type BuildRequest, type PlaceRequest, type UpgradeRequest } from '../src/building.ts';
 import { serverDebtLimit } from '../src/spending.ts';
 import { indexCatalog } from '../src/catalog.ts';
 
@@ -166,5 +166,29 @@ describe('Platzieren prüfen', () => {
     expect(decidePlacement(catalog, place({ object: { catalogKey: 'goldturm', origin: 'gebaut' } }))).toEqual({ type: 'verboten', reason: 'unbekannter_schluessel' });
     expect(decidePlacement(catalog, place({ object: { catalogKey: 'muschelkette', origin: 'challenge' } }))).toEqual({ type: 'verboten', reason: 'unbekannter_schluessel' });
     expect(decidePlacement(catalog, place({ field: { key: 'grundinsel:99:99', ownerPersonId: self } }))).toEqual({ type: 'verboten', reason: 'unbekannter_schluessel' });
+  });
+});
+
+// Nachweis für #198: Was App und Server vor einem Deko-Geschenk prüfen (Spezifikation 4, Abschnitt 7, „Lager“).
+describe('Verschenken prüfen', () => {
+  it('erlaubt Deko aus Insel-Ereignissen im eigenen Lager', () => {
+    expect(decideGift(catalog, { object: { catalogKey: 'muschel', origin: 'besucher' }, inStorage: true })).toEqual({ type: 'erlaubt' });
+    expect(decideGift(withDeko, { object: { catalogKey: 'muschelkette', origin: 'entdeckung' }, inStorage: true })).toEqual({ type: 'erlaubt' });
+  });
+
+  it('Challenge-Deko ist nicht verschenkbar (Nutzerentscheidung in #198)', () => {
+    expect(decideGift(withDeko, { object: { catalogKey: 'muschelkette', origin: 'challenge' }, inStorage: true })).toEqual({ type: 'verboten', reason: 'nicht_verschenkbar' });
+  });
+
+  it('mit Energie Gebautes ist nie verschenkbar, auch nicht aus dem Lager', () => {
+    expect(decideGift(catalog, { object: { catalogKey: 'laterne', origin: 'gebaut' }, inStorage: true })).toEqual({ type: 'verboten', reason: 'nicht_verschenkbar' });
+  });
+
+  it('nur aus dem Lager, nicht von einem Feld', () => {
+    expect(decideGift(catalog, { object: { catalogKey: 'muschel', origin: 'besucher' }, inStorage: false })).toEqual({ type: 'verboten', reason: 'nicht_im_lager' });
+  });
+
+  it('lehnt eine unbekannte Deko ab', () => {
+    expect(decideGift(catalog, { object: { catalogKey: 'goldmuschel', origin: 'besucher' }, inStorage: true })).toEqual({ type: 'verboten', reason: 'unbekannter_schluessel' });
   });
 });
