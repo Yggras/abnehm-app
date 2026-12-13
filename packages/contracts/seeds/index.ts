@@ -65,7 +65,7 @@ export { gekoppeltParts, vorDemSchluepfenParts } from './gekoppelt.ts';
 export { seedAccounts, seedClock, seedDays, seedIds, seedImageKeys, seedInstallations, seedInviteCodes, seedPassword } from './ids.ts';
 export { budgetvorschlagBudget, budgetvorschlagReadings } from './budgetvorschlag.ts';
 export { ServerClockRequest, serverClockRoutePath } from './server-clock.ts';
-export { uncoupledState, uncouplingRequestOf, type SeedUncouplingRequest } from './nach-entkopplung.ts';
+export { requestedUncouplingState, uncoupledState, uncouplingRequestOf, type SeedUncouplingRequest } from './nach-entkopplung.ts';
 
 /** Alle Szenarien mit Manifest. */
 export const seedManifests: Readonly<Record<SeedScenarioKey, SeedManifest>> = {

@@ -9,11 +9,12 @@ import { partnerSummaryPeriodOf, revocationNoticeId } from '@abnehm/contracts/pa
 import {
   buildSeedState,
   gekoppeltParts,
+  requestedUncouplingState,
   SeedManifest,
+  seedAccounts,
   seedIds,
   seedInviteCodes,
   seedManifests,
-  uncoupledState,
   type SeedKey,
   type SeedPart,
   uncouplingRequestOf,
@@ -23,7 +24,7 @@ import { couplingMember as localMember } from '../../mobile/src/local-db/schema/
 import { sqliteOf } from '../../mobile/src/local-db/sqlite.ts';
 import { canonicalDevice, dumpLocalDatabase } from '../../mobile/src/test-capabilities/seed/local-seed.ts';
 import { policies } from '../src/authorization/authorization.ts';
-import { mealPhoto, photoDraft, revocationNotice } from '../src/db/schema/index.ts';
+import { mealPhoto, photoDraft, revocationNotice, securityLog } from '../src/db/schema/index.ts';
 import type { PartnerSummaryProjector } from '../src/partner-projections/projector.ts';
 import { nutritionPartnerSummaryProjector } from '../src/nutrition/partner-summary.ts';
 import { postgresPlanReader } from '../src/plan/plan-reader.ts';
@@ -234,7 +235,7 @@ describe('Szenario gekoppelt', () => {
 });
 
 describe('Szenario nach_entkopplung', () => {
-  it('startet im Zustand von gekoppelt: Beide Geräte zeigen den Partner, bis der Entkopplungs-Kern läuft', async () => {
+  it('startet im Zustand von gekoppelt: Beide Geräte zeigen den Partner, bis Anna entkoppelt', async () => {
     expect(nachEntkopplung.initial).toEqual(gekoppelt.initial);
     expect(nachEntkopplung.steps.map(({ type }) => type)).toEqual(['entkoppeln', 'sync', 'sync']);
     const world = await seeded(nachEntkopplung);
@@ -262,6 +263,12 @@ describe('Szenario nach_entkopplung', () => {
     for (const table of ['partner_summary', 'partner_daily_goal_status']) {
       expect(server[table]?.every(({ deleted_at }) => deleted_at !== null)).toBe(true);
     }
+    // `requestUncoupling` (#130): Philipp erhält die neutrale Information, das Sicherheitslog die Entkopplung ohne Inhalte.
+    expect(server.notification_intent).toEqual([
+      expect.objectContaining({ recipient_person_id: seedIds.person.philipp, type: 'entkopplung', payload: { actionId: seedIds.sharedAction.annasEntkopplung, senderDisplayName: 'Anna' } }),
+    ]);
+    const logged = await world.backend.database.db.select({ type: securityLog.eventType, accountId: securityLog.accountId, details: securityLog.details }).from(securityLog).where(eq(securityLog.eventType, 'entkopplung'));
+    expect(logged).toEqual([{ type: 'entkopplung', accountId: seedAccounts.anna.accountId, details: { accountId: seedAccounts.anna.accountId, couplingId } }]);
     for (const { database, partner } of Object.values(world.phones)) {
       expect(partner()).toEqual({ partner: null, dailyGoalStatus: null, summaries: [] });
       const members = database.read((tx) => sqliteOf(tx).select({ name: localMember.displayName, status: localMember.couplingStatus }).from(localMember).all());
@@ -309,7 +316,7 @@ describe('Szenario nach_entkopplung', () => {
     const manifest = SeedManifest.parse({
       ...nachEntkopplung,
       initial,
-      target: uncoupledState(initial, uncouplingRequestOf(step, nachEntkopplung.accounts)),
+      target: requestedUncouplingState(initial, uncouplingRequestOf(step, nachEntkopplung.accounts)),
     });
     const world = await seeded(manifest);
 

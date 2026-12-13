@@ -36,7 +36,8 @@ const state: SeedState = {
 export const einladungNachEntkopplungManifest = SeedManifest.parse({
   ...nachEntkopplungManifest,
   scenario: 'einladung-nach-entkopplung',
-  revision: 1,
+  // Revision 2: Der Ausgangszustand enthält den Intent `entkopplung` aus `nach_entkopplung` (#130).
+  revision: 2,
   initial: state,
   // Die Geräte sind schon auf dem Stand des Servers; ein Sync ändert nichts.
   steps: nachEntkopplungManifest.installations.map(({ key }) => ({ type: 'sync', installation: key })),

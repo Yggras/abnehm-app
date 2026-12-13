@@ -5,11 +5,13 @@ import { act, screen, userEvent, within } from '@testing-library/react-native';
 import { renderRouter } from 'expo-router/testing-library';
 
 import { createTestClock } from '@abnehm/clock/testing';
-import { EntityId, Instant, TimeZone, type SyncCursor } from '@abnehm/contracts/base';
-import { seedClock, seedManifests } from '@abnehm/contracts/seeds';
+import { EntityId, Instant, ServerVersion, TimeZone, type SyncCursor } from '@abnehm/contracts/base';
+import { seedClock, seedIds, seedManifests } from '@abnehm/contracts/seeds';
 
 import type { LocalDatabase } from '../local-db';
 import { createLocalDatabases } from '../local-db/local-databases';
+import { coupling } from '../local-db/schema';
+import { sqliteOf } from '../local-db/sqlite';
 import { createBetterSqliteFiles } from '../local-db/testing/better-sqlite';
 import { fakeInvitationFlows } from '../online/testing/fake-invitation-flows';
 import { appPartner, createPartner, encouragementEntity } from '../partner';
@@ -20,12 +22,13 @@ import { pendingOperations } from '../sync/outbox';
 import { seedLocalDatabase } from '../test-capabilities/seed/local-seed';
 import { withoutPartnerPhotos } from '../partner/testing/fake-partner-photos';
 
-// Nachweis für #129 an der gerenderten Seite „Partner & Freigaben“ (`settings` mit `section: "partner_sharing"`)
+// Nachweis für #129 und #130 („Kopplung beenden“) an der gerenderten Seite „Partner & Freigaben“ (`settings` mit `section: "partner_sharing"`)
 // mit dem echten Verzeichnis `src/app`, dem echten Partnerbereich und einer geseedeten SQLite-Datei. Der Test gibt
 // den Netzstatus vor; gepusht wird nicht, die Outbox zeigt, was beim nächsten Push rausginge.
 
 jest.setTimeout(30_000);
 jest.mock('../session/use-session-gate', () => jest.requireActual('../session/testing/test-gate'));
+jest.mock('../design/native/Sheet', () => jest.requireActual('../design/testing/inline-sheet'));
 // Die Kopplungsabläufe laufen über den Online-Test-Adapter der Einladungsabläufe (#103).
 jest.mock('../session/device-session', () => ({
   ...jest.requireActual<typeof DeviceSession>('../session/device-session'),
@@ -49,8 +52,9 @@ async function openPhilipp(scenario: 'gekoppelt' | 'solo' = 'gekoppelt') {
   const databases = createLocalDatabases({ openSqlite: files.openSqlite, onError: (error) => { throw error; } });
   const database: LocalDatabase = await databases.open('konto_a');
   seedLocalDatabase(database, seedManifests[scenario], 'philipp-iphone');
+  let push: SyncTransport['push'] = async () => ({ type: 'unavailable' });
   const transport: SyncTransport = {
-    push: async () => ({ type: 'unavailable' }),
+    push: (request, options) => push(request, options),
     pull: async () => ({ type: 'ok', body: { changes: [], next: { type: 'complete', cursor: '1' as SyncCursor } } }),
   };
   const registry = createSyncRegistry([...foundationSyncEntities, encouragementEntity]);
@@ -75,7 +79,22 @@ async function openPhilipp(scenario: 'gekoppelt' | 'solo' = 'gekoppelt') {
       await act(async () => { for (const listener of online) listener(value); });
     },
     operations: () => database.read((tx) => pendingOperations(tx, 100)),
+    /** Antwort des Servers auf den nächsten Push; ohne Angabe ist er nicht erreichbar. */
+    respond(next: SyncTransport['push']) {
+      push = next;
+    },
+    async sync() {
+      await act(async () => { await engine.sync(); });
+    },
   };
+}
+
+/** Die geseedete Kopplung als kanonischer Datensatz, wie der Server sie liefert. */
+function coupledRecord(database: LocalDatabase) {
+  const row = database.read((tx) => sqliteOf(tx).select().from(coupling).get());
+  if (row === undefined) throw new Error('Kopplung fehlt im Seed');
+  const { personLowId, personHighId, startedAt, endedAt, reactivatedAt, createdAt, updatedAt } = row;
+  return { personLowId, personHighId, startedAt, endedAt, reactivatedAt, createdAt, updatedAt };
 }
 
 async function openPage() {
@@ -143,6 +162,97 @@ describe('Partner & Freigaben, gekoppelt', () => {
     expect(await screen.findByText('Gilt, sobald du wieder online bist')).toBeOnTheScreen();
     expect(screen.getByRole('switch', { name: 'Gewicht' })).not.toBeChecked();
     expect(philipp.operations()).toHaveLength(1);
+  });
+});
+
+describe('Kopplung beenden (#130)', () => {
+  const offlineHint = 'Entkopplung vorgemerkt – Anna sieht deine Daten noch, bis du wieder online bist';
+
+  async function confirmUncoupling() {
+    await userEvent.press(await screen.findByRole('button', { name: 'Kopplung beenden' }));
+    const sheet = await screen.findByTestId('sheet');
+    expect(within(sheet).getByRole('header', { name: 'Kopplung mit Anna beenden?' })).toBeOnTheScreen();
+    // Die Folgen aus Abschnitt 5 der Spezifikation.
+    for (const line of [
+      'Anna sieht sofort nichts mehr von dir.',
+      'Momo und eure Insel werden archiviert.',
+      'Koppelst du dich wieder mit Anna, kommen sie zurück.',
+      'Bereits gemachte Screenshots kann die App nicht zurückholen.',
+    ]) expect(within(sheet).getByText(line)).toBeOnTheScreen();
+    await userEvent.press(within(sheet).getByRole('button', { name: 'Kopplung beenden' }));
+    expect(screen.queryByTestId('sheet')).not.toBeOnTheScreen();
+  }
+
+  it('der Bestätigungsdialog nennt die Folgen; „Gekoppelt bleiben“ ändert nichts', async () => {
+    const philipp = await openPhilipp();
+    await openPage();
+
+    await userEvent.press(await screen.findByRole('button', { name: 'Kopplung beenden' }));
+    const sheet = await screen.findByTestId('sheet');
+    expect(within(sheet).getByText('Anna sieht sofort nichts mehr von dir.')).toBeOnTheScreen();
+    await userEvent.press(within(sheet).getByRole('button', { name: 'Gekoppelt bleiben' }));
+
+    expect(screen.queryByTestId('sheet')).not.toBeOnTheScreen();
+    expect(philipp.operations()).toEqual([]);
+    expect(screen.getByText('Mit Anna gekoppelt')).toBeOnTheScreen();
+  });
+
+  it('offline: vorgemerkt mit Hinweis; „Zurückziehen“ entfernt die Operation, und der Button kommt zurück', async () => {
+    const philipp = await openPhilipp();
+    await openPage();
+    await philipp.setOnline(false);
+
+    await confirmUncoupling();
+    expect(await screen.findByText(offlineHint)).toBeOnTheScreen();
+    expect(philipp.operations()).toEqual([expect.objectContaining({ type: 'requestUncoupling', payload: { actionId: expect.any(String) } })]);
+    // Bis der Server annimmt, bleibt die Kopplung samt Schaltern.
+    expect(screen.getByText('Mit Anna gekoppelt')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Kopplung beenden' })).not.toBeOnTheScreen();
+
+    await userEvent.press(screen.getByRole('button', { name: 'Zurückziehen' }));
+    expect(await screen.findByRole('button', { name: 'Kopplung beenden' })).toBeOnTheScreen();
+    expect(screen.queryByText(offlineHint)).not.toBeOnTheScreen();
+    expect(philipp.operations()).toEqual([]);
+  });
+
+  it('nach einem gescheiterten Sendeversuch bleibt sie zurückziehbar', async () => {
+    const philipp = await openPhilipp();
+    await openPage();
+    await philipp.setOnline(false);
+
+    await confirmUncoupling();
+    await philipp.sync();
+    expect(await screen.findByText(offlineHint)).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Zurückziehen' })).toBeOnTheScreen();
+  });
+
+  it('online nimmt der Server sofort an; danach zeigt die Seite den Solo-Zustand', async () => {
+    const philipp = await openPhilipp();
+    await openPage();
+
+    await confirmUncoupling();
+    expect(await screen.findByText('Kopplung wird beendet …')).toBeOnTheScreen();
+    const [operation] = philipp.operations();
+    if (operation?.type !== 'requestUncoupling') throw new Error('Entkopplung fehlt in der Outbox');
+    const at = Instant.parse(seedClock.instant);
+    philipp.respond(async () => ({
+      type: 'ok',
+      body: { results: [{
+        type: 'applied', operationId: operation.operationId, idMappings: [],
+        canonical: { type: 'absent', entityType: 'command_result', entityId: operation.operationId },
+        changes: [
+          { type: 'record', entityType: 'shared_action', entityId: EntityId.parse(String(operation.payload.actionId)), serverVersion: ServerVersion.parse('900'),
+            data: { id: operation.payload.actionId, couplingId: seedIds.coupling.philippAnna, requesterPersonId: seedIds.person.philipp, type: 'entkoppeln', payload: {}, status: 'angenommen', createdAt: at, decidedAt: at } },
+          { type: 'record', entityType: 'coupling', entityId: EntityId.parse(seedIds.coupling.philippAnna), serverVersion: ServerVersion.parse('901'),
+            data: { ...coupledRecord(philipp.database), status: 'archiviert', endedAt: at, updatedAt: at } },
+        ],
+      }] },
+    }));
+    await philipp.sync();
+
+    expect(await screen.findByText('Nicht gekoppelt')).toBeOnTheScreen();
+    expect(screen.queryAllByRole('switch')).toEqual([]);
+    expect(philipp.operations()).toEqual([]);
   });
 });
 

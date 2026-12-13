@@ -9,12 +9,14 @@ import { partnerSharing, photoSharing } from '../local-db/schema';
 import { sqliteOf } from '../local-db/sqlite';
 import { setPartnerSharing, setPhotoSharing, type SyncWriter } from '../sync';
 import { readCouplingState, type Coupled } from './coupling-state';
+import { readPendingUncoupling, type PendingUncoupling } from './uncoupling';
 
 // Die eigenen Freigaben der aktiven Kopplung für „Partner & Freigaben“ und den Onboarding-Schritt `partner`
 // (Spezifikation 5, Abschnitte 5 und 6; #129). Eine Partnerfreigabe je Gesundheitsbereich (`privat |
 // zusammengefasst`) und die Fotofreigabe (`privat | geteilt`) erscheinen als Schalter: an heißt, der Partner sieht
 // die Zusammenfassung bzw. die Mahlzeitenfotos. Ein Wechsel ist ein sofortiger lokaler Upsert mit Outbox über die
-// Registrierung des Fundaments (#106); Widerruf, Notices und Sicherheitslog erledigt der Server bei der Annahme.
+// Registrierung des Fundaments (#106); Widerruf, Notices und Sicherheitslog erledigt der Server bei der Annahme. Dazu
+// kommt eine vorgemerkte eigene Entkopplung (#130).
 
 export type Sharing =
   | Readonly<{ type: 'loading' }>
@@ -25,6 +27,8 @@ export type Sharing =
       areas: Readonly<Record<AreaKey, boolean>>;
       /** Ob der Partner die Mahlzeitenfotos sieht. */
       photos: boolean;
+      /** Die vorgemerkte eigene Entkopplung (#130); bis der Server annimmt, bleibt die Kopplung. */
+      uncoupling: PendingUncoupling | null;
     }>);
 
 /** Ein Schalterwechsel: ein Gesundheitsbereich oder die Mahlzeitenfotos. */
@@ -51,6 +55,7 @@ export function readSharing(tx: ReadContext): Sharing {
     since: state.since,
     areas: Object.fromEntries(AreaKey.options.map((area) => [area, levels.get(area) === 'zusammengefasst'])) as Record<AreaKey, boolean>,
     photos: photoRow.level === 'geteilt',
+    uncoupling: readPendingUncoupling(tx),
   };
 }
 

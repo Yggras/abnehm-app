@@ -1,0 +1,147 @@
+# Gerätelauf „Kopplung beenden“ (Spezifikation 5, Abschnitt 5; #130): Bestätigungsdialog mit den Folgen, ohne Netz
+# vorgemerkt und zurückgezogen, mit Netz sofort angenommen, danach solo.
+#
+# Seed „gekoppelt“ öffnet als Philipp direkt „Partner & Freigaben“. Der Bestätigungsdialog nennt die Folgen;
+# „Gekoppelt bleiben“ ändert nichts. Ohne Netz ist die Entkopplung nur vorgemerkt: Der Hinweis sagt, dass Anna die
+# Daten noch sieht, und „Zurückziehen“ nimmt sie zurück. Ohne Netz heißt auf Android Flugmodus, auf iOS der
+# Transport-Fehlermodus des E2E-Builds (`fehler?transport=offline`, wie in `anfeuern.yaml`); sein Link führt zu
+# „Heute“, `teilablaeufe/partner-freigaben.yaml` öffnet die Seite wieder. Mit Netz nimmt der Server die Entkopplung
+# sofort an, und die Seite zeigt „Nicht gekoppelt“.
+#
+# Annas Seite (Intent, leerer Partnercache, solo) belegen die Integrationstests
+# (`apps/backend/test/uncoupling-request-app.test.ts`, `uncoupling-request-sync-app.test.ts`), die Zustände der Seite
+# `src/settings/PartnerSharingScreen.test.tsx`. Die Bildschirmfotos sind die Vorlage der Impeccable-Kritik. Einzeln mit
+# `scripts/e2e-run --ablauf entkoppeln`.
+appId: ${APP_ID}
+name: Kopplung beenden
+---
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - setAirplaneMode: disabled
+- launchApp:
+    clearState: true
+    clearKeychain: true
+- runFlow:
+    file: teilablaeufe/link.yaml
+    env:
+      LINK: seed?szenario=gekoppelt&ziel=/settings/partner_sharing
+# Der Kopf ist ein zugängliches Element; iOS nennt ihn nur mit dem zusammengesetzten Namen (wie in `freigaben.yaml`).
+- extendedWaitUntil:
+    visible: "Mit Anna gekoppelt.*"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      text: "Kopplung beenden"
+    direction: DOWN
+# Nach dem Seed meldet die App die Energie des Vortags am unteren Rand; auf Android verdeckte die Meldung den Button
+# und fing den Tipp ab (Emulator, 13.12.2026). Erst wenn sie weg ist, folgen Bild und Tipp; die Tipps auf den Button
+# wiederholen sich, falls eine spätere Meldung einen abfängt.
+- extendedWaitUntil:
+    notVisible: ".*Energie.*"
+    timeout: 20000
+- takeScreenshot: entkoppeln-1-seite
+
+# Bestätigungsdialog --------------------------------------------------------------------------------
+- retry:
+    maxRetries: 2
+    commands:
+      - tapOn: "Kopplung beenden"
+      - extendedWaitUntil:
+          visible: "Kopplung mit Anna beenden\\?"
+          timeout: 5000
+- assertVisible: "Anna sieht sofort nichts mehr von dir."
+- assertVisible: "Momo und eure Insel werden archiviert."
+- assertVisible: "Koppelst du dich wieder mit Anna, kommen sie zurück."
+- assertVisible: "Bereits gemachte Screenshots kann die App nicht zurückholen."
+- takeScreenshot: entkoppeln-2-dialog
+- tapOn: "Gekoppelt bleiben"
+- extendedWaitUntil:
+    notVisible: "Kopplung mit Anna beenden\\?"
+    timeout: 10000
+
+# Ohne Netz: vorgemerkt und zurückgezogen ---------------------------------------------------------------
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - setAirplaneMode: enabled
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - runFlow:
+          file: teilablaeufe/link.yaml
+          env:
+            LINK: fehler?transport=offline
+      - extendedWaitUntil:
+          visible: ".*Transport-Fehlermodus: kein Netz.*"
+          timeout: 10000
+      - runFlow: teilablaeufe/partner-freigaben.yaml
+- scrollUntilVisible:
+    element:
+      text: "Kopplung beenden"
+    direction: DOWN
+- retry:
+    maxRetries: 2
+    commands:
+      - tapOn: "Kopplung beenden"
+      - extendedWaitUntil:
+          visible: "Kopplung mit Anna beenden\\?"
+          timeout: 5000
+# Im Dialog steht „Kopplung beenden“ unter „Gekoppelt bleiben“; der Button der Seite liegt hinter dem Dialog.
+- tapOn:
+    text: "Kopplung beenden"
+    below: "Gekoppelt bleiben"
+- extendedWaitUntil:
+    visible: "Entkopplung vorgemerkt – Anna sieht deine Daten noch, bis du wieder online bist"
+    timeout: 10000
+# Der Seitenkopf „Mit Anna gekoppelt“ liegt jetzt oberhalb; der Hinweis steht am Seitenende und kommt ganz ins Bild.
+- scrollUntilVisible:
+    element:
+      text: "Zurückziehen"
+    direction: DOWN
+    centerElement: true
+- takeScreenshot: entkoppeln-3-vorgemerkt
+- tapOn: "Zurückziehen"
+- extendedWaitUntil:
+    visible: "Kopplung beenden"
+    timeout: 10000
+- assertNotVisible: "Entkopplung vorgemerkt.*"
+
+# Mit Netz: sofort angenommen, danach solo --------------------------------------------------------------
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - setAirplaneMode: disabled
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - runFlow:
+          file: teilablaeufe/link.yaml
+          env:
+            LINK: fehler
+      - runFlow: teilablaeufe/partner-freigaben.yaml
+- scrollUntilVisible:
+    element:
+      text: "Kopplung beenden"
+    direction: DOWN
+- retry:
+    maxRetries: 2
+    commands:
+      - tapOn: "Kopplung beenden"
+      - extendedWaitUntil:
+          visible: "Kopplung mit Anna beenden\\?"
+          timeout: 5000
+- tapOn:
+    text: "Kopplung beenden"
+    below: "Gekoppelt bleiben"
+- extendedWaitUntil:
+    visible: "Nicht gekoppelt"
+    timeout: 60000
+- assertVisible: "Partner einladen"
+- assertNotVisible: "Gesundheitsbereiche"
+- takeScreenshot: entkoppeln-4-solo

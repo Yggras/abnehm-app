@@ -1,0 +1,15 @@
+# Teilablauf: öffnet „Partner & Freigaben“ über „Heute“ › Einstellungen. Ein Link der Testfähigkeiten wie
+# `fehler?transport=offline` führt zurück zu „Heute“ (beobachtet im iOS-Simulator am 12.12.2026, #130); danach
+# erreicht ein Ablauf die Seite so wieder, ohne neuen Seed.
+appId: ${APP_ID}
+---
+- tapOn:
+    id: tab-today
+- scrollUntilVisible:
+    element:
+      text: "Einstellungen"
+    direction: UP
+- tapOn: "Einstellungen"
+# Die Übersicht nennt „Mit Anna gekoppelt“ schon als Untertitel; ob die Seite steht, prüft der Ablauf danach
+# an „Kopplung beenden“.
+- tapOn: "Partner & Freigaben.*"
