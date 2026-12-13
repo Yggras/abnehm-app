@@ -27,7 +27,8 @@ export const seedFormatVersion = 1;
  * Wochenziel“ des Sport-Mini-Trackers (#173), `solo-ohne-wiegetag` der Randzustand „Wochenplan ohne Wiegetag“
  * (#175). `solo-gewicht-steigend`, `solo-gewicht-ohne-14-tage` und `solo-haltemodus` sind die Randzustände
  * „steigender Trend“, „kein Tagesgewicht in den letzten 14 Tagen“ und „Prognose im Haltemodus entfallen“ des
- * Gewichtstrends; „unter drei Tagesgewichten“ zeigt schon `solo` (#176). `frisches_konto` ist das erste Szenario aus Spezifikation 1 (#138). `leer` bis
+ * Gewichtstrends; „unter drei Tagesgewichten“ zeigt schon `solo` (#176). `solo-gewicht-verlauf` füllt die
+ * Zeiträume des Gewichtsdiagramms mit knapp vier Monaten Messungen (#177). `frisches_konto` ist das erste Szenario aus Spezifikation 1 (#138). `leer` bis
  * `veralteter_partnerstand` sind die Randzustände aus Abschnitt 12 (#113), `zwei_installationen` und
  * `offline_sync` die Mehrgeräte- und Sync-Szenarien (#116). `solo-energie` (Laichkugel solo mit
  * gesammelter Energie) und `rollenwahl-offen` stammen aus Spezifikation 4, Abschnitt 13 (#180).
@@ -54,6 +55,7 @@ export const SeedScenarioKey = z.enum([
   'solo-gewicht-steigend',
   'solo-gewicht-ohne-14-tage',
   'solo-haltemodus',
+  'solo-gewicht-verlauf',
   'solo-haltemodus-schwanger',
   'solo-haltemodus-essstoerung',
   'solo-haltemodus-untergewicht',

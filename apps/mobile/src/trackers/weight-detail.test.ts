@@ -63,7 +63,7 @@ async function setup(planReader: PlanReader = fakePlanReader({ goals: [goal], we
 it('ist ohne Messung leer, ohne Trend und ohne Prognose', async () => {
   const { detail } = await setup();
 
-  expect(detail()).toEqual({ today: '2026-10-14', lastDayWeight: null, trend: null, forecast: null, entries: [] });
+  expect(detail()).toEqual({ today: '2026-10-14', lastDayWeight: null, trend: null, forecast: null, entries: [], days: [], goalWeightG: 75_000 });
 });
 
 it('zeigt unter drei Tagesgewichten nur das Tagesgewicht und die Messungen', async () => {
@@ -106,13 +106,13 @@ it('lässt die Veränderung ohne Tagesgewicht in den letzten 14 Tagen entfallen,
   expect(detail().trend).toMatchObject({ change: { changeKg: null, direction: 'noch_nicht_verfuegbar' } });
 });
 
-it('lässt die Prognose im Haltemodus entfallen', async () => {
+it('lässt Prognose und Zielgewicht im Haltemodus entfallen', async () => {
   const { weigh, detail } = await setup(fakePlanReader({ goals: [holding], weeklyPlans: [weeklyPlan] }));
   await weigh(80_000, '2026-10-12T05:30:00.000Z');
   await weigh(80_000, '2026-10-13T05:30:00.000Z');
   await weigh(80_000, '2026-10-14T05:30:00.000Z');
 
-  expect(detail()).toMatchObject({ trend: { trendG: 80_000 }, forecast: null });
+  expect(detail()).toMatchObject({ trend: { trendG: 80_000 }, forecast: null, goalWeightG: null });
 });
 
 it('lässt die Prognose ohne gültigen Plan und nach erreichtem Zielgewicht entfallen', async () => {

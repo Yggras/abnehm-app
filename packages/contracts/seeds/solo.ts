@@ -17,7 +17,7 @@ import {
   seedWeeklyPlan,
   type SeedWeeklyPlan,
 } from './rows.ts';
-import { EntityId, type BausteinKey } from '../src/base.ts';
+import { EntityId, LocalDate, localDateAfter, type BausteinKey } from '../src/base.ts';
 import { ownFoodBarcodeId } from '../src/nutrition.ts';
 import { goalSettingsVariants, type GoalSettingsVariant } from './ziele-einstellungen.ts';
 
@@ -258,12 +258,26 @@ export const weighingsSolo: readonly SeedWeighing[] = [
   { id: seedIds.weightEntry.philippGestern, weight: 91_800, at: '2026-10-13T05:45:00.000Z', localDate: seedDays.gestern },
 ];
 
+/** Schwankung der Tagesgewichte in `solo-gewicht-verlauf` in g, reihum. */
+const verlaufSchwankung = [300, -200, 500, -400, 100, -100, 400, -300] as const;
+
+/**
+ * Langer Verlauf für das Gewichtsdiagramm (#177): alle zwei Tage vom 25.06. bis gestern gewogen, 56 Messungen.
+ * Der Trend sinkt gleichmäßig von etwa 96,0 auf 91,8 kg, die Tagesgewichte schwanken um bis zu 0,5 kg darum.
+ */
+const weighingsLangerVerlauf: readonly SeedWeighing[] = seedIds.weightEntry.philippLangerVerlauf.map((id, index) => {
+  const localDate = localDateAfter(LocalDate.parse('2026-06-25'), index * 2);
+  const weight = Math.round((96_000 - (4_200 * index) / 55 + verlaufSchwankung[index % verlaufSchwankung.length]!) / 100) * 100;
+  return { id, weight, at: `${localDate}T05:30:00.000Z`, localDate };
+});
+
 /**
  * Messungen je Szenario. `solo` ist zugleich der Randzustand „unter drei Tagesgewichten“; die Varianten
  * zeigen die übrigen Randzustände des Gewichtstrends aus Spezifikation 3, Abschnitt 9 (#176):
  * - `solo-gewicht-steigend`: steigender Trend, Veränderung in 2 Wochen +0,2 kg;
  * - `solo-gewicht-ohne-14-tage`: Trend, aber kein Tagesgewicht in den letzten 14 Tagen;
- * - `solo-haltemodus`: drei Tagesgewichte über dem Zielgewicht, die Prognose entfällt im Haltemodus.
+ * - `solo-haltemodus`: drei Tagesgewichte über dem Zielgewicht, die Prognose entfällt im Haltemodus;
+ * - `solo-gewicht-verlauf`: knapp vier Monate Messungen für die Zeiträume des Gewichtsdiagramms (#177).
  */
 const weighings = {
   solo: weighingsSolo,
@@ -282,6 +296,7 @@ const weighings = {
     { id: seedIds.weightEntry.philippVerlauf[0], weight: 92_600, at: '2026-10-11T05:30:00.000Z', localDate: '2026-10-11' },
     ...weighingsSolo,
   ],
+  'solo-gewicht-verlauf': weighingsLangerVerlauf,
 } as const satisfies Partial<Record<SeedScenarioKey, readonly SeedWeighing[]>>;
 /**
  * Philipps Wasser an früheren Tagen in `solo` und seinen Varianten, für den Tageswechsel des
@@ -333,7 +348,7 @@ const goalSettingsVariant = (variant: GoalSettingsVariant): SoloVariant => ({
  * `solo` und seine Varianten: `solo-wasser-*` zeigen die übrigen Status des Wasser-Mini-Trackers
  * (#171), `solo-sport-*` die des Sport-Mini-Trackers (#173), `solo-ohne-wiegetag` den
  * Gewichts-Mini-Tracker ohne Wiegetag im Wochenplan (#175), `solo-gewicht-*` und `solo-haltemodus` die
- * Randzustände des Gewichtstrends (#176). Die Varianten der Einstellungsseite „Ziele“ (#147) stehen in
+ * Randzustände des Gewichtstrends (#176), `solo-gewicht-verlauf` den langen Verlauf des Diagramms (#177). Die Varianten der Einstellungsseite „Ziele“ (#147) stehen in
  * `ziele-einstellungen.ts`.
  */
 const soloVariants = {
@@ -347,6 +362,7 @@ const soloVariants = {
   'solo-gewicht-steigend': { water: waterToday.solo, sport: sportWeek.solo, plan: soloWeeklyPlan, weights: weighings['solo-gewicht-steigend'] },
   'solo-gewicht-ohne-14-tage': { water: waterToday.solo, sport: sportWeek.solo, plan: soloWeeklyPlan, weights: weighings['solo-gewicht-ohne-14-tage'] },
   'solo-haltemodus': { water: waterToday.solo, sport: sportWeek.solo, plan: soloWeeklyPlan, weights: weighings['solo-haltemodus'], goal: 'haltemodus' },
+  'solo-gewicht-verlauf': { water: waterToday.solo, sport: sportWeek.solo, plan: soloWeeklyPlan, weights: weighings['solo-gewicht-verlauf'] },
   ...Object.fromEntries(Object.entries(goalSettingsVariants).map(([key, variant]) => [key, goalSettingsVariant(variant)])) as Record<
     keyof typeof goalSettingsVariants,
     SoloVariant

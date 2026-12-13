@@ -40,6 +40,9 @@ export type WeightHistoryEntry = Readonly<{
   isDayWeight: boolean;
 }>;
 
+/** Ein Tagesgewicht und der Gewichtstrend danach, beide in ganzen g. */
+export type WeightDay = Readonly<{ localDate: LocalDate; dayWeightG: number; trendG: number }>;
+
 /** Trend samt Ableitungen; nur ab drei Tagesgewichten. */
 export type WeightTrendSummary = Readonly<{
   trendG: number;
@@ -57,6 +60,14 @@ export type WeightDetail = Readonly<{
   forecast: Readonly<{ localDate: LocalDate; goalWeightG: number }> | null;
   /** Neueste Messung zuerst. */
   entries: readonly WeightHistoryEntry[];
+  /** Alle Tagesgewichte bis heute mit dem Trend danach, aufsteigend; Grundlage des Diagramms (#177). */
+  days: readonly WeightDay[];
+  /**
+   * Zielgewicht des gültigen Plans für die Ziellinie des Diagramms; im Haltemodus und ohne gültigen Plan `null`.
+   * Im Haltemodus entfällt es wie die Prognose im Kopfbereich (Designwert, nicht belegt: Spezifikation 3 regelt
+   * die Ziellinie im Haltemodus nicht; beim Haltemodus aus dem Sicherheits-Check soll kein Ziel erscheinen).
+   */
+  goalWeightG: number | null;
 }>;
 
 export type WeightDetailState = Readonly<{ type: 'loading' }> | Readonly<{ type: 'ready'; detail: WeightDetail }> | Readonly<{ type: 'error' }>;
@@ -104,6 +115,8 @@ function weightDetailOf(rows: readonly WeightRow[], today: LocalDate, plan: Effe
     trend,
     forecast: forecastDate === null || goal === null ? null : { localDate: LocalDate.parse(forecastDate), goalWeightG: goal.goalWeightG },
     entries: historyOf(rows),
+    days: points.map((point) => ({ localDate: LocalDate.parse(point.localDate), dayWeightG: point.dayWeightG, trendG: point.trendG })),
+    goalWeightG: goal === null || goal.maintenanceReason !== null ? null : goal.goalWeightG,
   };
 }
 

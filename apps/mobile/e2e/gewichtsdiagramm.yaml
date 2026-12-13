@@ -1,0 +1,55 @@
+# Gerätelauf Gewichtsdiagramm (Spezifikation 3, Abschnitt 5; #177): Seed „solo-gewicht-verlauf“ öffnet den
+# Gewicht-Detailbildschirm. Philipp hat vom 25.06. bis gestern alle zwei Tage gewogen, der Trend sinkt von etwa
+# 96,0 auf 91,8 kg, das Zielgewicht ist 84,0 kg (`packages/contracts/seeds/solo.ts`). Hauptaufgabe: kurz- und
+# langfristige Entwicklung im Diagramm erkennen, in den Zeiträumen 3 Monate (Standard), 4 Wochen und Alles.
+# Danach zeigt Seed „solo“ das Diagramm unter drei Tagesgewichten, nur mit Punkten. Die Bildschirmfotos sind
+# die Vorlage der Impeccable-Kritik. Einzeln mit `scripts/e2e-run --ablauf gewichtsdiagramm`.
+appId: ${APP_ID}
+name: Gewichtsverlauf erkennen
+---
+- launchApp:
+    clearState: true
+    clearKeychain: true
+- runFlow:
+    file: teilablaeufe/link.yaml
+    env:
+      LINK: seed?szenario=solo-gewicht-verlauf&ziel=/capture/weight
+
+# Kopfbereich und Diagramm mit 3 Monaten ----------------------------------------------------------
+# Die Kopfkarte ist ein Barrierefreiheitselement mit zusammengefasstem Text, daher das Muster.
+- extendedWaitUntil:
+    visible: "Trendgewicht .*"
+    timeout: 30000
+- takeScreenshot: gewichtsdiagramm-1-kopf
+- scrollUntilVisible:
+    element: "Alles"
+    direction: DOWN
+    centerElement: true
+# Der Zustand der Chips steht auf iOS nur im Wert („radio button, checked“), nicht in `checked`; den
+# Zeitraum belegt deshalb die Textzusammenfassung, der zugängliche Name des Diagramms.
+- assertVisible: "Gewichtsverlauf der letzten 3 Monate, .*"
+- takeScreenshot: gewichtsdiagramm-2-drei-monate
+
+# Kurzfristig: 4 Wochen ----------------------------------------------------------------------------
+- tapOn: "4 Wochen"
+- assertVisible: "Gewichtsverlauf der letzten 4 Wochen, .*"
+- takeScreenshot: gewichtsdiagramm-3-vier-wochen
+
+# Langfristig: Alles -------------------------------------------------------------------------------
+- tapOn: "Alles"
+- assertVisible: "Gesamter Gewichtsverlauf, .*"
+- takeScreenshot: gewichtsdiagramm-4-alles
+
+# Unter drei Tagesgewichten: nur Punkte ------------------------------------------------------------
+- runFlow:
+    file: teilablaeufe/link.yaml
+    env:
+      LINK: seed?szenario=solo&ziel=/capture/weight
+- extendedWaitUntil:
+    visible: ".*Ab drei Tagesgewichten zeigen wir deinen Trend.*"
+    timeout: 30000
+- scrollUntilVisible:
+    element: "Alles"
+    direction: DOWN
+    centerElement: true
+- takeScreenshot: gewichtsdiagramm-5-unter-drei

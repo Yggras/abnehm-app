@@ -97,6 +97,7 @@ export const seedIds = {
   // 0021/17–20: Annas frühere Messungen in den Partner-Szenarien (#181).
   // 0021/21–30: Philipps Startgewicht und Messungen der letzten 21 Tage in den Budgetvorschlag-Szenarien (#150).
   // 0021/32–38: Philipps Startgewicht und Messungen im Szenario „Zielgewicht erreicht“ (#152).
+  // 0021/39–94: Philipps 56 Tagesgewichte in der Seed-Variante `solo-gewicht-verlauf` (#177).
   // 0021/31: die `entryId` des Startgewichts im Onboarding-Entwurf von `onboarding-unterbrochen` (#146); noch
   // ohne Zeile, sie entsteht erst mit „Plan speichern“ in Schritt 8.
   weightEntry: {
@@ -107,6 +108,7 @@ export const seedIds = {
     philippBudgetvorschlag: Array.from({ length: 10 }, (_, index) => id('0021', 21 + index)),
     philippOnboardingEntwurf: id('0021', 31),
     philippZielgewicht: Array.from({ length: 7 }, (_, index) => id('0021', 32 + index)),
+    philippLangerVerlauf: Array.from({ length: 56 }, (_, index) => id('0021', 39 + index)),
   },
   // 0022/4: Philipps kurze Einheit von heute, nur im Randzustand `teilweise` (#113).
   // 0022/5–8: Philipps übrige Einheiten dieser Woche in `solo` und seinen Sport-Varianten (#173).
