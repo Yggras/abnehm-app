@@ -52,9 +52,12 @@ name: Gebiet bei Level 43 und endloses Gebiet bei 49
 - extendedWaitUntil:
     visible: "Drachenei liegt jetzt in deinem Lager"
     timeout: 10000
-# Die Vorschau der Bestätigung zeichnet Skia einen Moment nach dem Text (Lauf vom 13.12.2026: leere Kachel ohne Warten).
-- waitForAnimationToEnd:
-    timeout: 5000
+# Die Vorschau der Bestätigung zeichnet Skia unter Last erst nach dem Text, und das ruhige Bild davor hält
+# `waitForAnimationToEnd` für fertig (Läufe vom 13.12.2026: leere Kachel sofort, Drachenei nach 10 s). Wie oben 10 s.
+- extendedWaitUntil:
+    visible: "nie-sichtbar-vorschau-abwarten"
+    timeout: 10000
+    optional: true
 - takeScreenshot: gebiete-5-abgeholt
 - runFlow:
     when:
