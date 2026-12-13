@@ -17,7 +17,9 @@ import { axisKgText, weightTexts } from './weight-texts';
 //
 // Impeccable-Kritik auf Gerätebildern (#177): Der Trend ist das Signal, die Punkte sind die Schwankung. Deshalb
 // liegt die Trendlinie über den Punkten, und die Punkte sind kleiner und gedämpft. Eine Legende unter dem
-// Diagramm benennt die Zeichen, das Zielgewicht mit seinem Wert.
+// Diagramm benennt die Zeichen, das Zielgewicht mit seinem Wert. Liegt das Ziel mehr als 5 kg neben den Werten
+// (`GoalPlacement`), zeichnet die Hülle keine Ziellinie und bildet den Maßstab nur aus den Werten, damit der
+// Verlauf nicht flach wird; die Legende nennt das Ziel dann mit Richtung.
 
 export type WeightChartProps = {
   series: WeightChartSeries;
@@ -43,7 +45,7 @@ export function WeightChart({ series, summary }: WeightChartProps) {
   const span = localDaysBetween(series.from, series.to);
   const rows = rowsOf(series, span);
   const hasTrendLine = series.trend.length > 0;
-  const goalKg = kgOf(series.goalWeightG);
+  const goalKg = goalInView(series);
   return (
     <View accessible accessibilityRole="image" accessibilityLabel={summary} style={styles.figure}>
       <View style={styles.chart}>
@@ -70,29 +72,33 @@ export function WeightChart({ series, summary }: WeightChartProps) {
           )}
         </CartesianChart>
       </View>
-      <Legend hasTrendLine={hasTrendLine} goalWeightG={series.goalWeightG} />
+      <Legend hasTrendLine={hasTrendLine} goal={series.goal} />
     </View>
   );
 }
 
-/** Legende der gezeigten Zeichen; Teil des Bildes, ihren Inhalt sagt die Textzusammenfassung. */
-function Legend({ hasTrendLine, goalWeightG }: { hasTrendLine: boolean; goalWeightG: number | null }) {
+/**
+ * Legende der gezeigten Zeichen; Teil des Bildes, ihren Inhalt sagt die Textzusammenfassung. Ein Ziel außerhalb
+ * des Ausschnitts steht nur als Text mit Richtung, ohne Linienzeichen.
+ */
+function Legend({ hasTrendLine, goal }: { hasTrendLine: boolean; goal: WeightChartSeries['goal'] }) {
   return (
     <View testID="weight-chart-legend" style={styles.legend}>
       <LegendItem mark={<View style={styles.dot} />} label={weightTexts.dayWeightLabel} />
       {hasTrendLine ? <LegendItem mark={<View style={styles.trendMark} />} label={weightTexts.chartTrend} /> : null}
-      {goalWeightG !== null ? (
-        <LegendItem
-          mark={
-            <View style={styles.goalMark}>
-              {goalDashes.map((index) => (
-                <View key={index} style={styles.goalDash} />
-              ))}
-            </View>
-          }
-          label={weightTexts.chartGoal(goalWeightG)}
-        />
+      {goal !== null ? (
+        <LegendItem mark={goal.placement === 'im_ausschnitt' ? <GoalMark /> : null} label={weightTexts.chartGoal(goal.weightG, goal.placement)} />
       ) : null}
+    </View>
+  );
+}
+
+function GoalMark() {
+  return (
+    <View style={styles.goalMark}>
+      {goalDashes.map((index) => (
+        <View key={index} style={styles.goalDash} />
+      ))}
     </View>
   );
 }
@@ -116,7 +122,7 @@ const goalDashes = [0, 1];
  * Zielgewichts über die ganze Breite reicht.
  */
 function rowsOf(series: WeightChartSeries, span: number): Row[] {
-  const goalKg = kgOf(series.goalWeightG);
+  const goalKg = goalInView(series);
   const trendOn = new Map(series.trend.map((point) => [point.day, kgOf(point.weightG)]));
   const rows = new Map<number, Row>();
   for (const point of series.days) rows.set(point.day, { day: point.day, dayKg: kgOf(point.weightG), trendKg: trendOn.get(point.day) ?? null, goalKg });
@@ -124,6 +130,11 @@ function rowsOf(series: WeightChartSeries, span: number): Row[] {
     for (const day of [0, span]) if (!rows.has(day)) rows.set(day, { day, dayKg: null, trendKg: null, goalKg });
   }
   return [...rows.values()].sort((a, b) => a.day - b.day);
+}
+
+/** Zielgewicht in kg, wenn es im Ausschnitt liegt; sonst zeichnet die Hülle keine Linie und rechnet es nicht in den Maßstab. */
+function goalInView(series: WeightChartSeries): number | null {
+  return series.goal !== null && series.goal.placement === 'im_ausschnitt' ? kgOf(series.goal.weightG) : null;
 }
 
 function kgOf(weightG: number): number;

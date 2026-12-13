@@ -2,7 +2,7 @@ import type { LocalDate } from '@abnehm/contracts/base';
 import { changeInTenthKg, type WeightChange } from '@abnehm/contracts/tracker-rules';
 
 import { dayText, longDateText, thousandthsWithOneDecimal as kg } from '../shell/texts';
-import type { ChartRange, WeightChartSeries } from './weight-chart';
+import type { ChartRange, GoalPlacement, WeightChartSeries } from './weight-chart';
 
 // Texte des Gewicht-Detailbildschirms (Spezifikation 3, Abschnitt 5). Gewichte stehen in g und werden nur
 // hier auf 0,1 kg gerundet. Veränderungen sind neutral formuliert: Ein steigender Trend ist eine Zahl mit
@@ -52,6 +52,8 @@ const rangeTexts: Readonly<Record<ChartRange, Readonly<{ name: string; intro: st
   alles: { name: 'Alles', intro: 'Gesamter Gewichtsverlauf', empty: 'Noch kein Tagesgewicht bis heute.' },
 };
 
+const goalPlacementNames: Readonly<Record<GoalPlacement, string>> = { im_ausschnitt: '', darunter: ' (darunter)', darueber: ' (darüber)' };
+
 /** Achsenbeschriftung in kg mit höchstens einer Nachkommastelle, etwa „95“ oder „92,5“. */
 export const axisKgText = (kg: number) => kg.toLocaleString('de-DE', { maximumFractionDigits: 1 });
 
@@ -73,7 +75,7 @@ export function chartSummary({ range, series, trend }: ChartSummaryFacts): strin
   const { intro } = rangeTexts[range];
   const count = series.days.length;
   if (count === 0) return `${intro}: kein Tagesgewicht.`;
-  const goal = series.goalWeightG === null ? null : `Zielgewicht ${kgText(series.goalWeightG)}`;
+  const goal = series.goal === null ? null : `Zielgewicht ${kgText(series.goal.weightG)}`;
   if (trend === null) {
     const last = series.days[count - 1]!;
     return [`${intro}, ${dayWeightCount(count)}, zuletzt ${kgText(last.weightG)}.`, weightTexts.belowThree, goal === null ? null : `${goal}.`]
@@ -103,7 +105,8 @@ export const weightTexts = {
   chartTitle: 'Verlauf',
   chartRange: 'Zeitraum',
   chartTrend: 'Trend',
-  chartGoal: (goalWeightG: number) => `Zielgewicht ${kgText(goalWeightG)}`,
+  /** Legende des Zielgewichts; außerhalb des Ausschnitts mit Richtung, etwa „Zielgewicht 84,0 kg (darunter)“. */
+  chartGoal: (goalWeightG: number, placement: GoalPlacement) => `Zielgewicht ${kgText(goalWeightG)}${goalPlacementNames[placement]}`,
   rangeName: (range: ChartRange) => rangeTexts[range].name,
   rangeEmpty: (range: ChartRange) => rangeTexts[range].empty,
   loading: 'Gewicht lädt …',

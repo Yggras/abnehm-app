@@ -15,6 +15,12 @@ export const defaultChartRange: ChartRange = '3_monate';
 /** Ein Wert im Diagramm: `day` zählt die Tage ab Beginn des Zeitraums (0 = erster Tag). */
 export type ChartPoint = Readonly<{ day: number; weightG: number }>;
 
+/**
+ * Lage des Zielgewichts zum Ausschnitt: `im_ausschnitt` als Linie; `darunter` bzw. `darueber`, wenn es mehr als
+ * `goalReachG` neben allen Werten des Zeitraums liegt. Dann richtet sich der Maßstab nur nach den Werten.
+ */
+export type GoalPlacement = 'im_ausschnitt' | 'darunter' | 'darueber';
+
 export type WeightChartSeries = Readonly<{
   /** Erster und letzter Tag des Zeitraums, beide eingeschlossen; der letzte ist heute. */
   from: LocalDate;
@@ -23,11 +29,19 @@ export type WeightChartSeries = Readonly<{
   days: readonly ChartPoint[];
   /** Trendwerte an den Tagen mit Tagesgewicht; leer unter drei Tagesgewichten insgesamt. */
   trend: readonly ChartPoint[];
-  goalWeightG: number | null;
+  /** Zielgewicht des Plans und seine Lage; ohne Ziel (auch im Haltemodus) `null`. */
+  goal: Readonly<{ weightG: number; placement: GoalPlacement }> | null;
 }>;
 
 /** Tage eines Zeitraums für „4 Wochen“ (Spezifikation 3, Abschnitt 5). */
 const fourWeeksDays = 28;
+
+/**
+ * Höchster Abstand des Zielgewichts zu den Werten des Zeitraums, bei dem es noch als Linie im Ausschnitt liegt.
+ * Ein fernes Ziel würde den Verlauf flach drücken (Impeccable-Kritik von #177; Designwert, Nutzerentscheidung
+ * vom 13.12.2026, nicht belegt).
+ */
+const goalReachG = 5000;
 
 /**
  * Die Reihen eines Zeitraums bis heute:
@@ -46,13 +60,23 @@ export function weightChartSeries(
   const from = rangeStart(range, today, days[0]?.localDate ?? null);
   const visible = days.filter((day) => day.localDate >= from && day.localDate <= today);
   const point = (day: WeightDay, weightG: number): ChartPoint => ({ day: localDaysBetween(from, day.localDate), weightG });
+  const dayPoints = visible.map((day) => point(day, day.dayWeightG));
+  const trend = showsTrend(days.length) ? visible.map((day) => point(day, day.trendG)) : [];
   return {
     from,
     to: today,
-    days: visible.map((day) => point(day, day.dayWeightG)),
-    trend: showsTrend(days.length) ? visible.map((day) => point(day, day.trendG)) : [],
-    goalWeightG,
+    days: dayPoints,
+    trend,
+    goal: goalWeightG === null ? null : { weightG: goalWeightG, placement: goalPlacement(goalWeightG, [...dayPoints, ...trend]) },
   };
+}
+
+function goalPlacement(goalWeightG: number, points: readonly ChartPoint[]): GoalPlacement {
+  if (points.length === 0) return 'im_ausschnitt';
+  const values = points.map((point) => point.weightG);
+  if (goalWeightG < Math.min(...values) - goalReachG) return 'darunter';
+  if (goalWeightG > Math.max(...values) + goalReachG) return 'darueber';
+  return 'im_ausschnitt';
 }
 
 function rangeStart(range: ChartRange, today: LocalDate, firstDay: LocalDate | null): LocalDate {

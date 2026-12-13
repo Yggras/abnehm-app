@@ -290,6 +290,38 @@ describe('Gewichtsdiagramm (#177)', () => {
     ).toBeOnTheScreen();
   });
 
+  test('ein Zielgewicht bis 5 kg neben den Werten liegt als Linie im Ausschnitt', async () => {
+    // Werte 76 bis 80 kg, Ziel 71 kg: genau 5 kg darunter.
+    await open({ weighings: falling, planReader: fakePlanReader({ goals: [{ ...goal, goalWeightG: 71_000 }], weeklyPlans: [weeklyPlan] }) });
+
+    expect(new Set(plotted(lineIn(color.chartGoal)).map(([, kg]) => kg))).toEqual(new Set([71]));
+    expect(screen.getByTestId('victory-chart').props.domain.y).toEqual([70, 81]);
+    expect(within(screen.getByTestId('weight-chart-legend')).getByText('Zielgewicht 71,0 kg')).toBeOnTheScreen();
+  });
+
+  test.each([
+    [70_000, 'Zielgewicht 70,0 kg (darunter)'],
+    [86_000, 'Zielgewicht 86,0 kg (darüber)'],
+  ])('ein fernes Zielgewicht (%i g) drückt den Verlauf nicht flach: keine Linie, die Legende nennt es mit Richtung', async (goalWeightG, legendText) => {
+    await open({ weighings: falling, planReader: fakePlanReader({ goals: [{ ...goal, goalWeightG }], weeklyPlans: [weeklyPlan] }) });
+
+    expect(lines().map((line) => line.props.color)).toEqual([color.chartTrend]);
+    // Maßstab nur aus Tagesgewichten und Trend: 76 bis 80 kg mit 0,5 kg Luft.
+    expect(screen.getByTestId('victory-chart').props.domain.y).toEqual([75, 81]);
+    expect(within(screen.getByTestId('weight-chart-legend')).getByText(legendText)).toBeOnTheScreen();
+    expect(screen.getByRole('image', { name: new RegExp(`Zielgewicht ${legendText.split(' ')[1]} kg\\.$`) })).toBeOnTheScreen();
+  });
+
+  test('unter drei Tagesgewichten bestimmen die Werte den Maßstab, nicht ein fernes Ziel', async () => {
+    await open({
+      weighings: [[92_400, '2026-10-13T05:30:00.000Z'], [91_800, '2026-10-14T05:30:00.000Z']],
+      planReader: fakePlanReader({ goals: [{ ...goal, goalWeightG: 84_000 }], weeklyPlans: [weeklyPlan] }),
+    });
+
+    expect(lines()).toHaveLength(0);
+    expect(screen.getByTestId('victory-chart').props.domain.y).toEqual([91, 93]);
+  });
+
   test('ohne gültigen Plan kein Zielgewicht', async () => {
     await open({ weighings: falling, planReader: fakePlanReader({ goals: [], weeklyPlans: [] }) });
 
