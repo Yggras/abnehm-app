@@ -2,7 +2,8 @@
 // Befehle „Eintrag hinzufügen“ und „Rückgängig“ sowie die Abfragen Tagesprotokoll und Vorbelegung
 // (#155), die Fotomahlzeit (#162) samt KI-Fotoanalyse (#163), die eigenen Lebensmittel samt Suchindex (#157), Lebensmittelfavoriten
 // und „Zuletzt verwendet“ (#158), Mahlzeitenfavoriten (#159), die Barcode-Auflösung samt OFF-Cache (#160) sowie die Beiträge
-// zu Tagesziel-Registry und Tages-Check-in und der Lese-Port `IntakeReader` (#166). Bildschirme sprechen
+// zu Tagesziel-Registry und Tages-Check-in und der Lese-Port `IntakeReader` (#166) sowie der „Heute“-Beitrag
+// `nutrition.log` (#168). Bildschirme sprechen
 // nur mit dieser Schnittstelle, nie direkt mit Drizzle, SQLite oder Netzwerk. Kein anderer Bereich liest
 // die Ernährungstabellen.
 //

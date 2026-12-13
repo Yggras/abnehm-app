@@ -116,7 +116,7 @@ async function requested(world: CoupledWorld, requester: WorldPerson) {
   return actionIdOf(operation);
 }
 
-/** Entkoppeln über den Kern in eigener Transaktion, wie es `requestUncoupling` (Spezifikation 5) tun wird. */
+/** Entkoppeln über den Kern in eigener Transaktion, wie `requestUncoupling` (#130), aber ohne Intent und Sicherheitslog. */
 export function uncoupleAs(
   backend: TestBackend,
   { couplingId, requesterPersonId, actionId = randomUUID(), at = new Date(worldStart.instant) }: { couplingId: string; requesterPersonId: string; actionId?: string; at?: Date },

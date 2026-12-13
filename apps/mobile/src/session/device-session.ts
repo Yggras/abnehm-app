@@ -54,7 +54,7 @@ import { notificationSettingEntity } from '../notifications/notification-setting
 import { createPushInstallationTransport } from '../notifications/push-installation-transport';
 import { startPushRegistration } from '../notifications/push-registration';
 import { createDeviceInvitationFlows } from '../online';
-import { appPartner, createHttpPartnerPhotos, createPartner, encouragementEntity, sendEncouragementCommand, thankEncouragementsCommand } from '../partner';
+import { appPartner, createHttpPartnerPhotos, createPartner, encouragementEntity, requestUncouplingCommand, sendEncouragementCommand, thankEncouragementsCommand } from '../partner';
 import { PartnerStep } from '../partner/PartnerStep';
 import { appGoalSettings, appPlan, appWeeklyPlanSettings, budgetSuggestionEntity, createPlan, dailyGoalEntity, followDailyGoalTriggers, goalVersionEntity, planCommands, planReaderOf, weeklyPlanVersionEntity } from '../plan';
 // Direkt aus den Fachdateien, nicht über `../settings`: Das Sammelmodul exportiert Bildschirme, die über
@@ -103,6 +103,8 @@ const momoTodayOpened = followTodayContribution(appTodayRegistry, 'momo', 'momo.
 const dailyGoalsTodayOpened = followTodayContribution(appTodayRegistry, 'ziele', 'momo.daily_goals');
 /** Kalorienbudget, Haltemodus und Hinweis der Ernährungskarte auf „Heute“ (Spezifikation 1, #136). */
 const budgetTodayOpened = followTodayContribution(appTodayRegistry, 'ziele', 'nutrition.budget');
+/** Tagesaufnahme und Weg ins Protokoll auf der Ernährungskarte von „Heute“ (Spezifikation 2, #168). */
+const nutritionTodayOpened = followTodayContribution(appTodayRegistry, 'ernaehrung', 'nutrition.log');
 /** Partner-Karte `partner` auf „Heute“ (Spezifikation 5, #121): solo Einladen, gekoppelt Name und grober Stand. */
 const partnerTodayOpened = followTodayContribution(appTodayRegistry, 'partner', 'partner');
 /** Hinweis `top_notice` auf „Heute“ (Spezifikation 5, #126): „Anna feuert dich an“, bis „Danke“ oder zum Tageswechsel. */
@@ -226,7 +228,7 @@ function deviceState() {
       const engine = createSyncEngine({ database, registry: syncRegistry,
         transport: createHttpSyncTransport({ baseUrl, fetch: session.auth.fetch }), clock: appClock,
         installationId: installation, onCanonicalChanges: persistence.onCanonicalChanges,
-        commands: createLocalCommandRegistry({ database, writer: syncWriter, commands: [...foundationLocalCommands, ...dailyGoalCommands, ...planCommands, ...sharedActionCommands, ...challengeLocalCommands, ...islandObjectCommands, ...communityProjectCommands, ...islandEventCommands, ...momoWardrobeCommands, confirmPhotoDraftCommand({ persistence }), saveMealFavoriteCommand, sendEncouragementCommand, thankEncouragementsCommand] }),
+        commands: createLocalCommandRegistry({ database, writer: syncWriter, commands: [...foundationLocalCommands, ...dailyGoalCommands, ...planCommands, ...sharedActionCommands, ...challengeLocalCommands, ...islandObjectCommands, ...communityProjectCommands, ...islandEventCommands, ...momoWardrobeCommands, confirmPhotoDraftCommand({ persistence }), saveMealFavoriteCommand, sendEncouragementCommand, thankEncouragementsCommand, requestUncouplingCommand] }),
       });
       activeEngine = engine;
       // Partnerbereich (Spezifikation 5): „Wir“ und die Partner-Karte lesen nur den widerrufbaren Partnercache.
@@ -244,7 +246,7 @@ function deviceState() {
       void dispatcher.deliver();
       const stops = [
         todayPersonOpened(database), timeZone.opened(database), gate?.opened(database), onboarding?.opened(database, plan), ownDisplayName.opened(database),
-        appNutrition.opened(nutrition),
+        appNutrition.opened(nutrition), nutritionTodayOpened(nutrition.logToday(appTodayRefresh)),
         appQuickCommands.opened(database, trackers.quickCommands),
         appTrackers.opened(trackers),
         appHealthImport.opened(health),

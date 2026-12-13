@@ -1,4 +1,4 @@
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, isNull, ne } from 'drizzle-orm';
 
 import { DisplayName, EntityId, Instant } from '@abnehm/contracts/base';
 
@@ -49,5 +49,30 @@ export function readCouplingState(tx: ReadContext): CouplingState {
     hatched: ownMember?.role != null,
     couplingId: EntityId.parse(partner.couplingId),
     since: Instant.parse(partner.reactivatedAt ?? partner.startedAt),
+  };
+}
+
+/** Eigene Person und Partner der aktiven Kopplung. */
+export type ActivePartner = Readonly<{ personId: EntityId; couplingId: EntityId; partnerPersonId: EntityId; partnerDisplayName: DisplayName }>;
+
+/**
+ * Eigene Person und Partner der aktiven Kopplung; `null` solo oder ohne eigene Person. Damit lesen Anfeuern (#123), die
+ * erhaltenen Anfeuerungen (#126) und das Entkoppeln (#130).
+ */
+export function activePartner(tx: ReadContext): ActivePartner | null {
+  const own = readOwnPerson(tx);
+  if (own === undefined) return null;
+  const partner = sqliteOf(tx)
+    .select({ couplingId: couplingMember.couplingId, personId: couplingMember.personId, displayName: couplingMember.displayName })
+    .from(couplingMember)
+    .innerJoin(coupling, eq(coupling.id, couplingMember.couplingId))
+    .where(and(eq(coupling.status, 'aktiv'), ne(couplingMember.personId, own.id), isNull(couplingMember.deletedAt)))
+    .get();
+  if (partner === undefined) return null;
+  return {
+    personId: EntityId.parse(own.id),
+    couplingId: EntityId.parse(partner.couplingId),
+    partnerPersonId: EntityId.parse(partner.personId),
+    partnerDisplayName: DisplayName.parse(partner.displayName),
   };
 }

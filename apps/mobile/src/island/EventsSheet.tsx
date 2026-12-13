@@ -17,7 +17,7 @@ import { eventTexts } from './texts';
 //
 // Entdeckungen (#204): Ein neues Gebiet steht unter „Neu auf der Insel“ und mit einer Karte unter „Neue
 // Gebiete“: die Baupläne, die mit ihm für die Insel freigeschaltet sind, und die Entdeckungs-Deko zum
-// Abholen. Ohne Deko (endlose Gebiete) verschwindet die Karte, sobald sie gesehen ist.
+// Abholen. Ohne Deko (endlose Gebiete) steht die Karte bis zum Schließen des Sheets, in dem sie gesehen wurde, und ist beim nächsten Öffnen fort (#205).
 //
 // Momos Wunsch (#206) steht als erste Karte unter „Offene Wünsche“: das Accessoire für Momos Schrank und, bis
 // ein Objekt neu in der eigenen Ecke steht, wie man den Wunsch erfüllt.

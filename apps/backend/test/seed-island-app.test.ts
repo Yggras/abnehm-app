@@ -360,6 +360,37 @@ describe('Spieldienst auf den geseedeten Geräten', () => {
       expect(phone.game.takeTransformation()).toBeNull();
     }
   });
+
+  // Nachweis für #205: „Gebiet bei Level 43“ und „endloses Gebiet bei 49“ (Spezifikation 4, Abschnitt 13).
+  const fixedAreas = ['schilfwiese', 'kieselbucht', 'waldrand', 'duenenstrand', 'steingarten', 'windhoehe', 'lagunenriff'];
+
+  it('gebiet-43: Momo wird zum Lagunendrachen, der Nebel zieht vom Lagunenriff ab, und beide sehen die Entdeckung (#205)', { timeout: 60_000 }, async () => {
+    const manifest = seedManifests['gebiet-43'];
+    const world = await seeded(manifest);
+    await runSyncSteps(manifest, world);
+
+    for (const phone of [world.phones['philipp-iphone']!, world.phones['anna-android']!]) {
+      expect(islandOf(phone)).toMatchObject({ halves: { level: 43 }, appearance: { formKey: 'lagunendrache' }, unlockedAreas: fixedAreas });
+      expect(islandOf(phone).events.open.filter((event) => event.kind === 'entdeckung')).toEqual([
+        expect.objectContaining({ area: { key: 'lagunenriff', name: 'Lagunenriff' }, seen: false, claimable: true }),
+      ]);
+      expect(phone.game.takeTransformation()).toEqual({ from: 'fluegling', areas: ['lagunenriff'] });
+    }
+  });
+
+  it('endlos-49: Das erste endlose Gebiet aus dem Wiesenland liegt hinter dem Lagunenriff, ohne neue Form (#205)', { timeout: 60_000 }, async () => {
+    const manifest = seedManifests['endlos-49'];
+    const world = await seeded(manifest);
+    await runSyncSteps(manifest, world);
+
+    for (const phone of [world.phones['philipp-iphone']!, world.phones['anna-android']!]) {
+      expect(islandOf(phone)).toMatchObject({ halves: { level: 49 }, appearance: { formKey: 'lagunendrache' }, unlockedAreas: [...fixedAreas, 'endlos_1_wiesenland'] });
+      expect(islandOf(phone).events.open.filter((event) => event.kind === 'entdeckung')).toEqual([
+        expect.objectContaining({ area: { key: 'endlos_1_wiesenland', name: 'Wiesenland' }, seen: false, claimable: false }),
+      ]);
+      expect(phone.game.takeTransformation()).toBeNull();
+    }
+  });
 });
 
 describe('Challenges auf den geseedeten Geräten (#210)', () => {

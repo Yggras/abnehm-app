@@ -28,9 +28,10 @@ import {
   type ThankOutcome,
 } from './received-encouragements';
 import { changeSharing, readSharing, type Sharing, type SharingChange, type SharingOutcome } from './sharing';
+import { requestUncoupling, withdrawUncoupling, type UncouplingOutcome, type WithdrawUncouplingOutcome } from './uncoupling';
 import { wirSharedOf, type WirShared } from './wir-shared';
 
-// Partnerbereich der App (Spezifikation 5, Abschnitte 2 bis 4; #121, #123, #126) über der Datenbank eines Kontos.
+// Partnerbereich der App (Spezifikation 5, Abschnitte 2 bis 6; #121, #123, #126, #129, #130) über der Datenbank eines Kontos.
 // Er liest den Partner ausschließlich aus dem widerrufbaren Partnercache (#106): Jede Pull-Seite mit
 // Löschmarkierung oder Revocation-Notice löst einen Commit aus, nach dem „Wir“ und „Heute“ neu lesen.
 
@@ -46,7 +47,10 @@ export type PartnerDependencies = Readonly<{
   refresh: Refresh;
   /** Sync des Fundaments (#102) für Pull-to-Refresh. */
   sync: () => Promise<unknown>;
-  /** Outbox des Fundaments: Anfeuern merkt `sendEncouragement` in der Transaktion der Anfeuerung vor (#123). */
+  /**
+   * Outbox des Fundaments: Anfeuern merkt `sendEncouragement` in der Transaktion der Anfeuerung vor (#123), Entkoppeln
+   * `requestUncoupling` in der Transaktion der lokalen Aktion (#130).
+   */
   writer: SyncWriter;
   newId: () => EntityId;
   /**
@@ -104,6 +108,13 @@ export type Partner = Readonly<{
   sharing: Source<SharingView>;
   /** Ein Schalterwechsel: sofort lokal, der Upsert geht mit dem nächsten Push raus. */
   share(change: SharingChange): SharingOutcome;
+  /**
+   * „Kopplung beenden“ (#130): lokal vorgemerkt, `requestUncoupling` geht mit dem nächsten Push raus. Der Server nimmt
+   * sofort an; offline sieht der Partner die Daten, bis die Operation ankommt.
+   */
+  uncouple(): UncouplingOutcome;
+  /** „Zurückziehen“ einer vorgemerkten Entkopplung, solange sie nicht gesendet wird. */
+  withdrawUncoupling(): WithdrawUncouplingOutcome;
   /**
    * Ob `partner.invite` für dieses Konto schon einen Code erzeugt hat, solange die Kontodatenbank offen ist. Der
    * Onboarding-Schritt `partner` meldet dann `partner_invite_created`; die Kopplung kann später entstehen. Den Code
@@ -236,6 +247,8 @@ export function createPartner(dependencies: PartnerDependencies): Partner {
     couplingState: followedReading(dependencies, readCouplingState, (state) => state),
     sharing: followedReading(dependencies, readSharing, (sharing, online): SharingView => (sharing.type === 'loading' ? sharing : { ...sharing, online })),
     share: (change) => database.transaction((tx) => changeSharing(tx, { writer, clock }, change)),
+    uncouple: () => database.transaction((tx) => requestUncoupling(tx, { writer, newId, clock })),
+    withdrawUncoupling: () => database.transaction((tx) => withdrawUncoupling(tx)),
     invitationCreated: {
       subscribe(listener) {
         listener(invitationCreated);

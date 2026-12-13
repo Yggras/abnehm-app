@@ -17,6 +17,8 @@ import { momoSchrankManifest } from './momo-schrank.ts';
 import { rollentauschOffenManifest } from './rollentausch.ts';
 import { projektAbschlussManifest } from './projekte.ts';
 import { onboardingManifests } from './onboarding.ts';
+import { endlos49Manifest, gebiet43Manifest } from './gebiete.ts';
+export { spaeteBauten } from './gebiete.ts';
 import { randzustandManifests } from './randzustaende.ts';
 import { ernaehrungRandzustandManifests } from './randzustaende-ernaehrung.ts';
 import { soloManifests } from './solo.ts';
@@ -63,7 +65,7 @@ export { gekoppeltParts, vorDemSchluepfenParts } from './gekoppelt.ts';
 export { seedAccounts, seedClock, seedDays, seedIds, seedImageKeys, seedInstallations, seedInviteCodes, seedPassword } from './ids.ts';
 export { budgetvorschlagBudget, budgetvorschlagReadings } from './budgetvorschlag.ts';
 export { ServerClockRequest, serverClockRoutePath } from './server-clock.ts';
-export { uncoupledState, uncouplingRequestOf, type SeedUncouplingRequest } from './nach-entkopplung.ts';
+export { requestedUncouplingState, uncoupledState, uncouplingRequestOf, type SeedUncouplingRequest } from './nach-entkopplung.ts';
 
 /** Alle Szenarien mit Manifest. */
 export const seedManifests: Readonly<Record<SeedScenarioKey, SeedManifest>> = {
@@ -80,6 +82,13 @@ export const seedManifests: Readonly<Record<SeedScenarioKey, SeedManifest>> = {
   'ereignisse-voll': ereignisseVollManifest,
   'levelaufstieg-ausstehend': levelaufstiegAusstehendManifest,
   formwechsel: formwechselManifest,
+  // Erst beim Zugriff berechnet (#205): Beide Szenarien tragen den langen Energieverlauf.
+  get 'gebiet-43'() {
+    return gebiet43Manifest();
+  },
+  get 'endlos-49'() {
+    return endlos49Manifest();
+  },
   'challenge-vorgeschlagen': challengeVorgeschlagenManifest,
   'challenge-verfallen': challengeVerfallenManifest,
   'challenge-passt-nicht': challengePasstNichtManifest,

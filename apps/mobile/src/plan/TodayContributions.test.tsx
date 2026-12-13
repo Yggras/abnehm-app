@@ -129,13 +129,13 @@ describe('Tagesziele', () => {
 describe('Kalorienbudget', () => {
   test('zeigt das Budget des Tags und den Haltemodus in Worten', async () => {
     await renderToday({ plan: false });
-    expect(screen.queryByText(/kcal übrig/)).not.toBeOnTheScreen();
+    expect(screen.queryByLabelText(/kcal übrig/)).not.toBeOnTheScreen();
 
     worlds.splice(0).forEach((world) => world.close());
     screen.unmount();
     const { plan } = await renderToday();
     const budget = Math.floor(plan.settings().goal.current!.calorieBudgetMilliKcal / 1_000).toLocaleString('de-DE');
-    expect(screen.getByText(`${budget} kcal übrig`)).toBeOnTheScreen();
+    expect(screen.getByLabelText(`${budget} kcal übrig`)).toBeOnTheScreen();
     expect(screen.getByText(`0 von ${budget} kcal · Kalorienbudget`)).toBeOnTheScreen();
 
     worlds.splice(0).forEach((world) => world.close());

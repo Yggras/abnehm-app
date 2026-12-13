@@ -1,7 +1,7 @@
-import { and, count, eq, isNull, ne } from 'drizzle-orm';
+import { and, count, eq, isNull } from 'drizzle-orm';
 
 import type { Clock } from '@abnehm/clock';
-import { EntityId, type DisplayName, type LocalDate } from '@abnehm/contracts/base';
+import type { DisplayName, EntityId, LocalDate } from '@abnehm/contracts/base';
 import {
   EncouragementRecord,
   encouragementPushStatus,
@@ -12,11 +12,11 @@ import {
 } from '@abnehm/contracts/partner';
 
 import type { ReadContext, TransactionContext } from '../local-db';
-import { readOwnPerson } from '../local-db/person-header';
-import { coupling, couplingMember, encouragement } from '../local-db/schema';
+import { encouragement } from '../local-db/schema';
 import { sqliteOf } from '../local-db/sqlite';
 import type { LocalCommand, SyncWriter } from '../sync';
 import { serverManagedEntity } from '../sync/sqlite-entity';
+import { activePartner } from './coupling-state';
 
 // Anfeuern in der App (Spezifikation 5, Abschnitte 4 und 10; #123). Die Anfeuerung entsteht lokal sofort
 // samt Outbox-Operation `sendEncouragement` in einer Transaktion; offline geht sie beim nächsten Push
@@ -40,30 +40,7 @@ export type EncourageOutcome = Readonly<{ type: 'gesendet' }> | Readonly<{ type:
 
 export type EncourageDependencies = Readonly<{ writer: SyncWriter; newId: () => EntityId; clock: Clock }>;
 
-export type ActivePartner = Readonly<{ personId: EntityId; couplingId: EntityId; partnerPersonId: EntityId; partnerDisplayName: DisplayName }>;
 
-/**
- * Eigene Person und Partner der aktiven Kopplung; `null` solo oder ohne eigene Person. Auch die erhaltenen
- * Anfeuerungen lesen damit (`received-encouragements.ts`, #126).
- */
-export function activePartner(tx: ReadContext): ActivePartner | null {
-  const own = readOwnPerson(tx);
-  if (own === undefined) return null;
-  const db = sqliteOf(tx);
-  const partner = db
-    .select({ couplingId: couplingMember.couplingId, personId: couplingMember.personId, displayName: couplingMember.displayName })
-    .from(couplingMember)
-    .innerJoin(coupling, eq(coupling.id, couplingMember.couplingId))
-    .where(and(eq(coupling.status, 'aktiv'), ne(couplingMember.personId, own.id), isNull(couplingMember.deletedAt)))
-    .get();
-  if (partner === undefined) return null;
-  return {
-    personId: EntityId.parse(own.id),
-    couplingId: EntityId.parse(partner.couplingId),
-    partnerPersonId: EntityId.parse(partner.personId),
-    partnerDisplayName: partner.displayName,
-  };
-}
 
 /** Eigene Anfeuerungen eines lokalen Absendertags, wie sie auch der Server zählt. */
 function sentOn(tx: ReadContext, personId: EntityId, localDate: LocalDate): number {

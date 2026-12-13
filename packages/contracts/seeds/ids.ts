@@ -71,6 +71,8 @@ export const seedIds = {
     philippVorgestern: [id('0012', 10), id('0012', 11), id('0012', 12)],
     /** Energieverlauf der Partner-Szenarien (#191): je Person, Tag und Platz eine ID, fortlaufend. */
     verlauf: (n: number) => id('0013', n),
+    /** Langer Energieverlauf vor dem Zielstart, nur in `gebiet-43` und `endlos-49` (#205); fortlaufend wie `verlauf`. */
+    vorgeschichte: (n: number) => id('0014', n),
   },
   // 0020/5–7 sind Philipps Einträge 3–5, nur in den Varianten `solo-wasser-*` (#171) und den Randzuständen (#113);
   // 0020/3–4 gehören Anna (#117), 0020/15 ist ihr dritter Eintrag über dem Ziel (#181).
@@ -200,6 +202,8 @@ export const seedIds = {
   /** Gebaute Objekte (#191) und die IDs ihrer Spielbefehle, je Bau dieselbe laufende Nummer. */
   islandObject: (n: number) => id('0053', n),
   buildCommand: (n: number) => id('0054', n),
+  /** Aufwertungen gebauter Objekte (#205): je Objekt `n` und Zielstufe eine Befehls-ID. */
+  upgradeCommand: (n: number, toLevel: 2 | 3) => id('0060', 10 * n + toLevel),
   /** IDs der Spielbefehle `placeObject` (#194), fortlaufend. */
   placeCommand: (n: number) => id('0055', n),
   /** Projekteinzahlungen (#208) und die IDs ihrer Spielbefehle, je Einzahlung dieselbe laufende Nummer. */

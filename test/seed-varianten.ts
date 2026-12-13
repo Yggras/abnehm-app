@@ -78,6 +78,8 @@ export const seedVariants: readonly SeedVariant[] = [
   manifest('ereignisse-voll', 'apps/backend/test/seed-island-app.test.ts'),
   manifest('levelaufstieg-ausstehend', 'apps/backend/test/seed-island-app.test.ts'),
   manifest('formwechsel', 'apps/backend/test/seed-island-app.test.ts'),
+  manifest('gebiet-43', 'apps/backend/test/seed-island-app.test.ts'),
+  manifest('endlos-49', 'apps/backend/test/seed-island-app.test.ts'),
   manifest('challenge-vorgeschlagen', 'apps/backend/test/seed-island-app.test.ts'),
   manifest('challenge-verfallen', 'apps/backend/test/seed-island-app.test.ts'),
   manifest('challenge-passt-nicht', 'apps/backend/test/seed-island-app.test.ts'),

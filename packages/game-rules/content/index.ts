@@ -1,6 +1,6 @@
 import type { GameCatalog } from '../src/catalog.ts';
 import { accessories } from './accessories.ts';
-import { areaBlueprints, areaDeko, areas } from './areas.ts';
+import { areaBlueprints, areaDeko, areas, landscapeTemplates } from './areas.ts';
 import { baseIsland } from './base-island.ts';
 import { challengeDeko, challengeTemplates } from './challenges.ts';
 import { bauenLevels } from './levels-bauen.ts';
@@ -12,12 +12,12 @@ import { visitorBlueprints, visitorDeko, visitorTemplates } from './visitors.ts'
 // legt mit `npm run catalog:snapshot --workspace @abnehm/game-rules` den Schnappschuss dazu an.
 
 export const gameCatalog: GameCatalog = {
-  version: 8,
+  version: 9,
   blueprints: [...startBlueprints, ...visitorBlueprints, ...areaBlueprints, ...bauenLevels.blueprints, ...naturLevels.blueprints],
   levelUnlocks: [...bauenLevels.unlocks, ...naturLevels.unlocks],
   baseIsland,
   areas: [...areas],
-  landscapeTemplates: [],
+  landscapeTemplates: [...landscapeTemplates],
   deko: [...visitorDeko, ...challengeDeko, ...areaDeko],
   visitorTemplates: [...visitorTemplates],
   accessories: [...accessories],

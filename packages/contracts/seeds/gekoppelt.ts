@@ -34,7 +34,7 @@ import {
   weighingsSolo,
   type SeedWeighing,
 } from './solo.ts';
-import { energieverlaufPart, gekoppeltBauten, type SeedBuild } from './spielverlauf.ts';
+import { energieverlaufPart, gekoppeltBauten, type SeedBuild, type VerlaufPerson } from './spielverlauf.ts';
 
 // Szenario `gekoppelt` (Spezifikation 0, Abschnitt 12; #117): Philipp (iPhone, Rolle Bauen) und Anna
 // (Android, Rolle Natur) haben das Onboarding abgeschlossen und sind gekoppelt, die Insel ist
@@ -633,11 +633,14 @@ const projektionenOf = (annas: AnnasProjections): SeedPart => ({
   ],
 });
 
-/** Energieverlauf beider seit dem Zielstart (#191): je Tag drei erfüllte Tagesziele samt Bonus. */
-const energieverlauf = energieverlaufPart([
+/** Wer im Energieverlauf Tagesziele erfüllt, mit Wochenplan und Schwellen; auch für den langen Verlauf (#205). */
+export const verlaufPersonen: readonly VerlaufPerson[] = [
   { personId: philipp, plan: soloWeeklyPlan, thresholds: philippThresholds, goalsFrom: '2026-10-01T07:05:00.000Z' },
   { personId: anna, plan: annaWeeklyPlan, thresholds: annaThresholds, goalsFrom: '2026-10-01T18:10:00.000Z' },
-]);
+];
+
+/** Energieverlauf beider seit dem Zielstart (#191): je Tag drei erfüllte Tagesziele samt Bonus. */
+const energieverlauf = energieverlaufPart(verlaufPersonen);
 
 /**
  * Beiträge beider Partner in Reihenfolge; Philipps Daten sind die aus `solo`. Vor dem Schlüpfen

@@ -16,8 +16,8 @@ import { recordUncouplingAction, withdrawOpenSharedActions } from './shared-acti
 // gültige Entkopplung sofort an und archiviert in derselben Transaktion Kopplung und Insel, beendet
 // offene gemeinsame Aktionen, lässt registrierte Beobachter ihre Vorgänge neutral beenden (Spezifikation
 // 4: Challenge-Vorschläge und aktive Challenge) und erzeugt die Revocation-Notices. Ab dem Commit endet
-// der Partnerzugriff; der Pull liefert dann nur noch Notices und den Archivstatus. Den Befehl
-// `requestUncoupling` samt Intent und Sicherheitslog liefert Spezifikation 5.
+// der Partnerzugriff; der Pull liefert dann nur noch Notices und den Archivstatus. Der Befehl
+// `requestUncoupling` samt Intent und Sicherheitslog steht in `request-uncoupling.ts` (#130).
 
 export type UncouplingRequest = Readonly<{
   /** ID der gemeinsamen Aktion vom Typ `entkoppeln`; sie vergibt das Gerät. */

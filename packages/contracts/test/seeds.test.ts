@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { levelThreshold } from '@abnehm/game-rules/progress';
 
 import {
   buildSeedState,
@@ -1011,5 +1012,88 @@ describe('Spielverlauf der Partner-Szenarien (#191)', () => {
         ]),
       );
     }
+  });
+  // Nachweis für #205: „Gebiet bei Level 43“ und „endloses Gebiet bei 49“ (Spezifikation 4, Abschnitt 13). Level 43 und 49
+  // brauchen je Person 1.070 bzw. 1.250 verbaute Energie; der lange Verlauf vor dem Zielstart trägt sie (Nutzerentscheidung).
+  describe.each([
+    { scenario: 'gebiet-43', level: 43, areas: ['schilfwiese', 'kieselbucht', 'waldrand', 'duenenstrand', 'steingarten', 'windhoehe', 'lagunenriff'], newest: 'lagunenriff', claimed: 6 },
+    { scenario: 'endlos-49', level: 49, areas: ['schilfwiese', 'kieselbucht', 'waldrand', 'duenenstrand', 'steingarten', 'windhoehe', 'lagunenriff', 'endlos_1_wiesenland'], newest: 'endlos_1_wiesenland', claimed: 7 },
+  ] as const)('$scenario (#205)', ({ scenario, level, areas, newest, claimed }) => {
+    const manifest = seedManifests[scenario];
+    const { server, devices } = manifest.initial;
+    const bookings = (server.energy_booking ?? []).map((row) => ({
+      id: String(row.id), personId: String(row.person_id), amount: Number(row.amount), localDate: String(row.local_date), createdAt: String(row.created_at),
+    }));
+
+    it('steht auf dem Level des Szenarios, und ein Sync ändert nichts', () => {
+      expect(manifest.target).toEqual(manifest.initial);
+      expect(progressOf(server.island_progress)).toMatchObject({ level, content: { members: [{ halfPercent: 40 }, { halfPercent: 66 }] } });
+    });
+
+    it('verbaut je Person genug für das Level, aus Gutschriften, die zu jedem Zeitpunkt reichen', () => {
+      for (const personId of [philipp, anna]) {
+        const own = bookings.filter((booking) => booking.personId === personId).sort((x, y) => x.createdAt.localeCompare(y.createdAt));
+        const spent = -own.filter((booking) => booking.amount < 0).reduce((sum, booking) => sum + booking.amount, 0);
+        expect(spent).toBeGreaterThanOrEqual(levelThreshold(level));
+        expect(spent).toBeLessThan(levelThreshold(level + 1));
+        // Das Gerät gibt nur aus, was angezeigt ist: Der Bestand fällt nie unter 0.
+        let balance = 0;
+        for (const booking of own) {
+          balance += booking.amount;
+          expect(balance, booking.id).toBeGreaterThanOrEqual(0);
+        }
+        // Höchstens 4 Gutschriften je Tag (Spezifikation 0, Abschnitt 3).
+        const perDay = new Map<string, number>();
+        for (const booking of own.filter((entry) => entry.amount > 0)) perDay.set(booking.localDate, (perDay.get(booking.localDate) ?? 0) + booking.amount);
+        expect(Math.max(...perDay.values())).toBeLessThanOrEqual(4);
+      }
+    });
+
+    it('hat die Gebiete bis zum Level freigeschaltet, je mit ihren Feldern, und keinen Bauplan doppelt', () => {
+      expect((server.area_unlock ?? []).map((row) => row.area_key)).toEqual(areas);
+      for (const area of areas) expect((server.island_field ?? []).filter((row) => String(row.field_key).startsWith(`${area}:`)).length).toBeGreaterThanOrEqual(80);
+      const unlocked = (server.blueprint_unlock ?? []).map((row) => row.catalog_key);
+      expect(new Set(unlocked).size).toBe(unlocked.length);
+      expect((server.island_event ?? []).filter((row) => row.type === 'levelaufstieg')).toHaveLength(level - 1);
+    });
+
+    it('lässt nur die neueste Entdeckung offen; ältere Deko liegt bei beiden im Lager', () => {
+      const discoveries = (server.island_event ?? []).filter((row) => row.type === 'entdeckung');
+      const states = server.island_event_state ?? [];
+      for (const event of discoveries) {
+        const open = String(event.occasion_key).endsWith(`:${newest}`);
+        for (const state of states.filter((row) => row.island_event_id === event.id)) expect(state.seen_at === null).toBe(open);
+      }
+      const deko = (server.island_object ?? []).filter((row) => row.origin === 'entdeckung');
+      expect(deko).toHaveLength(2 * claimed);
+      for (const row of deko) expect(row.field_id).toBeNull();
+      for (const [key, person] of [['philipp-iphone', philipp], ['anna-android', anna]] as const) {
+        expect(devices[key]!.rows.notification_intent).toBeUndefined();
+        expect((devices[key]!.rows.island_event_state ?? []).every((row) => row.person_id === person)).toBe(true);
+      }
+      expect((server.notification_intent ?? []).map((row) => row.type).sort()).toEqual(['gebiet', 'gebiet', 'levelaufstieg', 'levelaufstieg']);
+    });
+  });
+
+  it('gebiet-43: beide Geräte haben Level 43 gefeiert, Momo aber zuletzt auf Level 42 gezeigt', () => {
+    for (const device of Object.values(seedManifests['gebiet-43'].initial.devices)) {
+      expect(device.rows.device_state).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ key: 'momo_levelfeier', value: { islandId: seedIds.island.philippAnna, level: 43 } }),
+          expect.objectContaining({ key: 'momo_verwandlung', value: { islandId: seedIds.island.philippAnna, level: 42 } }),
+        ]),
+      );
+    }
+  });
+
+  it('der lange Verlauf beginnt 310 Tage vor dem Zielstart und endet um Mitternacht in Berlin, auch im Winter', () => {
+    const goals = (seedManifests['gebiet-43'].initial.server.daily_goal ?? []).filter((row) => String(row.local_date) < seedDays.zielstart);
+    expect(goals.map((row) => String(row.local_date)).sort()[0]).toBe('2025-11-25');
+    expect(goals).toHaveLength(310 * 3 * 2);
+    // Tag, Offset und Tagesende aus derselben Ablesung: im Winter UTC+1, ab der Umstellung am 29.03.2026 UTC+2.
+    expect(goals.find((row) => row.local_date === '2026-01-15')).toMatchObject({ day_ends_at: '2026-01-15T23:00:00.000Z', utc_offset_minutes: 60 });
+    expect(goals.find((row) => row.local_date === '2026-03-28')).toMatchObject({ day_ends_at: '2026-03-28T23:00:00.000Z', utc_offset_minutes: 60 });
+    expect(goals.find((row) => row.local_date === '2026-03-29')).toMatchObject({ day_ends_at: '2026-03-29T22:00:00.000Z', utc_offset_minutes: 120 });
+    expect(goals.find((row) => row.local_date === '2025-11-25')).toMatchObject({ utc_offset_minutes: 60 });
   });
 });
